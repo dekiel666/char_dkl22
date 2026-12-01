@@ -167,7 +167,7 @@ tr.career-sk td:first-child { font-weight: bold; }
 tr.career-sk { background: #f9efcf; }
 
 @media (max-width: 1100px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   nav { flex-direction: row; flex-wrap: wrap; position: static; }
   .cols { grid-template-columns: 1fr; }
   .sheet-skills-cols { grid-template-columns: 1fr 1fr; }
@@ -181,6 +181,22 @@ tr.career-sk { background: #f9efcf; }
 /* collapsible form blocks (all sizes) */
 details.collapse-block { margin: 10px 0; }
 details.collapse-block > summary { cursor: pointer; font-variant: small-caps; color: #5b1414; font-size: 1.17em; font-weight: bold; margin: 6px 0; }
+
+/* collapsible box sections (all tabs) */
+details.sec > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; margin: 2px 0 6px;
+  font-variant: small-caps; color: #5b1414; font-weight: bold; font-size: 1.17em; }
+details.sec > summary::-webkit-details-marker { display: none; }
+details.sec > summary::after { content: "▾"; color: var(--accent); font-size: 0.8em; }
+details.sec > summary:not(:has(.m-cnt))::after { margin-left: auto; }
+details.sec:not([open]) > summary { margin-bottom: 2px; }
+details.sec:not([open]) > summary::after { content: "▸"; }
+.m-cnt { margin-left: auto; font-size: 13px; color: var(--muted); font-variant: normal; font-weight: normal; }
+.col > .box:first-child { margin-top: 0; }
+.ch-tiles { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; margin: 6px 0; max-width: 720px; }
+.ch-tile { margin: 0; text-align: center; font-variant: small-caps; color: #5b1414; font-weight: bold; }
+.ch-tile span { display: block; }
+.ch-tile input.num { width: 100%; text-align: center; }
+.methods { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 
 /* header menu + phone sheet: hidden on desktop */
 .menu-toggle { display: none; }
@@ -205,7 +221,44 @@ details.collapse-block > summary { cursor: pointer; font-variant: small-caps; co
   .step { flex: 0 0 auto; white-space: nowrap; border-radius: 20px; padding: 9px 14px; gap: 6px; font-size: 14px; }
   main { border-radius: 0; padding: 12px; box-shadow: none; }
   h1 { font-size: 24px; }
-  .box { padding: 10px 12px; }
+  .box { padding: 10px 12px; border-radius: 8px; }
+  details.sec { padding: 0; }
+  details.sec > summary { margin: 0; padding: 12px; min-height: 44px; align-items: center; font-size: 17px; }
+  .sec-body { padding: 0 12px 12px; }
+  .sec-body > h3:first-child { margin-top: 0; }
+  .cols { gap: 0; }
+  .cols > .box, .col > .box { margin: 10px 0 0; }
+  .col > .box:first-child { margin-top: 10px; }
+
+  .ch-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .ch-tile { background: #fffaf0; border: 1px solid var(--line); border-radius: 6px; padding: 4px; font-size: 13px; }
+  .ch-tile input.num { min-height: 40px; padding: 4px 2px; border-color: transparent; background: #fff; }
+  .methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; margin-bottom: 8px; }
+  .methods .btn { padding: 8px 6px; font-size: 14px; white-space: normal; }
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  table.char-assign { font-size: 15px; }
+  table.char-assign th, table.char-assign td { padding: 6px 3px; vertical-align: middle; }
+  table.char-assign tr:first-child th { font-size: 12px; line-height: 1.15; }
+  table.char-assign td:nth-child(4) { white-space: nowrap; }
+  table.char-assign .btn.sm { min-width: 36px; padding: 4px 0; }
+  table.char-assign select, table.char-assign input.num { width: 56px; padding: 4px 2px; }
+
+  .grid2 > label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; margin: 0; }
+  .grid2 > label > .lbl-t { grid-column: 1 / -1; }
+  .grid2 > label:not(:has(.btn)) > * { grid-column: 1 / -1; }
+  .row > label { flex: 1 1 80px; min-width: 0; margin: 0; }
+  .row > label.grow { flex-basis: 100%; }
+  .row > .btn { flex: 1 1 100%; }
+  .row label > input, .row label > select { width: 100%; }
+  .xpbar .right { margin-left: 0; width: 100%; display: flex; gap: 6px; }
+  .xpbar .right input.num { width: 76px; flex: 0 0 auto; }
+  .xpbar .right #xpNote { flex: 1 1 auto; min-width: 0; }
+  .xpbar .right .btn { flex: 0 0 auto; white-space: nowrap; }
+  table.adv-table th, table.adv-table td { padding: 6px 4px; vertical-align: middle; }
+  table.adv-table select, table.adv-table input.spec { width: 100%; }
+  table.adv-skills th:first-child, table.adv-skills td:first-child { display: none; }
+  .spells { grid-template-columns: 1fr; }
+  .spell { padding: 10px; }
 
   .btn { min-height: 44px; padding: 8px 14px; }
   .btn.sm { min-height: 38px; padding: 6px 12px; font-size: 15px; }
@@ -1605,7 +1658,8 @@ const legacyKey = (b64) => { try { return atob(b64); } catch { return ""; } };
 let S = load() || newState();
 let step = sessionStorage.getItem(STEP_KEY) || sessionStorage.getItem(legacyKey("d2ZycDZlLXN0ZXA=")) || "species";
 const undoStack = [];
-let shopFilter = { q: "", table: "" };
+let shopFilter = { q: "", table: "", all: false };
+const MOBILE_SHOP_LIMIT = 30;
 
 const STEPS = [
   ["species", "1 · Species"], ["career", "2 · Career"], ["chars", "3 · Characteristics"], ["skills", "4 · Skills"],
@@ -1646,6 +1700,16 @@ function uiDetails(key, summary, body, { open = true, cls = "" } = {}) {
   const st = uiOpenState();
   const isOpen = key in st ? st[key] : open;
   return `<details class="${cls}" data-ui="${esc(key)}"${isOpen ? " open" : ""}><summary>${summary}</summary>${body}</details>`;
+}
+/** Collapsible `.box` section, styled like the phone Character Sheet sections. `title` must not contain buttons. */
+function section(key, title, body, { count = "", open = true, mobileOpen = open, cls = "" } = {}) {
+  const cnt = count !== "" ? `<span class="m-cnt">${count}</span>` : "";
+  return uiDetails(key, `<span class="sec-t">${title}</span>${cnt}`, `<div class="sec-body">${body}</div>`,
+    { open: isMobile() ? mobileOpen : open, cls: `box sec ${cls}`.trim() });
+}
+/** Ten characteristic inputs as labelled tiles (10 across on desktop, 5×2 on phones). */
+function charInputTiles(cells) {
+  return `<div class="ch-tiles">${CHARS.map((ch, i) => `<label class="ch-tile"><span>${ch}</span>${cells(ch, i)}</label>`).join("")}</div>`;
 }
 const btn = (act, label, arg = "", cls = "", dis = false) =>
   `<button type="button" class="btn ${cls}" data-act="${act}" data-arg="${esc(arg)}"${dis ? " disabled" : ""}>${label}</button>`;
@@ -1774,16 +1838,16 @@ function viewSpecies() {
     </div>`;
   }).join("");
   const sp = SPECIES[sel];
-  const look = sp ? `<h2>Name and Appearance</h2>
-    <div class="grid2">
-      <label>Name <input data-bind="name" value="${esc(S.name)}"> ${btn("randomName", "Random")}</label>
-      <label>Age <input data-bind="appearance.age" value="${esc(S.appearance.age)}"> ${btn("rollAge", `Roll ${sp.age[0]}+${sp.age[1]}d10`)}</label>
-      <label>Height <input data-bind="appearance.height" value="${esc(S.appearance.height)}"> ${btn("rollHeight", "Roll")}</label>
-      <label>Eyes <select data-bind="appearance.eyes">${opt("", "—")}${sp.eyes.map((e) => opt(e, e, S.appearance.eyes === e)).join("")}</select> ${btn("rollEyes", "Roll")}</label>
-      <label>Hair <select data-bind="appearance.hair">${opt("", "—")}${sp.hair.map((e) => opt(e, e, S.appearance.hair === e)).join("")}</select> ${btn("rollHair", "Roll")}</label>
-      <label class="wide">Description <input data-bind="appearance.desc" value="${esc(S.appearance.desc)}" placeholder="Scars, clothing, mannerisms…"></label>
-    </div>` : "";
-  return `<h1>1. Species ${pg(23)}</h1><div class="box">${rollBox}</div><div class="cards">${cards}</div>${look}`;
+  const look = sp ? section("species.look", "Name and Appearance", `<div class="grid2">
+      <label><span class="lbl-t">Name</span> <input data-bind="name" value="${esc(S.name)}"> ${btn("randomName", "Random")}</label>
+      <label><span class="lbl-t">Age</span> <input data-bind="appearance.age" value="${esc(S.appearance.age)}"> ${btn("rollAge", `Roll ${sp.age[0]}+${sp.age[1]}d10`)}</label>
+      <label><span class="lbl-t">Height</span> <input data-bind="appearance.height" value="${esc(S.appearance.height)}"> ${btn("rollHeight", "Roll")}</label>
+      <label><span class="lbl-t">Eyes</span> <select data-bind="appearance.eyes">${opt("", "—")}${sp.eyes.map((e) => opt(e, e, S.appearance.eyes === e)).join("")}</select> ${btn("rollEyes", "Roll")}</label>
+      <label><span class="lbl-t">Hair</span> <select data-bind="appearance.hair">${opt("", "—")}${sp.hair.map((e) => opt(e, e, S.appearance.hair === e)).join("")}</select> ${btn("rollHair", "Roll")}</label>
+      <label class="wide"><span class="lbl-t">Description</span> <input data-bind="appearance.desc" value="${esc(S.appearance.desc)}" placeholder="Scars, clothing, mannerisms…"></label>
+    </div>`) : "";
+  return `<h1>1. Species ${pg(23)}</h1><div class="box">${rollBox}</div>
+    ${section("species.list", "Species", `<div class="cards">${cards}</div>`, { count: sp ? esc(sp.short) : "", mobileOpen: !sel })}${look}`;
 }
 
 /* ---------- step: career ---------- */
@@ -1837,7 +1901,8 @@ function viewCareer() {
         ${S.l2Trappings.includes(t) ? "checked" : ""} ${!S.l2Trappings.includes(t) && S.l2Trappings.length >= need ? "disabled" : ""}> ${esc(t)}</label>`).join("")}
       <p class="small">Each bonus Trapping ticks a box on your Career Advancement Tracker.</p></div>`;
   }
-  return `<h1>2. Class and Career ${pg(36)}</h1><div class="box">${rollBox}<hr>${chooser}</div>${bonusBox}${c ? careerCard(c) : ""}`;
+  return `<h1>2. Class and Career ${pg(36)}</h1><div class="box">${rollBox}<hr>${chooser}</div>${bonusBox}
+    ${c ? section("career.card", "Career path", careerCard(c), { count: esc(c.name) }) : ""}`;
 }
 
 /* ---------- step: characteristics ---------- */
@@ -1848,8 +1913,7 @@ function charRollInput(i, key) {
 }
 function manualCharRollPoolEditor(poolKey) {
   return `<p class="small">Enter each 2d10 total (2–20). ${poolKey === "rollsC" ? "These are your new set for method C." : "For method B, assign them below."}</p>
-    <table class="grid compact"><tr>${CHARS.map((ch) => `<th>${ch}</th>`).join("")}</tr>
-    <tr>${CHARS.map((_, i) => `<td>${charRollInput(i, poolKey)}</td>`).join("")}</tr></table>`;
+    ${charInputTiles((_, i) => charRollInput(i, poolKey))}`;
 }
 function viewChars() {
   if (!S.species || !S.career) return `<h1>3. Characteristics</h1><p class="warn">Choose Species and Career first.</p>`;
@@ -1870,6 +1934,7 @@ function viewChars() {
   const methods = [
     ["A", "A · Keep in order (+6)"], ["B", "B · Rearrange (+3)"], ["C", "C · Roll new set & assign"], ["P", "C · 100-point buy"],
   ].map(([k, l]) => btn("charMethod", l, k, m === k ? "primary" : "")).join(" ");
+  const methodsBar = `<div class="methods">${methods}</div>`;
   const rolls = m === "C" ? S.rollsC : S.rollsA;
   const base = baseChars(S) || {};
   const limit = charBonusLimit(S);
@@ -1893,7 +1958,7 @@ function viewChars() {
   const poolEdit = S.manualChars && m === "B" ? `<div class="manual-chars">${manualCharRollPoolEditor("rollsA")}</div>` : "";
   const poolEditC = S.manualChars && m === "C" && S.rollsC ? `<div class="manual-chars">${manualCharRollPoolEditor("rollsC")}</div>` : "";
   return `<h1>3. Characteristics ${pg(38)}</h1>
-    <div class="box">${methods} ${manualToggle}
+    <div class="box">${methodsBar} ${manualToggle}
     <p class="small">${m === "A" ? "Rolls kept in order. Distribute up to 6 points among your highlighted Career Characteristics." :
       m === "B" ? "Assign the rolled values as you like (each value once), then distribute up to 3 Career points." :
       m === "C" ? "A brand new set, assigned as you like. No other increases." : "Distribute 100 points, minimum 4 and maximum 16 each. No other increases."}
@@ -1902,7 +1967,7 @@ function viewChars() {
     ${poolEdit}${poolEditC}
     ${pointsSum != null ? `<p>Points used: <b class="${pointsSum === 100 ? "ok" : "warn"}">${pointsSum} / 100</b></p>` : ""}
     ${limit ? `<p>Career points used: <b>${used} / ${limit}</b> (Career Characteristics: ${careerChars.join(", ")})</p>` : ""}
-    <table class="grid"><tr><th></th><th>${rollCol}</th><th>Species</th><th>Career bonus</th><th>Total</th><th>Bonus</th></tr>${rows}</table></div>`;
+    <table class="grid char-assign"><tr><th></th><th>${rollCol}</th><th>Species</th><th>Career bonus</th><th>Total</th><th>Bonus</th></tr>${rows}</table></div>`;
 }
 
 /* ---------- step: skills ---------- */
@@ -1936,11 +2001,9 @@ function viewSkills() {
   return `<h1>4. Skills ${pg(38)}</h1>
     <div class="box"><p><b>Fluent languages</b> (+30): ${langs}</p></div>
     <div class="cols">
-      <div class="box"><h3>Species Skills — pick 5 (+5 each): ${S.speciesSkills.length}/5</h3>
-        <table class="grid">${speciesRows}</table></div>
-      <div class="box"><h3>Career Skills — assign 8 Advances: ${used}/8</h3>
-        <p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
-        <table class="grid"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table></div>
+      ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
+      ${section("skills.career", "Career Skills — assign 8 Advances", `<p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
+        <table class="grid"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table>`, { count: `${used}/8` })}
     </div>`;
 }
 
@@ -2000,10 +2063,10 @@ function viewTalents() {
   const lvl = c.levels[0];
   return `<h1>5. Talents, Trappings, and Final Details ${pg(39)}</h1>
     <div class="cols">
-      <div class="box"><h3>Species Talents</h3><ul>${spTal}</ul>${rnd}${doom}
+      ${section("talents.talents", "Talents", `<h3>Species Talents</h3><ul>${spTal}</ul>${rnd}${doom}
         <h3>Career Talent — choose 1 from ${esc(lvl.title)}</h3><ul>${careerTal}</ul>
-        <p class="small">Hover a Talent to read its summary.</p></div>
-      <div class="box"><h3>Starting Trappings</h3>
+        <p class="small">Hover a Talent to read its summary.</p>`)}
+      ${section("talents.trappings", "Trappings, Wealth &amp; Final details", `<h3>Starting Trappings</h3>
         ${trap ? `<ul>${trap}</ul>` : ""}
         <ul class="small">${startingTrappings(S).map((t) => `<li>${esc(t.name)} <span class="muted">— ${esc(t.source)}</span></li>`).join("")}</ul>
         <h3>Starting Wealth (${lvl.status} ${lvl.standing})</h3>
@@ -2013,8 +2076,8 @@ function viewTalents() {
         <tr><th>Movement</th><td>${D.move}</td><td class="small">Walk ${D.walk} yd, Run ${D.run} yd</td></tr>
         <tr><th>Max Enc</th><td>${D.enc}</td><td class="small">SB + TB${D.sp.doubleEnc ? ", doubled (Dwarf)" : ""}</td></tr>
         <tr><th>Fate</th><td>${D.fate}</td><td class="small">${D.firstKept ? "+1 Fickle Fate (kept all first results)" : "Keep first Species, Career and Characteristic results for +1"}</td></tr>
-        <tr><th>Fortune</th><td>${D.fortune}</td><td class="small">${S.speciesMode === "first" ? "+1 for keeping rolled Species" : ""}</td></tr></table>
-      </div></div>`;
+        <tr><th>Fortune</th><td>${D.fortune}</td><td class="small">${S.speciesMode === "first" ? "+1 for keeping rolled Species" : ""}</td></tr></table>`)}
+      </div>`;
 }
 
 /* ---------- step: magic ---------- */
@@ -2044,24 +2107,25 @@ function viewMagic() {
       return `<label class="spell ${on ? "on" : ""}" title="${esc(sp.desc)}"><input type="checkbox" data-act="toggleSpell" data-arg="${esc(sp.name)}"
         ${on ? "checked" : ""} ${!on && current >= limit ? "disabled" : ""}> <b>${esc(sp.name)}</b> <span class="muted">CN ${esc(sp.cn)} · ${esc(sp.range)} · ${esc(sp.duration)}</span></label>`;
     }).join("")}</div>`;
-    html += `<div class="box"><h3>Spellcaster checklist</h3>${req(M.casterReq)}</div>`;
-    if (hasTalent(S, "Petty Magic")) html += `<div class="box"><h3>Petty Spells — choose ${wpb} (Willpower Bonus): ${petty.length}/${wpb} ${pg(240)}</h3>${spellList("Petty", wpb, petty.length)}</div>`;
+    const casterOk = M.casterReq.every(([, ok]) => ok);
+    html += section("magic.caster", "Spellcaster checklist", req(M.casterReq), { count: casterOk ? "✔" : "", mobileOpen: !casterOk });
+    if (hasTalent(S, "Petty Magic")) html += section("magic.petty", `Petty Spells — choose ${wpb} (Willpower Bonus) ${pg(240)}`, spellList("Petty", wpb, petty.length), { count: `${petty.length}/${wpb}` });
     if (loreSlots) {
       const lores = M.arcane && skillBase(M.arcane.name) === "Chaos Magic" ? CHAOS_LORES : Object.keys(COLOUR_LORES).concat(OTHER_LORES);
       const loreSel = M.fixedLore
         ? `<p>Lore: <b>${esc(M.lore)}</b></p>`
         : `<label>Lore: <select data-bind="lore" data-rerender>${opt("", "— choose —")}${lores.map((l) => opt(l, l, S.lore === l)).join("")}</select></label>`;
-      html += `<div class="box"><h3>Lore Spells — choose ${loreSlots}: ${loreSpells.length}/${loreSlots}</h3>
+      html += section("magic.lore", `Lore Spells — choose ${loreSlots}`, `
         <p class="small">Arcane Magic grants one Spell from your Lore; Witch! grants one from any Colour Lore or Witchcraft.
         General Arcane Spells (p.242) are open to any Arcane Lore.</p>${loreSel}
-        ${M.lore ? `<h4>Lore of ${esc(M.lore)}</h4>${spellList(M.lore, loreSlots, loreSpells.length)}<h4>Arcane Spells</h4>${spellList("Arcane", loreSlots, loreSpells.length)}` : ""}</div>`;
+        ${M.lore ? `<h4>Lore of ${esc(M.lore)}</h4>${spellList(M.lore, loreSlots, loreSpells.length)}<h4>Arcane Spells</h4>${spellList("Arcane", loreSlots, loreSpells.length)}` : ""}`, { count: `${loreSpells.length}/${loreSlots}` });
     }
   }
   if (M.isPriest) {
-    html += `<div class="box"><h3>Priest checklist</h3>${req(M.priestReq)}
+    let pr = `<h3>Priest checklist</h3>${req(M.priestReq)}
       <label>Deity: <select data-bind="deity" data-rerender>${opt("", "— choose —")}${DEITIES.map((d) => opt(d, d, M.deity === d)).join("")}</select></label>`;
     if (M.deity && M.hasBless) {
-      html += `<h4>Blessings of ${esc(M.deity)} ${pg(220)}</h4><ul>${(BLESSINGS_BY_CULT[M.deity] || []).map((b) => {
+      pr += `<h4>Blessings of ${esc(M.deity)} ${pg(220)}</h4><ul>${(BLESSINGS_BY_CULT[M.deity] || []).map((b) => {
         const bl = DATA.blessings.find((x) => x.name === `Blessing of ${b}`);
         return `<li title="${esc(bl ? bl.desc : "")}"><b>Blessing of ${esc(b)}</b> <span class="muted">${bl ? `${esc(bl.range)} · ${esc(bl.duration)}` : ""}</span></li>`;
       }).join("")}</ul>`;
@@ -2069,13 +2133,13 @@ function viewMagic() {
     if (M.deity && M.hasInvoke) {
       const mir = DATA.miracles.filter((m) => m.god === M.deity);
       const limit = 1;
-      html += `<h4>Miracles of ${esc(M.deity)} — choose ${limit} ${pg(222)}</h4><div class="spells">${mir.map((m) => {
+      pr += `<h4>Miracles of ${esc(M.deity)} — choose ${limit} ${pg(222)}</h4><div class="spells">${mir.map((m) => {
         const on = S.miracles.includes(m.name);
         return `<label class="spell ${on ? "on" : ""}" title="${esc(m.desc)}"><input type="checkbox" data-act="toggleMiracle" data-arg="${esc(m.name)}" ${on ? "checked" : ""}
           ${!on && S.miracles.length >= limit ? "disabled" : ""}> <b>${esc(m.name)}</b> <span class="muted">${esc(m.range)} · ${esc(m.duration)}</span></label>`;
       }).join("")}</div>`;
     }
-    html += "</div>";
+    html += section("magic.priest", "Prayers", pr, { count: M.deity ? esc(M.deity) : "" });
   }
   return html;
 }
@@ -2114,8 +2178,7 @@ function discardedGearPanel() {
     const meta = [e.source, e.kind === "buy" && e.price ? `paid ${fmtMoney(e.price)}` : null, e.storageLoc].filter(Boolean);
     return `<li><b>${esc(e.name)}</b>${meta.length ? ` <span class="muted small">(${esc(meta.join(" · "))})</span>` : ""} ${btn("restoreDiscarded", "Restore", String(i), "sm")}</li>`;
   }).join("");
-  return `<h3>Discarded gear log</h3>
-    <p class="small">Discarded items leave your inventory until you <b>Restore</b> them here (or they stay off your sheet and export).</p>
+  return `<p class="small">Discarded items leave your inventory until you <b>Restore</b> them here (or they stay off your sheet and export).</p>
     <ul class="small discard-log">${rows}</ul>`;
 }
 function viewGear() {
@@ -2131,7 +2194,9 @@ function viewGear() {
   const cashOut = (S.moneyLost || []).map((m, i) => `<li>− ${fmtMoney(m.pennies)}${m.note ? ` — ${esc(m.note)}` : ""} ${btn("removeMoneyLost", "×", String(i), "sm")}</li>`).join("");
   const tables = [...new Set(gearIndex().map((g) => g.table))];
   const q = shopFilter.q.toLowerCase();
-  const rows = gearIndex().filter((g) => (!shopFilter.table || g.table === shopFilter.table) && (!q || g.name.toLowerCase().includes(q) || (g.group || "").toLowerCase().includes(q)))
+  const matches = gearIndex().filter((g) => (!shopFilter.table || g.table === shopFilter.table) && (!q || g.name.toLowerCase().includes(q) || (g.group || "").toLowerCase().includes(q)));
+  const capped = isMobile() && !shopFilter.all && matches.length > MOBILE_SHOP_LIMIT;
+  const rows = (capped ? matches.slice(0, MOBILE_SHOP_LIMIT) : matches)
     .map((g) => {
       const gi = gearIndex().indexOf(g);
       const extra = [g.reach && `Reach ${g.reach}`, g.range && `Range ${g.range}`, g.damage && `Dmg ${g.damage}`, g.locations && `${g.locations}`,
@@ -2161,7 +2226,7 @@ function viewGear() {
         </div>` : "";
   return `<h1>Gear Shop ${pg(296)}</h1>
     <div class="cols">
-      <div class="box"><h3>Purse: <span class="${money < 0 ? "warn" : "ok"}">${fmtMoney(money)}</span></h3>
+      <div class="col">${section("gear.purse", "Purse", `
         <p class="small">1 GC = 20 shillings (s) = 240 pennies (d). Starting wealth from your career roll; add loot or pay later below.</p>
         ${S.wealth ? `<p class="small muted">Starting roll: ${fmtMoney(S.wealth.pennies)} (${esc(S.wealth.text)})</p>` : `<p class="small warn">Roll starting wealth on the Talents step, or add cash manually.</p>`}
         ${cashIn || cashOut ? `<ul class="small cash-log">${cashIn}${cashOut}</ul>` : ""}
@@ -2186,47 +2251,51 @@ function viewGear() {
           <label>Type <select data-bind="_customCat" data-rerender>${opt("trap", "Trapping", customCat === "trap")}${opt("weapon", "Weapon", customCat === "weapon")}${opt("armour", "Armour", customCat === "armour")}</select></label>
           ${btn("addCustomItem", "Add", "", "sm")}
         </div>
-        ${customWeaponFields}${customArmourFields}`, { open: !isMobile(), cls: "collapse-block" })}
-        <h3>On your person — Enc <span class="${total > D.enc ? "warn" : "ok"}">${total} / ${D.enc}</span></h3>
+        ${customWeaponFields}${customArmourFields}`, { open: !isMobile(), cls: "collapse-block" })}`,
+        { count: `<span class="${money < 0 ? "warn" : "ok"}">${fmtMoney(money)}</span>` })}
+      ${section("gear.person", "On your person", `
         <p class="small">Set location to <b>Worn</b> (−1 Enc on you) for armour and containers; weapons and shields cannot be worn. Stow other items inside a container you carry.</p>
         <table class="grid cardify"><tr><th>Item</th><th>Source</th><th>Enc</th><th>Location</th><th></th></tr>${inv}</table>
-        ${containerPanels(containers)}</div>
-      <div class="box shop"><h3>Market</h3>
+        ${containerPanels(containers)}`, { count: `<span class="${total > D.enc ? "warn" : "ok"}">Enc ${total} / ${D.enc}</span>` })}</div>
+      ${section("gear.market", "Market", `
         <p class="small muted"><b>Buy</b> pays from your purse. <b>Loot</b> adds the item for free (found, gifted or taken in play).</p>
         <input placeholder="Search…" value="${esc(shopFilter.q)}" data-shop="q">
         <select data-shop="table">${opt("", "All tables")}${tables.map((t) => opt(t, t, shopFilter.table === t)).join("")}</select>
-        <table class="grid cardify"><tr><th>Item</th><th>Price</th><th>Enc</th><th>Avail.</th><th></th></tr>${rows}</table></div>
-    </div>${discardLog ? `<div class="box discarded-log-panel">${discardLog}</div>` : ""}`;
+        <table class="grid cardify"><tr><th>Item</th><th>Price</th><th>Enc</th><th>Avail.</th><th></th></tr>${rows}</table>
+        ${capped ? `<p class="small muted">Showing ${MOBILE_SHOP_LIMIT} of ${matches.length}. Search or pick a table to narrow the list. ${btn("shopShowAll", "Show all", "", "sm")}</p>` : ""}`,
+        { count: `${matches.length} items`, cls: "shop" })}
+    </div>${discardLog ? section("gear.discarded", "Discarded gear log", discardLog, { count: String(S.discardedLog.length), mobileOpen: false, cls: "discarded-log-panel" }) : ""}`;
 }
 
 /* ---------- step: background ---------- */
 function viewBackground() {
   return `<h1>6. Personality and Background ${pg(41)}</h1>
-    <div class="box"><label class="wide">Name <input data-bind="name" value="${esc(S.name)}"></label>
+    ${section("bg.ambitions", "Name &amp; Ambitions", `<label class="wide">Name <input data-bind="name" value="${esc(S.name)}"></label>
     <label class="wide">Personal Ambition <input data-bind="ambition" value="${esc(S.ambition)}" placeholder="e.g. Owning your own coaching inn"></label>
     <p class="small">Real progress earns +50 XP per session; achieving it earns +250 XP.</p>
     <label class="wide">Party Ambition <input data-bind="partyAmbition" value="${esc(S.partyAmbition)}" placeholder="Agree this with your group and GM"></label>
-    <p class="small">Completing the Party Ambition grants every Character +1 Fate.</p></div>
-    <div class="box"><h3>Questions</h3>${BACKGROUND_QUESTIONS.map(([k, q]) => `<label class="wide">${esc(q)}
-      <textarea rows="2" data-bind="bg.${k}">${esc(S.bg[k] || "")}</textarea></label>`).join("")}
-    <label class="wide">Background notes <textarea rows="3" data-bind="notes" placeholder="Creation-time notes">${esc(S.notes)}</textarea></label>
-    <label class="wide">Character notes <textarea rows="4" data-bind="characterNotes" placeholder="Ongoing campaign notes (edit under Modifiers & Notes)">${esc(S.characterNotes || "")}</textarea></label></div>`;
+    <p class="small">Completing the Party Ambition grants every Character +1 Fate.</p>`)}
+    ${section("bg.questions", "Questions", BACKGROUND_QUESTIONS.map(([k, q]) => `<label class="wide">${esc(q)}
+      <textarea rows="2" data-bind="bg.${k}">${esc(S.bg[k] || "")}</textarea></label>`).join(""),
+      { count: `${BACKGROUND_QUESTIONS.filter(([k]) => S.bg[k]).length}/${BACKGROUND_QUESTIONS.length}` })}
+    ${section("bg.notes", "Notes", `<label class="wide">Background notes <textarea rows="3" data-bind="notes" placeholder="Creation-time notes">${esc(S.notes)}</textarea></label>
+    <label class="wide">Character notes <textarea rows="4" data-bind="characterNotes" placeholder="Ongoing campaign notes (edit under Modifiers & Notes)">${esc(S.characterNotes || "")}</textarea></label>`)}`;
 }
 
 /* ---------- other modifiers & notes ---------- */
 function charOtherEditor() {
-  return `<div class="box">${uiDetails("mods.charOther", "Other characteristic modifiers", `
+  const used = CHARS.filter((ch) => S.charOther?.[ch]);
+  return section("mods.charOther", "Other characteristic modifiers", `
     <p class="small">Point changes from mutations, amputations, deformities, or GM rulings (negative values allowed). Matches the Excel <i>Other modifier</i> row.</p>
-    <table class="grid char-other"><tr>${CHARS.map((ch) => `<th>${ch}</th>`).join("")}</tr>
-    <tr>${CHARS.map((ch) => `<td><input type="number" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0"></td>`).join("")}</tr></table>`,
-    { open: !isMobile() || CHARS.some((ch) => S.charOther?.[ch]), cls: "collapse-block" })}</div>`;
+    ${charInputTiles((ch) => `<input type="number" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0">`)}`,
+    { count: used.length ? used.map((ch) => `${ch} ${S.charOther[ch] > 0 ? "+" : ""}${S.charOther[ch]}`).join(", ") : "", mobileOpen: used.length > 0 });
 }
 function fateEditor() {
   const D = derive(S);
   const rows = (S.fateLog || []).map((e, i) => `<tr><td>${e.stat === "fate" ? "Fate" : "Fortune"}</td>
     <td class="${e.delta < 0 ? "warn" : "ok"}">${e.delta > 0 ? "+" : ""}${e.delta}</td><td>${esc(e.note || "")}</td>
     <td>${btn("removeFateEntry", "×", String(i), "sm")}</td></tr>`).join("");
-  return `<div class="box"><h3>Fate &amp; Fortune adjustments</h3>
+  return section("mods.fate", "Fate &amp; Fortune adjustments", `
     <p class="small">Current Fate <b>${D.fate ?? "–"}</b>, Fortune <b>${D.fortune ?? "–"}</b> (maximum points). Reduce for epic deeds, gain from rewards. Removing an entry reverts it.</p>
     ${rows ? `<table class="grid"><tr><th>Stat</th><th>Change</th><th>Reason</th><th></th></tr>${rows}</table>` : ""}
     <div class="row add-money">
@@ -2234,12 +2303,12 @@ function fateEditor() {
       <label>Change <input type="number" data-bind="_fateDelta" value="${esc(S._fateDelta ?? "")}" placeholder="-1 or +1" size="4"></label>
       <label class="grow">Reason <input data-bind="_fateNote" value="${esc(S._fateNote || "")}" placeholder="e.g. Traded Fate for epic quest"></label>
       ${btn("addFateEntry", "Add", "", "sm")}
-    </div></div>`;
+    </div>`, { count: `Fate ${D.fate ?? "–"} · Fortune ${D.fortune ?? "–"}` });
 }
 function characterNotesEditor() {
-  return `<div class="box"><h3>Character notes</h3>
+  return section("mods.notes", "Character notes", `
     <p class="small">Ongoing notes for your character (campaign events, injuries, reminders). Included on the printed Character Sheet.</p>
-    <label class="wide">Notes <textarea rows="8" data-bind="characterNotes" placeholder="Ongoing campaign notes">${esc(S.characterNotes || "")}</textarea></label></div>`;
+    <label class="wide">Notes <textarea rows="8" data-bind="characterNotes" placeholder="Ongoing campaign notes">${esc(S.characterNotes || "")}</textarea></label>`);
 }
 function viewModifiers() {
   if (!baseChars(S)) return `<h1>Modifiers & Notes</h1><p class="warn">Finish character creation first.</p>`;
@@ -2635,18 +2704,19 @@ function viewAdvance() {
     const learnable = [];
     if (hasTalent(S, "Petty Magic")) spellsOfLore("Petty").forEach((s) => learnable.push([s, pc]));
     if (M.arcane && M.lore) spellsOfLore(M.lore).concat(skillBase(M.arcane.name) === "Arcane Magic" ? spellsOfLore("Arcane") : []).forEach((s) => learnable.push([s, lc]));
-    magic = `<div class="box"><h3>Spells & Miracles</h3>
+    magic = section("adv.magic", "Spells &amp; Miracles", `
       <p class="small">Petty spells known ${petty} (next ${pc} XP) · Lore spells known ${lore} (next ${lc} XP) · Miracles known ${S.miracles.length} (next ${mc} XP)</p>
       <select data-bind="_newSpell">${opt("", "— learn a spell —")}${learnable.filter(([s]) => !S.spells.includes(s.name)).map(([s, cost]) => opt(s.name, `${s.name} (${s.lore}, ${cost} XP)`, S._newSpell === s.name)).join("")}</select>
       ${btn("buySpell", "Learn", "", "sm")}
-      ${M.hasInvoke && M.deity ? `<select data-bind="_newMiracle">${opt("", "— learn a miracle —")}${DATA.miracles.filter((m) => m.god === M.deity && !S.miracles.includes(m.name)).map((m) => opt(m.name, `${m.name} (${mc} XP)`, S._newMiracle === m.name)).join("")}</select> ${btn("buyMiracle", "Learn", "", "sm")}` : ""}</div>`;
+      ${M.hasInvoke && M.deity ? `<select data-bind="_newMiracle">${opt("", "— learn a miracle —")}${DATA.miracles.filter((m) => m.god === M.deity && !S.miracles.includes(m.name)).map((m) => opt(m.name, `${m.name} (${mc} XP)`, S._newMiracle === m.name)).join("")}</select> ${btn("buyMiracle", "Learn", "", "sm")}` : ""}`,
+      { count: `${S.spells.length + S.miracles.length} known`, mobileOpen: false });
   }
   const need = ticksNeeded(S);
   const sameClass = DATA.careers.filter((x) => x.species.includes(D.sp.short) && x.name !== c.name);
   return `<h1>Advancement (XP) ${pg(191)}</h1>
-    <div class="box xpbar"><b>XP:</b> current <b class="big">${avail}</b> · spent ${spent} · total ${S.xp.total}
+    <div class="box xpbar"><span class="xp-now"><b>XP:</b> current <b class="big">${avail}</b> · spent ${spent} · total ${S.xp.total}</span>
       <span class="right"><input type="number" class="num" id="xpAdd" placeholder="XP"> <input id="xpNote" placeholder="reason"> ${btn("addXp", "Award XP", "", "primary")}</span></div>
-    <div class="box"><h3>Career: ${esc(c.name)} — level ${S.careerLevel}: ${esc(D.level.title)} (${esc(D.status)})</h3>
+    ${section("adv.career", `Career: ${esc(c.name)} — level ${S.careerLevel}: ${esc(D.level.title)} (${esc(D.status)})`, `
       <p>Advancement ticks: <b>${S.ticks}</b>${need ? ` / ${need} needed for level ${S.careerLevel + 1}` : " (top level)"}
       ${btn("tick", "+1 tick: acquired next-level Trapping", "", "sm", !need)}
       ${need ? btn("advanceCareer", `Advance to ${esc(c.levels[S.careerLevel].title)} (${ADVANCE_CAREER_XP} XP)`, "", "primary", S.ticks < need || avail < ADVANCE_CAREER_XP) : ""}</p>
@@ -2654,17 +2724,17 @@ function viewAdvance() {
       <select data-bind="_newCareer">${opt("", "— choose —")}${sameClass.map((x) => opt(x.name, `${x.name} (${x.class}, ${x.class === c.class ? CHANGE_CAREER_XP.same : CHANGE_CAREER_XP.other} XP)`, S._newCareer === x.name)).join("")}</select>
       ${btn("changeCareer", "Change", "", "sm")}</p>
       <label class="chk small"><input type="checkbox" data-bind="allowNonCareer" data-bool data-rerender ${S.allowNonCareer ? "checked" : ""}>
-      Allow non-career purchases (double cost for Characteristics/Skills; normally via Training / Unusual Learning Endeavours)</label></div>
+      Allow non-career purchases (double cost for Characteristics/Skills; normally via Training / Unusual Learning Endeavours)</label>`,
+      { count: need ? `${S.ticks}/${need} ticks` : "top level" })}
     <div class="cols">
-      <div class="box"><h3>Characteristics</h3><table class="grid"><tr><th></th><th>Value</th><th>Adv</th><th>Cost</th><th></th></tr>${charRows}</table></div>
-      <div class="box"><h3>Career Skills (levels 1–${S.careerLevel})</h3><table class="grid"><tr><th>Lvl</th><th>Skill</th><th>Adv</th><th>Value</th><th>Cost</th><th></th></tr>${skillRows}${talentSkillRows}</table>${nonCareer}</div>
+      ${section("adv.chars", "Characteristics", `<table class="grid adv-table"><tr><th></th><th>Value</th><th>Adv</th><th>Cost</th><th></th></tr>${charRows}</table>`, { mobileOpen: false })}
+      ${section("adv.skills", `Career Skills (levels 1–${S.careerLevel})`, `<table class="grid adv-table adv-skills"><tr><th>Lvl</th><th>Skill</th><th>Adv</th><th>Value</th><th>Cost</th><th></th></tr>${skillRows}${talentSkillRows}</table>${nonCareer}`, { mobileOpen: false })}
     </div>
     <div class="cols">
-      <div class="box"><h3>Career Talents</h3><table class="grid"><tr><th>Lvl</th><th>Talent</th><th>Owned</th><th></th></tr>${talentRows}</table></div>
+      ${section("adv.talents", "Career Talents", `<table class="grid adv-table"><tr><th>Lvl</th><th>Talent</th><th>Owned</th><th></th></tr>${talentRows}</table>`, { mobileOpen: false })}
       ${magic}
     </div>
-    <div class="box"><h3>XP log ${btn("undo", "Undo last", "", "sm", !undoStack.length)}</h3>
-      ${xpLogTables()}</div>`;
+    ${section("adv.log", "XP log", `<p>${btn("undo", "Undo last", "", "sm", !undoStack.length)}</p>${xpLogTables()}`, { count: `${S.xp.log.length} entries`, mobileOpen: false })}`;
 }
 
 function xpLogTables() {
@@ -2866,6 +2936,7 @@ const ACTIONS = {
   },
   buyItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: g.price, enc: g.enc }); },
   lootItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true }); },
+  shopShowAll: () => { shopFilter.all = true; },
   sellItem: (i) => { returnBuyItem(S, +i); },
   discardGear: (key) => {
     const msg = key.startsWith("buy:")
