@@ -481,7 +481,7 @@ function newState() {
     speciesSkills: [], careerSkillChoice: {}, careerAdv: {},
     speciesTalentChoice: {}, randomTalents: [], manualRandom: false,
     dooming: null, manualDooming: false, careerTalent: null, talentChoice: {},
-    trappingChoice: {}, wealth: null, moneyAdded: [], moneyLost: [], inventory: [], customItems: [],
+    trappingChoice: {}, wealth: null, moneyAdded: [], moneyLost: [], fateLog: [], inventory: [], customItems: [],
     itemLoc: {}, removedGear: [], gearDiscardedSpend: 0, discardedLog: [], purse: null,
     lore: null, deity: null, spells: [], miracles: [],
     ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
@@ -760,8 +760,9 @@ function derive(st) {
   enc += strongBack >= 2 ? 3 : strongBack;
   const move = sp ? sp.move + (hasTalent(st, "Fleet-footed") ? 1 : 0) : null;
   const firstKept = st.speciesMode === "first" && st.careerMode === "first" && st.charMethod === "A";
-  const fate = sp ? sp.fate + (firstKept ? 1 : 0) : null;
-  const fortune = sp ? sp.fortune + (st.speciesMode === "first" ? 1 : 0) + Math.min(3, talentCount(st, "Luck")) : null;
+  const logSum = (stat) => (st.fateLog || []).reduce((a, e) => a + (e.stat === stat ? (+e.delta || 0) : 0), 0);
+  const fate = sp ? Math.max(0, sp.fate + (firstKept ? 1 : 0) + logSum("fate")) : null;
+  const fortune = sp ? Math.max(0, sp.fortune + (st.speciesMode === "first" ? 1 : 0) + Math.min(3, talentCount(st, "Luck")) + logSum("fortune")) : null;
   const level = career ? career.levels[st.careerLevel - 1] : null;
   return {
     sp, career, level, chars, skills: skillRows, talents, wounds, enc, move, walk: move * 2, run: move * 4,
@@ -1131,6 +1132,9 @@ function computeEncumbrance(st) {
 
 function migrateState(st) {
   if (!st.moneyLost) st.moneyLost = [];
+  st.fateLog = (Array.isArray(st.fateLog) ? st.fateLog : [])
+    .filter((e) => e && (e.stat === "fate" || e.stat === "fortune") && Number.isFinite(+e.delta) && +e.delta !== 0)
+    .map((e) => ({ stat: e.stat, delta: Math.trunc(+e.delta), note: String(e.note || "") }));
   if (!st.itemLoc) st.itemLoc = {};
   if (!st.removedGear) st.removedGear = [];
   if (st.gearDiscardedSpend == null) st.gearDiscardedSpend = 0;
@@ -2096,6 +2100,21 @@ function charOtherEditor() {
     <table class="grid char-other"><tr>${CHARS.map((ch) => `<th>${ch}</th>`).join("")}</tr>
     <tr>${CHARS.map((ch) => `<td><input type="number" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0"></td>`).join("")}</tr></table></div>`;
 }
+function fateEditor() {
+  const D = derive(S);
+  const rows = (S.fateLog || []).map((e, i) => `<tr><td>${e.stat === "fate" ? "Fate" : "Fortune"}</td>
+    <td class="${e.delta < 0 ? "warn" : "ok"}">${e.delta > 0 ? "+" : ""}${e.delta}</td><td>${esc(e.note || "")}</td>
+    <td>${btn("removeFateEntry", "×", String(i), "sm")}</td></tr>`).join("");
+  return `<div class="box"><h3>Fate &amp; Fortune adjustments</h3>
+    <p class="small">Current Fate <b>${D.fate ?? "–"}</b>, Fortune <b>${D.fortune ?? "–"}</b> (maximum points). Reduce for epic deeds, gain from rewards. Removing an entry reverts it.</p>
+    ${rows ? `<table class="grid"><tr><th>Stat</th><th>Change</th><th>Reason</th><th></th></tr>${rows}</table>` : ""}
+    <div class="row add-money">
+      <label>Stat <select data-bind="_fateStat">${opt("fate", "Fate", (S._fateStat || "fate") === "fate")}${opt("fortune", "Fortune", S._fateStat === "fortune")}</select></label>
+      <label>Change <input type="number" data-bind="_fateDelta" value="${esc(S._fateDelta ?? "")}" placeholder="-1 or +1" size="4"></label>
+      <label class="grow">Reason <input data-bind="_fateNote" value="${esc(S._fateNote || "")}" placeholder="e.g. Traded Fate for epic quest"></label>
+      ${btn("addFateEntry", "Add", "", "sm")}
+    </div></div>`;
+}
 function characterNotesEditor() {
   return `<div class="box"><h3>Character notes</h3>
     <p class="small">Ongoing notes for your character (campaign events, injuries, reminders). Included on the printed Character Sheet.</p>
@@ -2105,6 +2124,7 @@ function viewModifiers() {
   if (!baseChars(S)) return `<h1>Modifiers & Notes</h1><p class="warn">Finish character creation first.</p>`;
   return `<h1>Modifiers & Notes</h1>
     <p class="small">Track mutations, injuries, and other changes after creation. Values here update your Character Sheet and Excel export.</p>
+    ${fateEditor()}
     ${charOtherEditor()}
     ${characterNotesEditor()}`;
 }
@@ -2676,6 +2696,14 @@ const ACTIONS = {
     S._addGC = ""; S._addSS = ""; S._addDD = ""; S._addMoneyNote = "";
   },
   removeMoney: (i) => { S.moneyAdded.splice(+i, 1); },
+  addFateEntry: () => {
+    const delta = Math.trunc(+S._fateDelta || 0);
+    if (!delta) { alert("Enter a non-zero change (e.g. -1 or 1)."); return; }
+    S.fateLog = S.fateLog || [];
+    S.fateLog.push({ stat: S._fateStat === "fortune" ? "fortune" : "fate", delta, note: (S._fateNote || "").trim() });
+    S._fateDelta = ""; S._fateNote = "";
+  },
+  removeFateEntry: (i) => { S.fateLog.splice(+i, 1); },
   loseMoney: () => {
     const gc = +S._loseGC || 0; const ss = +S._loseSS || 0; const dd = +S._loseDD || 0;
     const pennies = gc * 240 + ss * 12 + dd;

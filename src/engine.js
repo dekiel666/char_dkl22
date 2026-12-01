@@ -15,7 +15,7 @@ function newState() {
     speciesSkills: [], careerSkillChoice: {}, careerAdv: {},
     speciesTalentChoice: {}, randomTalents: [], manualRandom: false,
     dooming: null, manualDooming: false, careerTalent: null, talentChoice: {},
-    trappingChoice: {}, wealth: null, moneyAdded: [], moneyLost: [], inventory: [], customItems: [],
+    trappingChoice: {}, wealth: null, moneyAdded: [], moneyLost: [], fateLog: [], inventory: [], customItems: [],
     itemLoc: {}, removedGear: [], gearDiscardedSpend: 0, discardedLog: [], purse: null,
     lore: null, deity: null, spells: [], miracles: [],
     ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
@@ -294,8 +294,9 @@ function derive(st) {
   enc += strongBack >= 2 ? 3 : strongBack;
   const move = sp ? sp.move + (hasTalent(st, "Fleet-footed") ? 1 : 0) : null;
   const firstKept = st.speciesMode === "first" && st.careerMode === "first" && st.charMethod === "A";
-  const fate = sp ? sp.fate + (firstKept ? 1 : 0) : null;
-  const fortune = sp ? sp.fortune + (st.speciesMode === "first" ? 1 : 0) + Math.min(3, talentCount(st, "Luck")) : null;
+  const logSum = (stat) => (st.fateLog || []).reduce((a, e) => a + (e.stat === stat ? (+e.delta || 0) : 0), 0);
+  const fate = sp ? Math.max(0, sp.fate + (firstKept ? 1 : 0) + logSum("fate")) : null;
+  const fortune = sp ? Math.max(0, sp.fortune + (st.speciesMode === "first" ? 1 : 0) + Math.min(3, talentCount(st, "Luck")) + logSum("fortune")) : null;
   const level = career ? career.levels[st.careerLevel - 1] : null;
   return {
     sp, career, level, chars, skills: skillRows, talents, wounds, enc, move, walk: move * 2, run: move * 4,
@@ -665,6 +666,9 @@ function computeEncumbrance(st) {
 
 function migrateState(st) {
   if (!st.moneyLost) st.moneyLost = [];
+  st.fateLog = (Array.isArray(st.fateLog) ? st.fateLog : [])
+    .filter((e) => e && (e.stat === "fate" || e.stat === "fortune") && Number.isFinite(+e.delta) && +e.delta !== 0)
+    .map((e) => ({ stat: e.stat, delta: Math.trunc(+e.delta), note: String(e.note || "") }));
   if (!st.itemLoc) st.itemLoc = {};
   if (!st.removedGear) st.removedGear = [];
   if (st.gearDiscardedSpend == null) st.gearDiscardedSpend = 0;

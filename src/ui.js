@@ -620,6 +620,21 @@ function charOtherEditor() {
     <table class="grid char-other"><tr>${CHARS.map((ch) => `<th>${ch}</th>`).join("")}</tr>
     <tr>${CHARS.map((ch) => `<td><input type="number" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0"></td>`).join("")}</tr></table></div>`;
 }
+function fateEditor() {
+  const D = derive(S);
+  const rows = (S.fateLog || []).map((e, i) => `<tr><td>${e.stat === "fate" ? "Fate" : "Fortune"}</td>
+    <td class="${e.delta < 0 ? "warn" : "ok"}">${e.delta > 0 ? "+" : ""}${e.delta}</td><td>${esc(e.note || "")}</td>
+    <td>${btn("removeFateEntry", "×", String(i), "sm")}</td></tr>`).join("");
+  return `<div class="box"><h3>Fate &amp; Fortune adjustments</h3>
+    <p class="small">Current Fate <b>${D.fate ?? "–"}</b>, Fortune <b>${D.fortune ?? "–"}</b> (maximum points). Reduce for epic deeds, gain from rewards. Removing an entry reverts it.</p>
+    ${rows ? `<table class="grid"><tr><th>Stat</th><th>Change</th><th>Reason</th><th></th></tr>${rows}</table>` : ""}
+    <div class="row add-money">
+      <label>Stat <select data-bind="_fateStat">${opt("fate", "Fate", (S._fateStat || "fate") === "fate")}${opt("fortune", "Fortune", S._fateStat === "fortune")}</select></label>
+      <label>Change <input type="number" data-bind="_fateDelta" value="${esc(S._fateDelta ?? "")}" placeholder="-1 or +1" size="4"></label>
+      <label class="grow">Reason <input data-bind="_fateNote" value="${esc(S._fateNote || "")}" placeholder="e.g. Traded Fate for epic quest"></label>
+      ${btn("addFateEntry", "Add", "", "sm")}
+    </div></div>`;
+}
 function characterNotesEditor() {
   return `<div class="box"><h3>Character notes</h3>
     <p class="small">Ongoing notes for your character (campaign events, injuries, reminders). Included on the printed Character Sheet.</p>
@@ -629,6 +644,7 @@ function viewModifiers() {
   if (!baseChars(S)) return `<h1>Modifiers & Notes</h1><p class="warn">Finish character creation first.</p>`;
   return `<h1>Modifiers & Notes</h1>
     <p class="small">Track mutations, injuries, and other changes after creation. Values here update your Character Sheet and Excel export.</p>
+    ${fateEditor()}
     ${charOtherEditor()}
     ${characterNotesEditor()}`;
 }
@@ -1200,6 +1216,14 @@ const ACTIONS = {
     S._addGC = ""; S._addSS = ""; S._addDD = ""; S._addMoneyNote = "";
   },
   removeMoney: (i) => { S.moneyAdded.splice(+i, 1); },
+  addFateEntry: () => {
+    const delta = Math.trunc(+S._fateDelta || 0);
+    if (!delta) { alert("Enter a non-zero change (e.g. -1 or 1)."); return; }
+    S.fateLog = S.fateLog || [];
+    S.fateLog.push({ stat: S._fateStat === "fortune" ? "fortune" : "fate", delta, note: (S._fateNote || "").trim() });
+    S._fateDelta = ""; S._fateNote = "";
+  },
+  removeFateEntry: (i) => { S.fateLog.splice(+i, 1); },
   loseMoney: () => {
     const gc = +S._loseGC || 0; const ss = +S._loseSS || 0; const dd = +S._loseDD || 0;
     const pennies = gc * 240 + ss * 12 + dd;
