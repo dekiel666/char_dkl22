@@ -505,7 +505,7 @@ function allInventoryItemRows(st) {
   return startingTrappings(st).map((t, i) => ({
     key: `start:${i}:${t.name}`, name: t.name, source: t.source, enc: encOf(t.name), price: null, kind: "start",
   })).concat((st.inventory || []).map((it, i) => ({
-    key: `buy:${i}`, name: it.name, source: "Bought", enc: it.enc, price: it.price, idx: i, kind: "buy",
+    key: `buy:${i}`, name: it.name, source: it.loot ? "Looted" : "Bought", enc: it.enc, price: it.price, idx: i, kind: "buy", loot: !!it.loot,
   }))).concat((st.customItems || []).map((it, i) => ({
     key: `custom:${i}`, name: it.name, source: "Custom", enc: it.enc, price: null, category: it.category || "trap",
     idx: i, kind: "custom",
@@ -524,7 +524,7 @@ function discardGearByKey(st, key) {
   const entry = { kind: row.kind, name: row.name };
   if (row.source) entry.source = row.source;
   if (row.kind === "start") entry.startKey = key;
-  if (row.kind === "buy") { entry.price = row.price; entry.enc = row.enc; }
+  if (row.kind === "buy") { entry.price = row.price; entry.enc = row.enc; if (row.loot) entry.loot = true; }
   if (row.kind === "custom") copyCustomItemToDiscardedEntry(entry, customItemFromKey(st, key));
   if (loc && loc !== "Carried") entry.storageLoc = loc;
 
@@ -571,7 +571,7 @@ function restoreDiscardedGear(st, index) {
     }
   } else if (entry.kind === "buy") {
     st.inventory = st.inventory || [];
-    st.inventory.push({ name: entry.name, price: entry.price, enc: entry.enc });
+    st.inventory.push({ name: entry.name, price: entry.price, enc: entry.enc, ...(entry.loot ? { loot: true } : {}) });
     if (entry.price) st.gearDiscardedSpend = Math.max(0, (st.gearDiscardedSpend || 0) - entry.price);
     const newKey = `buy:${st.inventory.length - 1}`;
     if (entry.storageLoc) {

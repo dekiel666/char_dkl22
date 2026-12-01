@@ -47,6 +47,17 @@ function save() { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label ?? v)}</option>`;
 const pg = (p) => (p ? `<span class="pg">p.${p}</span>` : "");
+const UI_OPEN_KEY = "dkl-ui-open";
+const isMobile = () => !!(window.matchMedia && window.matchMedia("(max-width: 700px)").matches);
+function uiOpenState() {
+  try { return JSON.parse(localStorage.getItem(UI_OPEN_KEY)) || {}; } catch { return {}; }
+}
+/** `<details>` whose open/closed state survives re-renders and reloads. */
+function uiDetails(key, summary, body, { open = true, cls = "" } = {}) {
+  const st = uiOpenState();
+  const isOpen = key in st ? st[key] : open;
+  return `<details class="${cls}" data-ui="${esc(key)}"${isOpen ? " open" : ""}><summary>${summary}</summary>${body}</details>`;
+}
 const btn = (act, label, arg = "", cls = "", dis = false) =>
   `<button type="button" class="btn ${cls}" data-act="${act}" data-arg="${esc(arg)}"${dis ? " disabled" : ""}>${label}</button>`;
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -503,7 +514,7 @@ function containerPanels(containers) {
 function purse() { return purseTotal(S); }
 function gearItemActions(it) {
   const parts = [];
-  if (it.kind === "buy") parts.push(btn("sellItem", "Return", String(it.idx), "sm"));
+  if (it.kind === "buy" && !it.loot) parts.push(btn("sellItem", "Return", String(it.idx), "sm"));
   parts.push(btn("discardGear", "Discard", it.key, "sm"));
   return parts.join(" ");
 }
@@ -511,7 +522,7 @@ function discardedGearPanel() {
   const log = S.discardedLog || [];
   if (!log.length) return "";
   const rows = log.map((e, i) => {
-    const meta = [e.source, e.kind === "buy" && e.price != null ? `paid ${fmtMoney(e.price)}` : null, e.storageLoc].filter(Boolean);
+    const meta = [e.source, e.kind === "buy" && e.price ? `paid ${fmtMoney(e.price)}` : null, e.storageLoc].filter(Boolean);
     return `<li><b>${esc(e.name)}</b>${meta.length ? ` <span class="muted small">(${esc(meta.join(" · "))})</span>` : ""} ${btn("restoreDiscarded", "Restore", String(i), "sm")}</li>`;
   }).join("");
   return `<h3>Discarded gear log</h3>
@@ -524,9 +535,9 @@ function viewGear() {
   const { items, total, containers } = encTotals();
   const storageLocs = ownedStorageLocations(S);
   const money = purse();
-  const inv = items.map((it) => `<tr><td>${esc(it.name)}</td><td class="muted small">${esc(it.source)}</td><td>${itemEnc(it)}</td>
-    <td>${storageSelect(it, storageLocs)}</td>
-    <td>${gearItemActions(it)}</td></tr>`).join("");
+  const inv = items.map((it) => `<tr><td class="c-name">${esc(it.name)}</td><td class="muted small c-meta">${esc(it.source)}</td><td class="c-meta" data-l="Enc">${itemEnc(it)}</td>
+    <td class="c-ctl">${storageSelect(it, storageLocs)}</td>
+    <td class="c-ctl">${gearItemActions(it)}</td></tr>`).join("");
   const cashIn = (S.moneyAdded || []).map((m, i) => `<li>+ ${fmtMoney(m.pennies)}${m.note ? ` — ${esc(m.note)}` : ""} ${btn("removeMoney", "×", String(i), "sm")}</li>`).join("");
   const cashOut = (S.moneyLost || []).map((m, i) => `<li>− ${fmtMoney(m.pennies)}${m.note ? ` — ${esc(m.note)}` : ""} ${btn("removeMoneyLost", "×", String(i), "sm")}</li>`).join("");
   const tables = [...new Set(gearIndex().map((g) => g.table))];
@@ -537,9 +548,9 @@ function viewGear() {
       const extra = [g.reach && `Reach ${g.reach}`, g.range && `Range ${g.range}`, g.damage && `Dmg ${g.damage}`, g.locations && `${g.locations}`,
         g.ap && `AP ${g.ap}`, g.penalty && g.penalty !== "–" && g.penalty, g.carries && `Carries ${g.carries}`, g.qualities && g.qualities !== "–" && g.qualities]
         .filter(Boolean).join(" · ");
-      return `<tr><td><b>${esc(g.name)}</b>${g.twoHanded ? " <span class='tag'>2H</span>" : ""}<div class="small muted">${esc(g.group || "")} ${esc(extra)}</div></td>
-        <td>${esc(g.priceText)}</td><td>${esc(g.enc)}</td><td class="small">${esc(g.avail)}</td>
-        <td>${g.price != null ? btn("buyItem", "Buy", String(gi), "sm", g.price > money) : ""}</td></tr>`;
+      return `<tr><td class="c-name"><b>${esc(g.name)}</b>${g.twoHanded ? " <span class='tag'>2H</span>" : ""}<div class="small muted">${esc(g.group || "")} ${esc(extra)}</div></td>
+        <td class="c-price">${esc(g.priceText)}</td><td class="c-meta" data-l="Enc">${esc(g.enc)}</td><td class="small c-meta">${esc(g.avail)}</td>
+        <td class="c-ctl">${g.price != null ? btn("buyItem", "Buy", String(gi), "sm", g.price > money) : ""}${btn("lootItem", "Loot", String(gi), "sm")}</td></tr>`;
     }).join("");
   const discardLog = discardedGearPanel();
   const customCat = S._customCat || "trap";
@@ -572,30 +583,30 @@ function viewGear() {
           <label class="grow">Note <input data-bind="_addMoneyNote" value="${esc(S._addMoneyNote || "")}" placeholder="e.g. loot from bandits"></label>
           ${btn("addMoney", "Add cash", "", "sm")}
         </div>
-        <div class="row add-money">
+        ${uiDetails("gear.cashLoss", "Record cash loss", `<div class="row add-money">
           <label>GC <input data-bind="_loseGC" data-num min="0" value="${esc(S._loseGC ?? "")}" size="3"></label>
           <label>s <input data-bind="_loseSS" data-num min="0" value="${esc(S._loseSS ?? "")}" size="3"></label>
           <label>d <input data-bind="_loseDD" data-num min="0" value="${esc(S._loseDD ?? "")}" size="3"></label>
           <label class="grow">Note <input data-bind="_loseMoneyNote" value="${esc(S._loseMoneyNote || "")}" placeholder="e.g. stolen purse"></label>
           ${btn("loseMoney", "Record loss", "", "sm")}
-        </div>
-        <h3>Custom item</h3>
-        <p class="small">For gear not in the rulebook list (homebrew, gifts, odd trappings).</p>
+        </div>`, { open: !isMobile(), cls: "collapse-block" })}
+        ${uiDetails("gear.customItem", "Custom item", `<p class="small">For gear not in the rulebook list (homebrew, gifts, odd trappings).</p>
         <div class="row add-custom">
           <label class="grow">Name <input data-bind="_customName" value="${esc(S._customName || "")}" placeholder="e.g. Lucky charm"></label>
           <label>Enc <input data-bind="_customEnc" data-num min="0" value="${esc(S._customEnc ?? "")}" size="3"></label>
           <label>Type <select data-bind="_customCat" data-rerender>${opt("trap", "Trapping", customCat === "trap")}${opt("weapon", "Weapon", customCat === "weapon")}${opt("armour", "Armour", customCat === "armour")}</select></label>
           ${btn("addCustomItem", "Add", "", "sm")}
         </div>
-        ${customWeaponFields}${customArmourFields}
+        ${customWeaponFields}${customArmourFields}`, { open: !isMobile(), cls: "collapse-block" })}
         <h3>On your person — Enc <span class="${total > D.enc ? "warn" : "ok"}">${total} / ${D.enc}</span></h3>
         <p class="small">Set location to <b>Worn</b> (−1 Enc on you) for armour and containers; weapons and shields cannot be worn. Stow other items inside a container you carry.</p>
-        <table class="grid"><tr><th>Item</th><th>Source</th><th>Enc</th><th>Location</th><th></th></tr>${inv}</table>
+        <table class="grid cardify"><tr><th>Item</th><th>Source</th><th>Enc</th><th>Location</th><th></th></tr>${inv}</table>
         ${containerPanels(containers)}</div>
       <div class="box shop"><h3>Market</h3>
+        <p class="small muted"><b>Buy</b> pays from your purse. <b>Loot</b> adds the item for free (found, gifted or taken in play).</p>
         <input placeholder="Search…" value="${esc(shopFilter.q)}" data-shop="q">
         <select data-shop="table">${opt("", "All tables")}${tables.map((t) => opt(t, t, shopFilter.table === t)).join("")}</select>
-        <table class="grid"><tr><th>Item</th><th>Price</th><th>Enc</th><th>Avail.</th><th></th></tr>${rows}</table></div>
+        <table class="grid cardify"><tr><th>Item</th><th>Price</th><th>Enc</th><th>Avail.</th><th></th></tr>${rows}</table></div>
     </div>${discardLog ? `<div class="box discarded-log-panel">${discardLog}</div>` : ""}`;
 }
 
@@ -615,10 +626,11 @@ function viewBackground() {
 
 /* ---------- other modifiers & notes ---------- */
 function charOtherEditor() {
-  return `<div class="box"><h3>Other characteristic modifiers</h3>
+  return `<div class="box">${uiDetails("mods.charOther", "Other characteristic modifiers", `
     <p class="small">Point changes from mutations, amputations, deformities, or GM rulings (negative values allowed). Matches the Excel <i>Other modifier</i> row.</p>
     <table class="grid char-other"><tr>${CHARS.map((ch) => `<th>${ch}</th>`).join("")}</tr>
-    <tr>${CHARS.map((ch) => `<td><input type="number" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0"></td>`).join("")}</tr></table></div>`;
+    <tr>${CHARS.map((ch) => `<td><input type="number" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0"></td>`).join("")}</tr></table>`,
+    { open: !isMobile() || CHARS.some((ch) => S.charOther?.[ch]), cls: "collapse-block" })}</div>`;
 }
 function fateEditor() {
   const D = derive(S);
@@ -650,7 +662,7 @@ function viewModifiers() {
 }
 
 /* ---------- character sheet ---------- */
-function weaponRows(D) {
+function sheetWeapons(D) {
   const sb = D.chars.S.bonus || 0;
   return inventoryItems(S).map((it) => {
     const g = gearForInventoryItem(S, it);
@@ -658,10 +670,15 @@ function weaponRows(D) {
     if (!g.damage && it.kind !== "custom") return null;
     const dmg = (g.damage || "").replace(/\+?SB/i, "").replace(/\s+/g, "");
     const total = g.damage && /SB/i.test(g.damage) ? sb + (parseInt(dmg, 10) || 0) : (g.damage || "—");
+    return { g, total };
+  }).filter(Boolean);
+}
+function weaponRows(D) {
+  return sheetWeapons(D).map(({ g, total }) => {
     const dmgCell = g.damage ? `${esc(g.damage)} (${esc(total)})` : "—";
     return `<tr><td>${esc(g.name)}</td><td>${esc(g.group || "")}</td><td>${esc(g.enc)}</td><td>${esc(g.reach || g.range || "")}</td>
       <td>${dmgCell}</td><td class="small">${esc(g.qualities || "")}</td></tr>`;
-  }).filter(Boolean).join("");
+  }).join("");
 }
 const TRAPPING_LOC_ORDER = ["Worn", "Carried", "Backpack", "Pouch", "Sack", "Large Sack", "Sling Bag", "Saddlebags"];
 function trappingLocSortKey(loc) {
@@ -793,6 +810,97 @@ function talentsSheetBlock(talents) {
       ${info?.desc ? `<p class="talent-desc small">${esc(info.desc)}</p>` : ""}</div>`;
   }).join("")}</div>`;
 }
+/** Phone layout of the sheet; the desktop `.sheet` stays the print source. */
+function sheetMobile(D) {
+  const c = D.career;
+  const lv = D.level;
+  const sec = (key, title, body, extra = "") => uiDetails(`sheet.${key}`, `<span>${title}</span>${extra ? `<span class="m-cnt">${extra}</span>` : ""}`,
+    `<div class="m-sec-body">${body}</div>`, { cls: "m-sec" });
+  const head = `<div class="m-head">
+    <div class="w"><span class="lbl">Name</span><b class="m-name">${esc(S.name || "—")}</b></div>
+    <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
+    <div><span class="lbl">Class</span>${esc(c.class)}</div>
+    <div><span class="lbl">Career</span>${esc(c.name)} (${esc(lv.title)})</div>
+    <div><span class="lbl">Status</span>${esc(D.status)}</div>
+    ${[S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].some(Boolean)
+      ? `<div class="w"><span class="lbl">Appearance</span>${esc([S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].filter(Boolean).join(", "))}</div>` : ""}
+  </div>`;
+  const chars = `<div class="m-chars">${CHARS.map((ch) => {
+    const x = D.chars[ch];
+    const sch = c.advance_scheme[ch];
+    const parts = [x.initial ?? "", x.adv ? `+${x.adv * 5}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
+    return `<div class="m-ch${sch && sch <= S.careerLevel ? " car" : ""}" title="${esc(CHAR_NAMES[ch])}"><span>${ch}</span><b>${x.current ?? "–"}</b><small>${parts}</small></div>`;
+  }).join("")}</div>
+  <p class="m-legend small muted">Big number is current; small is initial + advances (+ other). Gold border = career characteristic at this level.</p>`;
+  const { total, items, containers } = encTotals();
+  const stats = `<div class="m-stats">
+    <div><span class="lbl">Wounds</span><b>${D.wounds}</b></div>
+    <div><span class="lbl">Fate</span><b>${D.fate}</b></div>
+    <div><span class="lbl">Fortune</span><b>${D.fortune}</b></div>
+    <div><span class="lbl">Move</span><b>${D.move}</b><small>Walk ${D.walk} · Run ${D.run}</small></div>
+    <div><span class="lbl">Enc</span><b class="${total > D.enc ? "warn" : ""}">${total}/${D.enc}</b></div>
+    <div><span class="lbl">XP</span><b>${S.xp.total - xpSpent(S)}</b><small>${xpSpent(S)} spent · ${S.xp.total} total</small></div>
+  </div>`;
+  const skRow = (s) => `<div class="m-sk${s.career ? " car" : ""}"><span>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</span><span class="n">${s.char}</span><span class="n">${s.adv || ""}</span><span class="t">${s.value ?? ""}</span></div>`;
+  const basic = D.skills.filter((s) => !s.advanced);
+  const advanced = D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career));
+  const skills = `<div class="m-sk m-sk-head"><span>Skill</span><span class="n">Char</span><span class="n">Adv</span><span class="t">Total</span></div>
+    ${basic.map(skRow).join("")}${advanced.length ? `<div class="m-sub">Advanced</div>${advanced.map(skRow).join("")}` : ""}`;
+  const talents = D.talents.length ? D.talents.map((t) => {
+    const info = findTalent(t.name);
+    return `<details class="m-tal"><summary><b>${esc(t.name)}</b>${pg(info?.page)}</summary>${info?.desc ? `<p class="small">${esc(info.desc)}</p>` : ""}</details>`;
+  }).join("") : `<p class="small muted">No talents yet.</p>`;
+  const weapons = sheetWeapons(D);
+  const weaponHtml = weapons.length ? weapons.map(({ g, total: t }) => `<div class="m-card"><div class="m-card-top"><b>${esc(g.name)}</b><span class="m-dmg">${g.damage ? `${esc(g.damage)} · ${esc(t)}` : "—"}</span></div>
+    <div class="small muted">${esc([g.group, g.reach || g.range, g.enc !== "" && g.enc != null ? `Enc ${g.enc}` : "", g.qualities && g.qualities !== "–" ? g.qualities : ""].filter(Boolean).join(" · "))}</div></div>`).join("")
+    : `<p class="small muted">No weapons. Buy or add one in the Gear Shop.</p>`;
+  const { locs, rows: armour, shieldAp } = armourByLocation();
+  const armourHtml = `<div class="m-arm">${armourSilhouette(locs, shieldAp)}<div class="m-arm-list">${armour.length
+    ? armour.map((a) => `<div class="m-card"><div class="m-card-top"><b>${esc(a.name)}</b><span class="m-dmg">AP ${esc(a.ap)}</span></div><div class="small muted">${esc([armourLocationsLabel(a), a.qualities && a.qualities !== "–" ? a.qualities : ""].filter(Boolean).join(" · "))}</div></div>`).join("")
+    : `<p class="small muted">No armour worn.</p>`}</div></div>`;
+  const byLoc = {};
+  items.forEach((i) => { const l = itemStorageLoc(S, i.key); (byLoc[l] = byLoc[l] || []).push(i); });
+  const locKeys = Object.keys(byLoc).sort((a, b) => trappingLocSortKey(a) - trappingLocSortKey(b) || a.localeCompare(b));
+  const capOf = (l) => containers.find((ct) => ct.label === l);
+  const trappings = `<div class="m-enc"><span>On your person <b class="${total > D.enc ? "warn" : "ok"}">${total} / ${D.enc} Enc</b></span><span>${fmtMoney(purse())}</span></div>
+    ${locKeys.map((l) => {
+      const ct = capOf(l);
+      return `<div class="m-bag"><div class="m-bag-h"><span>${esc(l)}</span>${ct ? `<span class="${ct.used > ct.capacity ? "warn" : "muted"}">${ct.used} / ${ct.capacity}</span>` : ""}</div>
+        <ul>${byLoc[l].sort((a, b) => a.name.localeCompare(b.name)).map((i) => `<li><span>${esc(i.name)}</span><span class="muted small">${itemEnc(i)}</span></li>`).join("")}</ul></div>`;
+    }).join("") || `<p class="small muted">No trappings.</p>`}`;
+  const M = magicProfile(S, D);
+  const spells = S.spells.map(findSpell).filter(Boolean);
+  const blessings = M.hasBless && M.deity ? BLESSINGS_BY_CULT[M.deity] : [];
+  const miracles = S.miracles.map(findMiracle).filter(Boolean);
+  const magicCard = (name, sub, meta, desc) => `<details class="m-tal"><summary><b>${esc(name)}</b>${sub ? `<span class="muted small">${esc(sub)}</span>` : ""}</summary>
+    <p class="small muted">${esc(meta.filter(Boolean).join(" · "))}</p>${desc ? `<p class="small">${esc(desc)}</p>` : ""}</details>`;
+  const magic = [
+    ...spells.map((s) => magicCard(s.name, s.lore, [s.cn && `CN ${s.cn}`, s.range && `Range ${s.range}`, s.target && `Target ${s.target}`, s.duration && `Duration ${s.duration}`], s.desc)),
+    ...blessings.map((b) => { const bl = DATA.blessings.find((x) => x.name === `Blessing of ${b}`) || {}; return magicCard(`Blessing of ${b}`, "", [bl.range && `Range ${bl.range}`, bl.target && `Target ${bl.target}`, bl.duration && `Duration ${bl.duration}`], bl.desc); }),
+    ...miracles.map((m) => magicCard(m.name, m.god, [m.range && `Range ${m.range}`, m.target && `Target ${m.target}`, m.duration && `Duration ${m.duration}`], m.desc)),
+  ].join("");
+  const need = ticksNeeded(S);
+  const path = `<ol class="m-path">${c.levels.map((l, i) => `<li class="${i + 1 === S.careerLevel ? "cur" : ""}"><span class="m-dot"></span>${esc(l.title)}<span class="muted small">${esc(`${l.status} ${l.standing}`)}</span></li>`).join("")}</ol>
+    <p class="small muted">Advancement ticks: ${S.ticks}${need ? ` / ${need}` : ""}${S.careerHistory.length ? ` · Previous careers: ${S.careerHistory.map(esc).join(", ")}` : ""}</p>`;
+  const amb = `<p><b>Personal:</b> ${esc(S.ambition) || "<span class='muted'>—</span>"}</p><p><b>Party:</b> ${esc(S.partyAmbition) || "<span class='muted'>—</span>"}</p>
+    ${S.dooming?.text ? `<p><b>Dooming:</b> <i>${esc(S.dooming.text)}</i></p>` : ""}`;
+  const bg = S.bg && Object.values(S.bg).some(Boolean)
+    ? BACKGROUND_QUESTIONS.filter(([k]) => S.bg[k]).map(([k, q]) => `<p class="small"><b>${esc(q)}</b> ${esc(S.bg[k])}</p>`).join("") : "";
+  return `<div class="sheet-mobile">
+    ${head}${chars}${stats}
+    ${sec("skills", "Skills", skills, "bold = career")}
+    ${sec("talents", "Talents", talents, String(D.talents.length))}
+    ${sec("weapons", "Weapons", weaponHtml)}
+    ${sec("armour", "Armour", armourHtml)}
+    ${sec("trappings", "Trappings", trappings)}
+    ${magic ? sec("magic", "Spells and Prayers", magic) : ""}
+    ${sec("ambitions", "Ambitions", amb)}
+    ${sec("career", "Career path", path)}
+    ${bg ? sec("background", "Background", bg) : ""}
+    ${S.characterNotes ? sec("notes", "Character notes", `<p class="small sheet-notes">${esc(S.characterNotes)}</p>`) : ""}
+    ${S.notes ? sec("bgnotes", "Background notes", `<p class="small">${esc(S.notes)}</p>`) : ""}
+  </div>`;
+}
 function viewSheet() {
   const D = derive(S);
   const c = D.career;
@@ -871,7 +979,8 @@ function viewSheet() {
     ${S.characterNotes ? `<h3>Character notes</h3><p class="small sheet-notes">${esc(S.characterNotes)}</p>` : ""}
     ${S.notes ? `<h3>Background notes</h3><p class="small">${esc(S.notes)}</p>` : ""}
     </section>
-  </div>`;
+  </div>
+  ${sheetMobile(D)}`;
 }
 
 /* ---------- advancement ---------- */
@@ -987,19 +1096,6 @@ function xpLogTables() {
   </div>`;
 }
 
-/* ---------- side summary ---------- */
-function viewSummary() {
-  const D = derive(S);
-  const ch = CHARS.map((c) => `<div><span>${c}</span><b>${D.chars[c].current ?? "–"}</b></div>`).join("");
-  return `<h3>${esc(S.name || "Unnamed")}</h3>
-    <p class="small">${D.sp ? esc(D.sp.name) : "No species"} · ${D.career ? `${esc(D.career.name)} (${esc(D.level.title)})` : "No career"}<br>${esc(D.status)}</p>
-    <div class="mini">${ch}</div>
-    <div class="mini2"><div>Wounds <b>${D.sp && baseChars(S) ? D.wounds : "–"}</b></div><div>Fate <b>${D.fate ?? "–"}</b></div>
-      <div>Fortune <b>${D.fortune ?? "–"}</b></div><div>Move <b>${D.move ?? "–"}</b></div></div>
-    <p class="small">XP ${S.xp.total - xpSpent(S)} · Purse ${fmtMoney(purse())}</p>
-    ${STEPS.map(([k]) => issues(S, k)).flat().slice(0, 6).map((i) => `<p class="small warn">• ${esc(i)}</p>`).join("")}`;
-}
-
 /* ---------- render ---------- */
 const VIEWS = { species: viewSpecies, career: viewCareer, chars: viewChars, skills: viewSkills, talents: viewTalents,
   magic: viewMagic, gear: viewGear, background: viewBackground, sheet: viewSheet, advance: viewAdvance, modifiers: viewModifiers };
@@ -1024,8 +1120,14 @@ function render() {
   document.getElementById("main").innerHTML = VIEWS[step]()
     + (stepIssues.length ? `<div class="box issues">${stepIssues.map((i) => `<p class="warn">• ${esc(i)}</p>`).join("")}</div>` : "")
     + `<div class="pager no-print">${idx > 0 ? btn("go", "← Back", STEPS[idx - 1][0]) : ""}${idx < STEPS.length - 1 ? btn("go", "Next →", STEPS[idx + 1][0], "primary") : ""}</div>`;
-  document.getElementById("summary").innerHTML = viewSummary();
+  centerActiveStep();
   save();
+}
+function centerActiveStep() {
+  if (!isMobile()) return;
+  const nav = document.getElementById("nav");
+  const a = nav.querySelector(".step.active");
+  if (a) nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
 }
 
 /* ---------- actions ---------- */
@@ -1174,6 +1276,7 @@ const ACTIONS = {
     if (S.worn) delete S.worn[key];
   },
   buyItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: g.price, enc: g.enc }); },
+  lootItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true }); },
   sellItem: (i) => { returnBuyItem(S, +i); },
   discardGear: (key) => {
     const msg = key.startsWith("buy:")
@@ -1333,12 +1436,22 @@ function onCareerSkillChoiceChanged() {
 }
 
 /* ---------- events ---------- */
+function setMenuOpen(open) {
+  document.querySelector("header .actions")?.classList.toggle("open", open);
+  document.querySelector("header .menu-toggle")?.setAttribute("aria-expanded", String(open));
+}
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-act]");
+  if (el?.dataset.act === "toggleMenu") {
+    setMenuOpen(!document.querySelector("header .actions")?.classList.contains("open"));
+    return;
+  }
+  if (!ev.target.closest("header .actions")) setMenuOpen(false);
   if (!el || el.tagName === "SELECT") return;
   if (el.disabled) return;
   const fn = ACTIONS[el.dataset.act];
   if (!fn) return;
+  if (el.closest("header .actions")) setMenuOpen(false);
   fn(el.dataset.arg, el);
   render();
 });
@@ -1385,6 +1498,13 @@ function applyBind(el) {
   setPath(S, bind, v);
   if (el.dataset.bind.startsWith("careerSkillChoice") || el.dataset.bind.startsWith("speciesSkills")) onCareerSkillChoiceChanged();
 }
+document.addEventListener("toggle", (ev) => {
+  const key = ev.target?.dataset?.ui;
+  if (!key) return;
+  const st = uiOpenState();
+  st[key] = ev.target.open;
+  try { localStorage.setItem(UI_OPEN_KEY, JSON.stringify(st)); } catch { /* storage full or blocked */ }
+}, true);
 document.addEventListener("input", (ev) => {
   const el = ev.target;
   if (el.dataset.shop) { shopFilter[el.dataset.shop] = el.value; const pos = el.selectionStart; render(); const n = document.querySelector(`[data-shop="${el.dataset.shop}"]`); if (n && n.focus) { n.focus(); if (n.setSelectionRange) n.setSelectionRange(pos, pos); } return; }
