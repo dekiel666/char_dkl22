@@ -17,8 +17,18 @@ const legacyKey = (b64) => { try { return atob(b64); } catch { return ""; } };
 let S = load() || newState();
 let step = sessionStorage.getItem(STEP_KEY) || sessionStorage.getItem(legacyKey("d2ZycDZlLXN0ZXA=")) || "species";
 const undoStack = [];
-let shopFilter = { q: "", table: "", all: false };
+let shopFilter = { q: "", table: "", cat: "All", all: false };
 const MOBILE_SHOP_LIMIT = 30;
+const SHOP_CATS = ["All", "Weapons", "Armour", "Containers", "Provisions", "Tools & Kits"];
+function shopCatMatch(g, cat) {
+  if (!cat || cat === "All") return true;
+  if (cat === "Weapons") return /WEAPON|AMMUNITION/i.test(g.table);
+  if (cat === "Armour") return g.table === "ARMOUR";
+  if (cat === "Containers") return g.table === "PACKS AND CONTAINERS";
+  if (cat === "Provisions") return /FOOD|HERBS|POISONS/i.test(g.table);
+  if (cat === "Tools & Kits") return /TOOLS|BOOKS|TRADE/i.test(g.table);
+  return true;
+}
 
 const STEPS = [
   ["species", "1 · Species"], ["career", "2 · Career"], ["chars", "3 · Characteristics"], ["skills", "4 · Skills"],
@@ -194,14 +204,22 @@ function viewSpecies() {
   const cards = SPECIES_ORDER.map((id) => {
     const sp = SPECIES[id];
     const lockedByRoll = S.speciesMode === "first";
+    const modCells = CHARS.map((ch) => {
+      const v = sp.mods[ch];
+      const cls = v >= 30 ? " hi" : v <= 10 ? " lo" : "";
+      return `<div class="sp-mod${cls}"><span>${ch}</span><b>${v}</b></div>`;
+    }).join("");
+    const talPills = sp.talents.map((t) => `<span class="tag">${esc(t)}</span>`).join("")
+      + (sp.randomTalents ? `<span class="tag">+${sp.randomTalents} Random</span>` : "");
     return `<div class="card ${sel === id ? "selected" : ""}">
-      <h3>${esc(sp.name)} ${pg(sp.page)}</h3>
-      <div class="stats"><span>Fate <b>${sp.fate}</b></span><span>Fortune <b>${sp.fortune}</b></span><span>Move <b>${sp.move}</b></span></div>
-      <p><b>Languages:</b> ${sp.languages.map((l) => esc(skillSpec(l))).join(", ")} (+30)</p>
-      <p><b>Talents:</b> ${sp.talents.map(esc).join(", ")}${sp.randomTalents ? `, ${sp.randomTalents} Random` : ""}</p>
-      <p class="small"><b>Skill options:</b> ${sp.skills.map(esc).join(", ")}</p>
+      <div class="sp-card-head"><h3>${esc(sp.name)} ${pg(sp.page)}</h3>${sel === id ? `<span class="tag active-tag">Selected</span>` : ""}</div>
+      <div class="sp-stats-grid"><div><span>Fate</span><b>${sp.fate}</b></div><div><span>Fortune</span><b>${sp.fortune}</b></div><div><span>Move</span><b>${sp.move}</b></div></div>
+      <div class="sp-mods-grid" aria-label="Starting characteristic modifiers">${modCells}</div>
+      <div class="sp-tags">${talPills}</div>
+      <p class="small"><b>Languages:</b> ${sp.languages.map((l) => esc(skillSpec(l))).join(", ")} (+30)</p>
+      <p class="small muted"><b>Skills:</b> ${sp.skills.map(esc).join(", ")}</p>
       ${sp.option ? `<p class="small note">${esc(sp.option)}</p>` : ""}
-      ${sel === id ? "<b class='ok'>Selected</b>" : btn("chooseSpecies", "Choose", id, "", lockedByRoll)}
+      ${sel === id ? "" : btn("chooseSpecies", "Choose", id, "", lockedByRoll)}
     </div>`;
   }).join("");
   const sp = SPECIES[sel];
@@ -561,15 +579,23 @@ function viewGear() {
   const cashOut = (S.moneyLost || []).map((m, i) => `<li>− ${fmtMoney(m.pennies)}${m.note ? ` — ${esc(m.note)}` : ""} ${btn("removeMoneyLost", "×", String(i), "sm")}</li>`).join("");
   const tables = [...new Set(gearIndex().map((g) => g.table))];
   const q = shopFilter.q.toLowerCase();
-  const matches = gearIndex().filter((g) => (!shopFilter.table || g.table === shopFilter.table) && (!q || g.name.toLowerCase().includes(q) || (g.group || "").toLowerCase().includes(q)));
+  const ownedCounts = new Map();
+  items.forEach((it) => {
+    const k = it.name.toLowerCase();
+    ownedCounts.set(k, (ownedCounts.get(k) || 0) + 1);
+  });
+  const matches = gearIndex().filter((g) => shopCatMatch(g, shopFilter.cat) && (!shopFilter.table || g.table === shopFilter.table)
+    && (!q || g.name.toLowerCase().includes(q) || (g.group || "").toLowerCase().includes(q)));
   const capped = isMobile() && !shopFilter.all && matches.length > MOBILE_SHOP_LIMIT;
+  const shopChips = `<div class="shop-chips">${SHOP_CATS.map((cat) => `<button type="button" class="chip-btn${shopFilter.cat === cat ? " active" : ""}" data-act="shopCat" data-arg="${esc(cat)}">${esc(cat)}</button>`).join("")}</div>`;
   const rows = (capped ? matches.slice(0, MOBILE_SHOP_LIMIT) : matches)
     .map((g) => {
       const gi = gearIndex().indexOf(g);
+      const owned = ownedCounts.get(g.name.toLowerCase()) || 0;
       const extra = [g.reach && `Reach ${g.reach}`, g.range && `Range ${g.range}`, g.damage && `Dmg ${g.damage}`, g.locations && `${g.locations}`,
         g.ap && `AP ${g.ap}`, g.penalty && g.penalty !== "–" && g.penalty, g.carries && `Carries ${g.carries}`, g.qualities && g.qualities !== "–" && g.qualities]
         .filter(Boolean).join(" · ");
-      return `<tr><td class="c-name"><b>${esc(g.name)}</b>${g.twoHanded ? " <span class='tag'>2H</span>" : ""}<div class="small muted">${esc(g.group || "")} ${esc(extra)}</div></td>
+      return `<tr><td class="c-name"><b>${esc(g.name)}</b>${g.twoHanded ? " <span class='tag'>2H</span>" : ""}${owned ? ` <span class="tag owned">Owned ×${owned}</span>` : ""}<div class="small muted">${esc(g.group || "")} ${esc(extra)}</div></td>
         <td class="c-price">${esc(g.priceText)}</td><td class="c-meta" data-l="Enc">${esc(g.enc)}</td><td class="small c-meta">${esc(g.avail)}</td>
         <td class="c-ctl">${g.price != null ? btn("buyItem", "Buy", String(gi), "sm", g.price > money) : ""}${btn("lootItem", "Loot", String(gi), "sm")}</td></tr>`;
     }).join("");
@@ -626,8 +652,11 @@ function viewGear() {
         ${containerPanels(containers)}`, { count: `<span class="${total > D.enc ? "warn" : "ok"}">Enc ${total} / ${D.enc}</span>` })}</div>
       ${section("gear.market", "Market", `
         <p class="small muted"><b>Buy</b> pays from your purse. <b>Loot</b> adds the item for free (found, gifted or taken in play).</p>
-        <input placeholder="Search…" value="${esc(shopFilter.q)}" data-shop="q">
-        <select data-shop="table">${opt("", "All tables")}${tables.map((t) => opt(t, t, shopFilter.table === t)).join("")}</select>
+        ${shopChips}
+        <div class="shop-controls">
+          <input placeholder="Search…" value="${esc(shopFilter.q)}" data-shop="q">
+          <select data-shop="table">${opt("", "All tables")}${tables.map((t) => opt(t, t, shopFilter.table === t)).join("")}</select>
+        </div>
         <table class="grid cardify"><tr><th>Item</th><th>Price</th><th>Enc</th><th>Avail.</th><th></th></tr>${rows}</table>
         ${capped ? `<p class="small muted">Showing ${MOBILE_SHOP_LIMIT} of ${matches.length}. Search or pick a table to narrow the list. ${btn("shopShowAll", "Show all", "", "sm")}</p>` : ""}`,
         { count: `${matches.length} items`, cls: "shop" })}
@@ -893,8 +922,8 @@ function armourSilhouette(locs, shieldAp) {
 }
 function skillTableCompact(list) {
   if (!list.length) return "";
-  return `<table class="grid sk sk-compact"><thead><tr><th>Skill</th><th>C</th><th>A</th><th>#</th></tr></thead><tbody>${list.map((s) =>
-    `<tr class="${s.career ? "career-sk" : ""}"><td>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</td><td>${s.char}</td><td>${s.adv || ""}</td><td><b>${s.value ?? ""}</b></td></tr>`).join("")}</tbody></table>`;
+  return `<table class="grid sk sk-compact"><thead><tr><th>Skill</th><th>C</th><th>A</th><th class="sk-roll">#</th></tr></thead><tbody>${list.map((s) =>
+    `<tr class="${s.career ? "career-sk" : ""}"><td>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}${s.career ? ` <span class="sk-star" title="Career skill">★</span>` : ""}</td><td>${s.char}</td><td>${s.adv || ""}</td><td class="sk-roll"><b>${s.value ?? ""}</b></td></tr>`).join("")}</tbody></table>`;
 }
 function skillColumns(list, ncol) {
   if (!list.length) return [];
@@ -1026,7 +1055,6 @@ function viewSheet() {
   const c = D.career;
   if (!D.sp || !c || !baseChars(S)) return `<h1>Character Sheet</h1><p class="warn">Complete Species, Career and Characteristics first.</p>`;
   const lv = D.level;
-  const charRow = (k) => CHARS.map((ch) => `<td>${D.chars[ch][k] ?? ""}</td>`).join("");
   const basicSkills = D.skills.filter((s) => !s.advanced);
   const advancedSkills = D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career));
   const basicCols = skillColumns(basicSkills, 3);
@@ -1037,12 +1065,36 @@ function viewSheet() {
   const spells = S.spells.map(findSpell).filter(Boolean);
   const blessings = M.hasBless && M.deity ? BLESSINGS_BY_CULT[M.deity] : [];
   const miracles = S.miracles.map(findMiracle).filter(Boolean);
-  const scheme = CHARS.map((ch) => `<td class="lv${c.advance_scheme[ch] || 0}">${c.advance_scheme[ch] ? (c.advance_scheme[ch] === 1 ? "★" : c.advance_scheme[ch]) : ""}</td>`).join("");
   const need = ticksNeeded(S);
-  const otherRow = CHARS.map((ch) => {
-    const o = D.chars[ch].other;
-    return `<td>${o ? (o > 0 ? `+${o}` : o) : ""}</td>`;
-  }).join("");
+  const charTilesHtml = `<div class="sheet-chars-tiles">${CHARS.map((ch) => {
+    const x = D.chars[ch];
+    const sch = c.advance_scheme[ch];
+    const inScheme = sch && sch <= S.careerLevel;
+    const parts = [x.initial ?? "", x.adv ? `+${x.adv * 5}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
+    const schLbl = sch ? (sch === 1 ? "★" : `L${sch}`) : "";
+    return `<div class="sheet-ch${inScheme ? " car" : ""}" title="${esc(CHAR_NAMES[ch])}">
+      <div class="sheet-ch-top"><span>${ch}</span>${schLbl ? `<em class="lv${sch}">${schLbl}</em>` : ""}</div>
+      <b>${x.current ?? "–"}</b>
+      <small>${parts || "—"}</small>
+    </div>`;
+  }).join("")}</div>`;
+  const tickPct = need ? Math.min(100, Math.round((S.ticks / need) * 100)) : 100;
+  const careerStepperHtml = `<div class="sheet-career-stepper">
+      ${c.levels.map((l, i) => {
+        const cur = i + 1 === S.careerLevel;
+        const done = i + 1 < S.careerLevel;
+        return `<div class="sc-step${cur ? " cur" : ""}${done ? " done" : ""}">
+          <div class="sc-head"><span class="sc-num">${i + 1}</span><b>${esc(l.title)}</b></div>
+          <div class="small muted">${esc(`${l.status} ${l.standing}`)}</div>
+        </div>`;
+      }).join("")}
+    </div>
+    <div class="sheet-ticks-row small">
+      <div class="sheet-ticks-meta">
+        <span>Advancement ticks: <b>${S.ticks}${need ? ` / ${need}` : " (top tier)"}</b>${S.careerHistory.length ? ` · Previous: ${S.careerHistory.map(esc).join(", ")}` : ""}</span>
+      </div>
+      ${need ? `<div class="trap-enc-bar"><div class="trap-enc-fill" style="width:${tickPct}%"></div></div>` : ""}
+    </div>`;
   return `<div class="toolbar no-print">${btn("print", "Print / Save as PDF", "", "primary")}</div>
   <div class="sheet">
     <section class="sheet-page sheet-page-1">
@@ -1054,19 +1106,16 @@ function viewSheet() {
       <div><span class="lbl">Status</span>${esc(D.status)}</div>
       <div class="wide"><span class="lbl">Appearance</span>${esc([S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].filter(Boolean).join(", "))}</div>
     </div>
-    <table class="grid chars"><tr><th></th>${CHARS.map((ch) => `<th>${ch}</th>`).join("")}</tr>
-      <tr><th>Initial</th>${charRow("initial")}</tr><tr><th>Advances</th>${CHARS.map((ch) => `<td>${D.chars[ch].adv ? "+" + D.chars[ch].adv * 5 : ""}</td>`).join("")}</tr>
-      <tr><th>Other</th>${otherRow}</tr>
-      <tr><th>Current</th>${charRow("current")}</tr><tr><th>Scheme</th>${scheme}</tr></table>
+    ${charTilesHtml}
     <div class="sheet-stats">
       <div><span class="lbl">Wounds</span><b class="big">${D.wounds}</b></div>
       <div><span class="lbl">Fate</span><b class="big">${D.fate}</b></div>
       <div><span class="lbl">Fortune</span><b class="big">${D.fortune}</b></div>
       <div><span class="lbl">Move</span><b class="big">${D.move}</b><span class="small">Walk ${D.walk} · Run ${D.run}</span></div>
-      <div><span class="lbl">Enc</span><b class="big">${total}/${D.enc}</b></div>
+      <div><span class="lbl">Enc</span><b class="big ${total > D.enc ? "warn" : ""}">${total}/${D.enc}</b></div>
       <div><span class="lbl">XP</span><span class="xp-line">${S.xp.total - xpSpent(S)} avail · ${xpSpent(S)} spent · ${S.xp.total} total</span></div>
     </div>
-    <h3>Skills <span class="sheet-hint small muted">(bold = career skill)</span></h3>
+    <h3>Skills <span class="sheet-hint small muted">(★ bold = career skill)</span></h3>
     <h4 class="sheet-skills-sub">Basic</h4>
     <div class="sheet-skills-cols sheet-skills-basic">${basicCols.map((col) => skillTableCompact(col)).join("")}</div>
     ${advancedSkills.length ? `<h4 class="sheet-skills-sub">Advanced</h4>
@@ -1093,8 +1142,7 @@ function viewSheet() {
       ${blessings.map((b) => { const bl = DATA.blessings.find((x) => x.name === `Blessing of ${b}`) || {}; return `<tr><td><b>Blessing of ${esc(b)}</b></td><td>–</td><td>${esc(bl.range)}</td><td>${esc(bl.target)}</td><td>${esc(bl.duration)}</td><td class="small">${esc(bl.desc)}</td></tr>`; }).join("")}
       ${miracles.map((m) => `<tr><td><b>${esc(m.name)}</b> <span class="muted small">${esc(m.god)}</span></td><td>–</td><td>${esc(m.range)}</td><td>${esc(m.target)}</td><td>${esc(m.duration)}</td><td class="small">${esc(m.desc)}</td></tr>`).join("")}</table>` : ""}
     <h3>Career Path</h3>
-    <p class="small">${c.levels.map((l, i) => `${i + 1 === S.careerLevel ? "<b>" : ""}${i + 1}. ${esc(l.title)} (${l.status} ${l.standing})${i + 1 === S.careerLevel ? "</b>" : ""}`).join(" → ")}
-      · Advancement ticks: ${S.ticks}${need ? ` / ${need}` : ""}${S.careerHistory.length ? ` · Previous careers: ${S.careerHistory.map(esc).join(", ")}` : ""}</p>
+    ${careerStepperHtml}
     ${S.bg && Object.values(S.bg).some(Boolean) ? `<h3>Background</h3>${BACKGROUND_QUESTIONS.filter(([k]) => S.bg[k]).map(([k, q]) => `<p class="small"><b>${esc(q)}</b> ${esc(S.bg[k])}</p>`).join("")}` : ""}
     ${S.characterNotes ? `<h3>Character notes</h3><p class="small sheet-notes">${esc(S.characterNotes)}</p>` : ""}
     ${S.notes ? `<h3>Background notes</h3><p class="small">${esc(S.notes)}</p>` : ""}
@@ -1175,13 +1223,21 @@ function viewAdvance() {
   }
   const need = ticksNeeded(S);
   const sameClass = DATA.careers.filter((x) => x.species.includes(D.sp.short) && x.name !== c.name);
+  const xpPct = S.xp.total > 0 ? Math.min(100, Math.round((spent / S.xp.total) * 100)) : 0;
+  const advTickPct = need ? Math.min(100, Math.round((S.ticks / need) * 100)) : 100;
   return `<h1>Advancement (XP) ${pg(191)}</h1>
-    <div class="box xpbar"><span class="xp-now"><b>XP:</b> current <b class="big">${avail}</b> · spent ${spent} · total ${S.xp.total}</span>
-      <span class="right"><input type="number" class="num" id="xpAdd" placeholder="XP"> <input id="xpNote" placeholder="reason"> ${btn("addXp", "Award XP", "", "primary")}</span></div>
+    <div class="box xpbar">
+      <div class="xp-now-wrap">
+        <span class="xp-now"><b>XP:</b> current <b class="big">${avail}</b> · spent ${spent} · total ${S.xp.total}</span>
+        <div class="trap-enc-bar xp-bar"><div class="trap-enc-fill${avail < 0 ? " over" : ""}" style="width:${xpPct}%"></div></div>
+      </div>
+      <span class="right"><input type="number" class="num" id="xpAdd" placeholder="XP"> <input id="xpNote" placeholder="reason"> ${btn("addXp", "Award XP", "", "primary")}</span>
+    </div>
     ${section("adv.career", `Career: ${esc(c.name)} — level ${S.careerLevel}: ${esc(D.level.title)} (${esc(D.status)})`, `
       <p>Advancement ticks: <b>${S.ticks}</b>${need ? ` / ${need} needed for level ${S.careerLevel + 1}` : " (top level)"}
       ${btn("tick", "+1 tick: acquired next-level Trapping", "", "sm", !need)}
       ${need ? btn("advanceCareer", `Advance to ${esc(c.levels[S.careerLevel].title)} (${ADVANCE_CAREER_XP} XP)`, "", "primary", S.ticks < need || avail < ADVANCE_CAREER_XP) : ""}</p>
+      ${need ? `<div class="trap-enc-bar adv-tick-bar"><div class="trap-enc-fill" style="width:${advTickPct}%"></div></div>` : ""}
       <p>Change Career (${CHANGE_CAREER_XP.same} XP same Class / ${CHANGE_CAREER_XP.other} XP other Class, GM permitting):
       <select data-bind="_newCareer">${opt("", "— choose —")}${sameClass.map((x) => opt(x.name, `${x.name} (${x.class}, ${x.class === c.class ? CHANGE_CAREER_XP.same : CHANGE_CAREER_XP.other} XP)`, S._newCareer === x.name)).join("")}</select>
       ${btn("changeCareer", "Change", "", "sm")}</p>
@@ -1228,12 +1284,16 @@ function stepNavMark(k) {
   if (["sheet", "advance", "gear", "modifiers"].includes(k)) return "";
   if (k === "magic" && magicStepOptional(S)) return "";
   const n = issues(S, k).length;
-  return n ? `<span class="badge">${n}</span>` : "<span class='done'>✔</span>";
+  if (n) return `<span class="badge">${n}</span>`;
+  if (k === "species" && S.species) return `<span class="done">${esc(SPECIES[S.species].short)}</span>`;
+  if (k === "career" && S.career) return `<span class="done">${esc(S.career)}</span>`;
+  return "<span class='done'>✔</span>";
 }
 function render() {
   const nav = STEPS.map(([k, l]) => {
     const mark = stepNavMark(k);
-    return `<button class="step ${k === step ? "active" : ""}" data-act="go" data-arg="${k}">${l} ${mark}</button>`;
+    const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
+    return `${sep}<button class="step ${k === step ? "active" : ""}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${mark}</button>`;
   }).join("");
   const idx = STEPS.findIndex(([k]) => k === step);
   const stepIssues = issues(S, step);
@@ -1405,6 +1465,7 @@ const ACTIONS = {
   },
   buyItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: g.price, enc: g.enc }); },
   lootItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true }); },
+  shopCat: (cat) => { shopFilter.cat = cat; shopFilter.table = ""; shopFilter.all = false; },
   shopShowAll: () => { shopFilter.all = true; },
   sellItem: (i) => { returnBuyItem(S, +i); },
   discardGear: (key) => {
@@ -1636,11 +1697,20 @@ document.addEventListener("toggle", (ev) => {
 }, true);
 document.addEventListener("input", (ev) => {
   const el = ev.target;
-  if (el.dataset.shop) { shopFilter[el.dataset.shop] = el.value; const pos = el.selectionStart; render(); const n = document.querySelector(`[data-shop="${el.dataset.shop}"]`); if (n && n.focus) { n.focus(); if (n.setSelectionRange) n.setSelectionRange(pos, pos); } return; }
+  if (el.dataset.shop) {
+    shopFilter[el.dataset.shop] = el.value;
+    if (el.dataset.shop === "table") { shopFilter.cat = "All"; shopFilter.all = false; }
+    const pos = el.selectionStart;
+    render();
+    const n = document.querySelector(`[data-shop="${el.dataset.shop}"]`);
+    if (n && n.focus) { n.focus(); if (n.setSelectionRange) n.setSelectionRange(pos, pos); }
+    return;
+  }
   if (el.dataset.bind && el.dataset.rerender === undefined && el.tagName !== "SELECT") { applyBind(el); save(); }
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;
+  if (el.dataset.shop === "table") { shopFilter.table = el.value; shopFilter.cat = "All"; shopFilter.all = false; render(); return; }
   if (el.dataset.actChange) { ACTIONS[el.dataset.actChange](el.dataset.arg ?? el.value, el); render(); return; }
   if (el.dataset.bind) { applyBind(el); if (el.dataset.rerender !== undefined || el.tagName === "SELECT") render(); else save(); }
 });
