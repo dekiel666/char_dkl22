@@ -7,6 +7,7 @@
    isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
    ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear,
+   TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
    spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel */
 
@@ -49,9 +50,17 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label ?? v)}</option>`;
 const pg = (p) => (p ? `<span class="pg">p.${p}</span>` : "");
 const UI_OPEN_KEY = "dkl-ui-open";
+const TRAPPINGS_PREFS_KEY = "dkl-trappings-prefs";
 const isMobile = () => !!(window.matchMedia && window.matchMedia("(max-width: 700px)").matches);
 function uiOpenState() {
   try { return JSON.parse(localStorage.getItem(UI_OPEN_KEY)) || {}; } catch { return {}; }
+}
+function trappingsPrefs() {
+  const defaults = { stack: true, hideCombat: true, quickMove: true };
+  try { return Object.assign(defaults, JSON.parse(localStorage.getItem(TRAPPINGS_PREFS_KEY)) || {}); } catch { return defaults; }
+}
+function saveTrappingsPrefs(prefs) {
+  try { localStorage.setItem(TRAPPINGS_PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage full or blocked */ }
 }
 /** `<details>` whose open/closed state survives re-renders and reloads. */
 function uiDetails(key, summary, body, { open = true, cls = "" } = {}) {
@@ -696,10 +705,61 @@ function weaponRows(D) {
       <td>${dmgCell}</td><td class="small">${esc(g.qualities || "")}</td></tr>`;
   }).join("");
 }
-const TRAPPING_LOC_ORDER = ["Worn", "Carried", "Backpack", "Pouch", "Sack", "Large Sack", "Sling Bag", "Saddlebags"];
-function trappingLocSortKey(loc) {
-  const i = TRAPPING_LOC_ORDER.indexOf(loc);
-  return i >= 0 ? i : 100 + loc.charCodeAt(0);
+function isShownInCombatTables(st, it) {
+  const g = gearForInventoryItem(st, it);
+  if (g && /WEAPON|AMMUNITION/i.test(g.table) && (g.damage || it.kind === "custom")) return true;
+  const ag = gearForArmourSheet(st, it);
+  return !!(ag && ((parseInt(ag.ap, 10) || 0) > 0 || it.kind === "custom") && armourVisibleOnSheet(st, it, ag));
+}
+function trappingMoveSelect(row, storageLocs, prefs) {
+  if (!prefs.quickMove) return "";
+  let opts = storageLocs.filter((l) => !row.isContainer || l === "Carried" || l === "Worn");
+  if (row.isWeapon) opts = opts.filter((l) => l !== "Worn");
+  const arg = row.keys.map(encodeURIComponent).join(",");
+  return `<select class="no-print trap-move" data-act-change="moveTrappingStack" data-arg="${esc(arg)}" aria-label="Move ${esc(row.name)}">${opts.map((l) => opt(l, l, row.loc === l)).join("")}</select>`;
+}
+function trappingToolbarHtml(prefs, hiddenCount) {
+  const chk = (key, label) => `<label class="chk small"><input type="checkbox" data-act="toggleTrappingsPref" data-arg="${key}"${prefs[key] ? " checked" : ""}> ${label}</label>`;
+  return `<div class="trap-toolbar no-print">
+    ${chk("stack", "Stack identical (×N)")}
+    ${chk("hideCombat", "Hide Weapons &amp; Armour shown above")}
+    ${chk("quickMove", "Quick-Move")}
+    ${hiddenCount ? `<span class="tag">${hiddenCount} combat item${hiddenCount === 1 ? "" : "s"} shown above</span>` : ""}
+  </div>`;
+}
+function trappingEncBarHtml(total, encMax) {
+  const over = total > encMax;
+  const near = !over && total === encMax && encMax > 0;
+  const pct = encMax > 0 ? Math.min(100, Math.round((total / encMax) * 100)) : (total > 0 ? 100 : 0);
+  const cls = over ? "over" : near ? "near" : "";
+  return `<div class="trap-enc-wrap">
+    <div class="trap-enc-head small">
+      <span><b>Enc on person:</b> <span class="${over ? "warn" : ""}">${total} / ${encMax}</span> <span class="muted">(Worn −1 Enc)</span></span>
+      <span><b>Wealth:</b> ${fmtMoney(purse())}</span>
+    </div>
+    <div class="trap-enc-bar" role="progressbar" aria-valuenow="${total}" aria-valuemin="0" aria-valuemax="${encMax}">
+      <div class="trap-enc-fill ${cls}" style="width:${pct}%"></div>
+    </div>
+  </div>`;
+}
+function partitionSheetTrappings(st, items, containers, prefs) {
+  const containerLabels = new Set(containers.map((c) => c.label));
+  const onPersonAll = items.filter((it) => !containerLabels.has(itemStorageLoc(st, it.key)));
+  const hiddenCount = prefs.hideCombat ? onPersonAll.filter((it) => isShownInCombatTables(st, it)).length : 0;
+  const onPerson = prefs.hideCombat ? onPersonAll.filter((it) => !isShownInCombatTables(st, it)) : onPersonAll;
+  const byCat = {};
+  onPerson.forEach((it) => {
+    const cat = trappingCategory(st, it);
+    (byCat[cat] = byCat[cat] || []).push(it);
+  });
+  const groups = TRAPPING_CAT_ORDER
+    .filter((cat) => byCat[cat]?.length)
+    .map((cat) => {
+      const rows = stackTrappingItems(st, byCat[cat], prefs.stack);
+      const enc = rows.reduce((s, r) => s + r.effectiveEnc, 0);
+      return { cat, rows, enc };
+    });
+  return { groups, hiddenCount };
 }
 function containerFillSvg(used, capacity) {
   if (!capacity) return "";
@@ -707,7 +767,7 @@ function containerFillSvg(used, capacity) {
   if (!h) return "";
   return `<rect class="container-fill" x="10" y="${34 - h}" width="16" height="${h}" rx="2"/>`;
 }
-function containerIconSvg(c) {
+function containerArtSvg(c) {
   const label = c.label;
   const key = label.toLowerCase();
   let shape;
@@ -726,38 +786,61 @@ function containerIconSvg(c) {
   } else {
     shape = `<rect class="container-stroke" x="10" y="14" width="16" height="20" rx="2"/>`;
   }
-  const itemList = c.items.length
-    ? `<ul class="container-items-list">${c.items.map((it) => `<li>${esc(it.name)}</li>`).join("")}</ul>`
-    : `<p class="container-items-empty small muted">Empty</p>`;
-  const warn = c.used > c.capacity ? " container-over" : "";
-  return `<figure class="container-card${warn}">
-    <div class="container-art" aria-hidden="true">
-      <svg viewBox="0 0 36 40" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title>${shape}${containerFillSvg(c.used, c.capacity)}</svg>
-    </div>
-    <figcaption class="container-caption"><b>${esc(label)}</b> <span class="container-cap">${c.used}/${c.capacity} Enc</span>
-    ${itemList}</figcaption></figure>`;
+  return `<div class="container-art" aria-hidden="true">
+    <svg viewBox="0 0 36 40" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title>${shape}${containerFillSvg(c.used, c.capacity)}</svg>
+  </div>`;
 }
-function trappingsContainerArt(containers) {
+function containerCapBarHtml(c) {
+  const over = c.used > c.capacity;
+  const pct = c.capacity > 0 ? Math.min(100, Math.round((c.used / c.capacity) * 100)) : 0;
+  return `<div class="container-cap-bar" role="progressbar" aria-valuenow="${c.used}" aria-valuemin="0" aria-valuemax="${c.capacity}"><div class="container-cap-fill${over ? " over" : ""}" style="width:${pct}%"></div></div>`;
+}
+function containerIconSvg(c, st, storageLocs, prefs) {
+  const rows = stackTrappingItems(st, c.items, prefs.stack);
+  const itemList = rows.length
+    ? `<ul class="container-items-list">${rows.map((r) => `<li class="container-item-row">
+        <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}</span>
+        <span class="trap-item-right"><span class="muted">${r.rawEnc} Enc</span>${trappingMoveSelect(r, storageLocs, prefs)}</span>
+      </li>`).join("")}</ul>`
+    : `<p class="container-items-empty small muted">Empty</p>`;
+  const over = c.used > c.capacity;
+  const ownEff = Math.max(0, c.ownEnc - (c.loc === "Worn" ? 1 : 0));
+  return `<figure class="container-card${over ? " container-over" : ""}">
+    ${containerArtSvg(c)}
+    <figcaption class="container-caption">
+      <div class="container-head"><b>${esc(c.label)}</b> <span class="container-cap ${over ? "warn" : ""}">${c.used}/${c.capacity} Enc</span></div>
+      <div class="muted small">${esc(c.loc)} · Own Enc: ${ownEff}</div>
+      ${containerCapBarHtml(c)}
+      ${itemList}
+    </figcaption></figure>`;
+}
+function trappingsContainerArt(containers, st, storageLocs, prefs) {
   if (!containers.length) return "";
-  return `<div class="trappings-containers-art" aria-label="Containers in use">${containers.map(containerIconSvg).join("")}</div>`;
+  return `<div class="trappings-containers-art" aria-label="Containers in use">${containers.map((c) => containerIconSvg(c, st, storageLocs, prefs)).join("")}</div>`;
 }
 function trappingsSheetBlock(st, items, total, encMax, containers) {
-  const sorted = [...items].sort((a, b) => {
-    const la = itemStorageLoc(st, a.key);
-    const lb = itemStorageLoc(st, b.key);
-    const d = trappingLocSortKey(la) - trappingLocSortKey(lb);
-    return d !== 0 ? d : a.name.localeCompare(b.name);
-  });
-  const rowHtml = (i) => `<tr><td>${esc(i.name)}</td><td>${itemEnc(i)}</td><td>${esc(itemStorageLoc(st, i.key))}</td></tr>`;
-  const trappingTable = (list) => (list.length
-    ? `<table class="grid trappings-sheet"><tr><th>Item</th><th>Enc</th><th>Location</th></tr>${list.map(rowHtml).join("")}</table>`
-    : "");
-  const half = Math.ceil(sorted.length / 2);
-  const trapCols = [sorted.slice(0, half), sorted.slice(half)];
+  const prefs = trappingsPrefs();
+  const storageLocs = ownedStorageLocations(st);
+  const { groups, hiddenCount } = partitionSheetTrappings(st, items, containers, prefs);
+  const personGroupsHtml = groups.length
+    ? groups.map((g) => `<div class="trap-cat-group">
+        <div class="trap-cat-head"><span>${esc(g.cat)}</span><span class="muted">${g.enc} Enc</span></div>
+        <ul class="trap-list">${g.rows.map((r) => `<li class="trap-row">
+          <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""} <span class="muted">(${esc(r.loc)}${r.loc === "Worn" && r.rawEnc > 0 ? " −1" : ""})</span></span>
+          <span class="trap-item-right"><span class="trap-enc-val">${r.effectiveEnc} Enc</span>${trappingMoveSelect(r, storageLocs, prefs)}</span>
+        </li>`).join("")}</ul>
+      </div>`).join("")
+    : `<p class="small muted">${items.length ? "All on-person items are stowed in containers or hidden by filter." : "No trappings."}</p>`;
   return `<h3>Trappings</h3>
-    <p class="small"><b>Enc on person:</b> ${total} / ${encMax} · <b>Wealth:</b> ${fmtMoney(purse())}</p>
-    ${trappingsContainerArt(containers)}
-    <div class="trappings-sheet-cols">${trapCols.map(trappingTable).join("")}</div>`;
+    ${trappingEncBarHtml(total, encMax)}
+    ${trappingToolbarHtml(prefs, hiddenCount)}
+    <div class="trappings-hybrid${containers.length ? "" : " no-containers"}">
+      <div class="trap-person-panel">
+        <div class="trap-panel-head"><b>On Person (Worn &amp; Carried)</b></div>
+        ${personGroupsHtml}
+      </div>
+      ${trappingsContainerArt(containers, st, storageLocs, prefs)}
+    </div>`;
 }
 function armourLocationsLabel(g) {
   if (isShieldGear(g)) return "Shield";
@@ -874,16 +957,37 @@ function sheetMobile(D) {
   const armourHtml = `<div class="m-arm">${armourSilhouette(locs, shieldAp)}<div class="m-arm-list">${armour.length
     ? armour.map((a) => `<div class="m-card"><div class="m-card-top"><b>${esc(a.name)}</b><span class="m-dmg">AP ${esc(a.ap)}</span></div><div class="small muted">${esc([armourLocationsLabel(a), a.qualities && a.qualities !== "–" ? a.qualities : ""].filter(Boolean).join(" · "))}</div></div>`).join("")
     : `<p class="small muted">No armour worn.</p>`}</div></div>`;
-  const byLoc = {};
-  items.forEach((i) => { const l = itemStorageLoc(S, i.key); (byLoc[l] = byLoc[l] || []).push(i); });
-  const locKeys = Object.keys(byLoc).sort((a, b) => trappingLocSortKey(a) - trappingLocSortKey(b) || a.localeCompare(b));
-  const capOf = (l) => containers.find((ct) => ct.label === l);
-  const trappings = `<div class="m-enc"><span>On your person <b class="${total > D.enc ? "warn" : "ok"}">${total} / ${D.enc} Enc</b></span><span>${fmtMoney(purse())}</span></div>
-    ${locKeys.map((l) => {
-      const ct = capOf(l);
-      return `<div class="m-bag"><div class="m-bag-h"><span>${esc(l)}</span>${ct ? `<span class="${ct.used > ct.capacity ? "warn" : "muted"}">${ct.used} / ${ct.capacity}</span>` : ""}</div>
-        <ul>${byLoc[l].sort((a, b) => a.name.localeCompare(b.name)).map((i) => `<li><span>${esc(i.name)}</span><span class="muted small">${itemEnc(i)}</span></li>`).join("")}</ul></div>`;
-    }).join("") || `<p class="small muted">No trappings.</p>`}`;
+  const tPrefs = trappingsPrefs();
+  const storageLocs = ownedStorageLocations(S);
+  const { groups: tGroups, hiddenCount } = partitionSheetTrappings(S, items, containers, tPrefs);
+  const mPersonHtml = tGroups.length ? `<div class="m-bag">
+    <div class="m-bag-h"><span>On Person (Worn &amp; Carried)</span></div>
+    ${tGroups.map((g) => `<div class="m-sub">${esc(g.cat)} <span class="muted">(${g.enc} Enc)</span></div>
+      <ul>${g.rows.map((r) => `<li>
+        <span>${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""} <span class="muted small">(${esc(r.loc)}${r.loc === "Worn" && r.rawEnc > 0 ? " −1" : ""})</span></span>
+        <span class="trap-item-right"><span class="muted small">${r.effectiveEnc}</span>${trappingMoveSelect(r, storageLocs, tPrefs)}</span>
+      </li>`).join("")}</ul>`).join("")}
+  </div>` : "";
+  const mContainersHtml = containers.map((ct) => {
+    const rows = stackTrappingItems(S, ct.items, tPrefs.stack);
+    const over = ct.used > ct.capacity;
+    return `<div class="m-bag${over ? " container-over" : ""}">
+      <div class="m-bag-cap">
+        ${containerArtSvg(ct)}
+        <div class="m-bag-meta">
+          <div class="m-bag-h"><span>${esc(ct.label)} <span class="muted small">(${esc(ct.loc)})</span></span><span class="${over ? "warn" : "muted"}">${ct.used} / ${ct.capacity}</span></div>
+          ${containerCapBarHtml(ct)}
+        </div>
+      </div>
+      <ul>${rows.length ? rows.map((r) => `<li>
+        <span>${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}</span>
+        <span class="trap-item-right"><span class="muted small">${r.rawEnc}</span>${trappingMoveSelect(r, storageLocs, tPrefs)}</span>
+      </li>`).join("") : `<li class="muted small">Empty</li>`}</ul>
+    </div>`;
+  }).join("");
+  const trappings = `${trappingEncBarHtml(total, D.enc)}
+    ${trappingToolbarHtml(tPrefs, hiddenCount)}
+    ${mPersonHtml}${mContainersHtml}${!mPersonHtml && !mContainersHtml ? `<p class="small muted">No trappings.</p>` : ""}`;
   const M = magicProfile(S, D);
   const spells = S.spells.map(findSpell).filter(Boolean);
   const blessings = M.hasBless && M.deity ? BLESSINGS_BY_CULT[M.deity] : [];
@@ -1291,6 +1395,13 @@ const ACTIONS = {
     const val = row && itemIsWeapon(S, row) && el.value === "Worn" ? "Carried" : el.value;
     S.itemLoc[key] = val;
     if (S.worn) delete S.worn[key];
+  },
+  moveTrappingStack: (arg, el) => {
+    arg.split(",").map(decodeURIComponent).forEach((k) => ACTIONS.setItemStorage(k, el));
+  },
+  toggleTrappingsPref: (key) => {
+    const p = trappingsPrefs();
+    if (key in p) { p[key] = !p[key]; saveTrappingsPrefs(p); }
   },
   buyItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: g.price, enc: g.enc }); },
   lootItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true }); },

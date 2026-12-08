@@ -641,7 +641,7 @@ function computeEncumbrance(st) {
     const label = containerStorageLabel(it.name);
     if (!label) return;
     containers[label] = {
-      label, name: it.name, capacity: containerCarryCapacity(it.name), used: 0, items: [], containerKey: it.key,
+      label, name: it.name, capacity: containerCarryCapacity(it.name), loc: itemStorageLoc(st, it.key), ownEnc: itemEnc(it), used: 0, items: [], containerKey: it.key,
     };
   });
   let personTotal = 0;
@@ -662,6 +662,52 @@ function computeEncumbrance(st) {
     else personTotal += enc;
   });
   return { items, personTotal, containers: Object.values(containers) };
+}
+
+const TRAPPING_CAT_ORDER = ["Clothing", "Provisions", "Tools & Kits", "Misc", "Container", "Combat", "Armour"];
+
+function trappingCategory(st, it) {
+  if (containerStorageLabel(it.name) != null) return "Container";
+  if (itemIsWeapon(st, it)) return "Combat";
+  const g = gearForInventoryItem(st, it);
+  if (g?.table === "ARMOUR" || it.category === "armour") return "Armour";
+  if (g?.table === "CLOTHING AND ACCESSORIES") return "Clothing";
+  if (g?.table && /FOOD|HERBS|POISONS/i.test(g.table)) return "Provisions";
+  if (g?.table && /TOOLS|BOOKS|TRADE/i.test(g.table)) return "Tools & Kits";
+  if (g?.table && /WEAPON|AMMUNITION/i.test(g.table)) return "Combat";
+  return "Misc";
+}
+
+function trappingEffectiveEnc(it, loc) {
+  const enc = itemEnc(it);
+  return loc === "Worn" ? Math.max(0, enc - 1) : enc;
+}
+
+function stackTrappingItems(st, items, stack = true) {
+  const rows = [];
+  const byKey = new Map();
+  items.forEach((it) => {
+    const loc = itemStorageLoc(st, it.key);
+    const cat = trappingCategory(st, it);
+    const raw = itemEnc(it);
+    const eff = trappingEffectiveEnc(it, loc);
+    const groupKey = stack ? `${it.name}\0${loc}\0${cat}` : it.key;
+    const existing = byKey.get(groupKey);
+    if (existing) {
+      existing.qty += 1;
+      existing.rawEnc += raw;
+      existing.effectiveEnc += eff;
+      existing.keys.push(it.key);
+    } else {
+      const entry = {
+        name: it.name, loc, cat, qty: 1, rawEnc: raw, effectiveEnc: eff, keys: [it.key],
+        isWeapon: itemIsWeapon(st, it), isContainer: containerStorageLabel(it.name) != null,
+      };
+      byKey.set(groupKey, entry);
+      rows.push(entry);
+    }
+  });
+  return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function migrateState(st) {
