@@ -195,7 +195,6 @@ ul.req { list-style: none; padding-left: 4px; }
 .xp-spend { color: #8b2e2e; font-weight: 700; text-align: right; }
 .xpbar .right { margin-left: auto; }
 .big { font-size: 22px; }
-.toolbar { margin-bottom: 10px; }
 footer { color: #8a7a66; text-align: center; font-size: 12px; padding: 10px; }
 .any { white-space: nowrap; }
 hr { border: 0; border-top: 1px solid var(--line); }
@@ -428,7 +427,6 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 
   .sheet { display: none; }
   .sheet-mobile { display: flex; flex-direction: column; gap: 12px; }
-  .toolbar { margin-bottom: 8px; }
   .m-head { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; border: 2px solid var(--ink); border-radius: 6px; padding: 10px; background: #fffaf0; }
   .m-head .w { grid-column: 1 / -1; }
   .m-name { font-size: 20px; }

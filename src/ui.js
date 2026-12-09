@@ -1184,8 +1184,7 @@ function viewSheet() {
       </div>
       ${need ? `<div class="trap-enc-bar"><div class="trap-enc-fill" style="width:${tickPct}%"></div></div>` : ""}
     </div>`;
-  return `<div class="toolbar no-print">${btn("print", "Print / Save as PDF", "", "primary")}</div>
-  <div class="sheet">
+  return `<div class="sheet">
     <section class="sheet-page sheet-page-1">
     <div class="sheet-head">
       <div><span class="lbl">Name</span><b class="big">${esc(S.name || "—")}</b></div>
