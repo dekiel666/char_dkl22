@@ -10,6 +10,33 @@ header { display: flex; justify-content: space-between; align-items: center; pad
 .brand { font-size: 22px; letter-spacing: 1px; font-variant: small-caps; }
 .brand small { color: var(--accent2); font-size: 15px; }
 .sigil { color: var(--accent); }
+#globalLookup { max-width: 1600px; margin: 10px auto 0; padding: 0 14px; }
+.global-lookup-wrap { background: #241e19; border: 1px solid #3d332a; border-radius: 6px; padding: 8px 10px; color: var(--ink); }
+.global-lookup-bar { display: flex; gap: 6px; align-items: center; }
+.lookup-input { flex: 1 1 auto; min-width: 0; background: #fffaf0; border: 1px solid #6b5a48; border-radius: 4px; padding: 6px 10px; font-size: 14px; }
+.global-lookup-bar .btn { background: #342b23; color: #eadfc4; border-color: #4d4035; white-space: nowrap; }
+.global-lookup-bar .btn:hover { background: #44382e; }
+.lookup-panel { margin-top: 8px; background: var(--panel); border-radius: 5px; padding: 10px 12px; border: 1px solid var(--line); }
+.lookup-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+.lookup-filters .shop-chips { margin-bottom: 0; padding: 0; }
+.lookup-count { margin-left: auto; }
+.lookup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 8px; max-height: 52vh; overflow-y: auto; padding-right: 2px; }
+.lookup-card { background: #fffaf0; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.lookup-card.unowned { opacity: 0.85; border-style: dashed; }
+.lookup-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.lookup-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.lookup-roll { text-align: right; flex-shrink: 0; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.lookup-roll span { display: block; }
+.lookup-roll b { font-size: 17px; color: var(--accent); }
+.lookup-stats-strip { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 4px; padding: 4px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.lookup-roll-num { color: var(--accent); }
+.lookup-refs { display: flex; flex-wrap: wrap; gap: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.lookup-ref-pill { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 4px; padding: 2px 6px; }
+.lookup-ref-pill.skill { background: #f6e7b8; border-color: var(--accent2); }
+.lookup-desc { margin: 0; line-height: 1.35; }
+.lookup-matched { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-top: 4px; border-top: 1px solid #ece3d0; }
+.lookup-hl { background: #f5d637; color: #1b1714; padding: 0 2px; border-radius: 2px; font-weight: 600; }
+.lookup-empty, .lookup-cap-note { margin: 6px 0 0; }
 .layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 14px; padding: 14px; max-width: 1600px; margin: auto; }
 nav { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 10px; align-self: start; }
 .step { text-align: left; padding: 8px 10px; border: 1px solid #3b322a; background: #2a231e; color: #e6d9bb; border-radius: 4px; cursor: pointer; font: inherit; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
@@ -322,6 +349,9 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   header .actions .btn.primary { background: var(--accent); color: #fff; }
 
   .layout { padding: 0 0 10px; gap: 8px; }
+  #globalLookup { padding: 8px 10px 0; margin: 0; }
+  .lookup-grid { grid-template-columns: 1fr; max-height: 60vh; }
+  .lookup-count { margin-left: 0; width: 100%; }
   nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; position: sticky; top: 0; z-index: 10; gap: 6px; padding: 8px 10px;
     background: var(--bg); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   nav::-webkit-scrollbar { display: none; }

@@ -19,6 +19,7 @@ let step = sessionStorage.getItem(STEP_KEY) || sessionStorage.getItem(legacyKey(
 const undoStack = [];
 let shopFilter = { q: "", table: "", cat: "All", all: false };
 let careerFilter = { cls: "All", q: "" };
+let lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
 const MOBILE_SHOP_LIMIT = 30;
 const SHOP_CATS = ["All", "Weapons", "Armour", "Containers", "Provisions", "Tools & Kits"];
 function shopCatMatch(g, cat) {
@@ -1369,6 +1370,248 @@ function magicStepOptional(st) {
   const M = magicProfile(st, derive(st));
   return !M.isCaster && !M.isPriest;
 }
+/* ---------- global skills & talents lookup ---------- */
+const LOOKUP_LIMIT = 24;
+function lookupTermRe(term, flags = "i") {
+  const safe = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!/^[A-Za-z0-9]/.test(term)) return new RegExp(safe, flags);
+  return new RegExp(term.length <= 3 ? `\\b${safe}\\b` : `\\b${safe}`, flags);
+}
+function lookupHighlight(text, terms) {
+  let out = esc(text);
+  terms.forEach((term) => {
+    if (!term) return;
+    const re = lookupTermRe(term, "gi");
+    out = out.replace(re, (m) => `<mark class="lookup-hl">${m}</mark>`);
+  });
+  return out;
+}
+function lookupDetectTalentRefs(t, D) {
+  const desc = String(t.desc || "");
+  const chars = [];
+  const seenChar = new Set();
+  const addChar = (ch) => {
+    if (ch && !seenChar.has(ch) && CHAR_NAMES[ch]) {
+      seenChar.add(ch);
+      chars.push({ code: ch, name: CHAR_NAMES[ch], val: D.chars[ch]?.current ?? null });
+    }
+  };
+  if (t.bonus) addChar(t.bonus);
+  Object.entries(CHAR_NAMES).forEach(([code, full]) => {
+    if (new RegExp(`\\b${full}\\b`).test(desc)) addChar(code);
+  });
+  const linkedSkills = [];
+  const seenSk = new Set();
+  const coveredBase = new Set();
+  const blockedInDesc = (name) => {
+    const safe = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`may not (?:learn|use|take)[^.]*\\b${safe}\\b`, "i").test(desc);
+  };
+  const addSkill = (skName, val) => {
+    if (seenSk.has(skName) || blockedInDesc(skName)) return;
+    seenSk.add(skName);
+    coveredBase.add(skillBase(skName));
+    linkedSkills.push({ name: skName, val });
+  };
+  (D.skills || []).forEach((s) => {
+    const safe = s.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`\\b${safe}\\b`).test(desc)) addSkill(s.name, s.value);
+  });
+  DATA.skills.forEach((sk) => {
+    if (sk.grouped) {
+      const specRe = new RegExp(`\\b${sk.name}\\s*\\(([^)]+)\\)`, "g");
+      let m;
+      while ((m = specRe.exec(desc)) !== null) {
+        const full = `${sk.name} (${m[1].trim()})`;
+        const learned = (D.skills || []).find((s) => s.name.toLowerCase() === full.toLowerCase());
+        addSkill(full, learned ? learned.value : (sk.advanced ? null : (D.chars[sk.char]?.current ?? null)));
+      }
+    }
+  });
+  DATA.skills.forEach((sk) => {
+    if (seenSk.has(sk.name) || coveredBase.has(sk.name)) return;
+    const safe = sk.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const hit = sk.name === "Lore"
+      ? /\bLore\s*(?:\(|Tests?|Skill)\b/.test(desc)
+      : sk.grouped
+        ? new RegExp(`\\b${safe}\\s+(?:Tests?|Skill|Checks?|Attacks?)\\b`).test(desc)
+        : new RegExp(`\\b${safe}\\b`).test(desc);
+    if (hit) {
+      const charVal = D.chars[sk.char]?.current ?? null;
+      addSkill(sk.name, sk.advanced ? null : charVal);
+    }
+  });
+  return { chars, linkedSkills };
+}
+function buildLookupEntries(D) {
+  const entries = [];
+  const coveredBase = new Set();
+  (D.skills || []).forEach((s) => {
+    const info = findSkill(s.name);
+    coveredBase.add(s.name);
+    if (info) coveredBase.add(info.name);
+    entries.push({
+      kind: "skill", name: s.name, char: s.char, charName: CHAR_NAMES[s.char] || s.char,
+      charVal: D.chars[s.char]?.current ?? null, adv: s.adv || 0, val: s.value,
+      career: !!s.career, advanced: !!s.advanced, trained: s.adv > 0 || !s.advanced || !!s.career,
+      desc: info?.desc || "", page: info?.page || null,
+    });
+  });
+  DATA.skills.forEach((sk) => {
+    if (coveredBase.has(sk.name)) return;
+    const charVal = D.chars[sk.char]?.current ?? null;
+    const specTxt = sk.grouped && sk.specs?.length ? `Specialisations: ${sk.specs.map((s) => s.replace(/\*$/, "")).join(", ")}. ` : "";
+    entries.push({
+      kind: "skill", name: sk.grouped ? `${sk.name} (Any)` : sk.name, char: sk.char,
+      charName: CHAR_NAMES[sk.char] || sk.char, charVal, adv: 0,
+      val: sk.advanced ? null : charVal, career: false, advanced: !!sk.advanced, trained: false,
+      desc: `${specTxt}${sk.desc || ""}`, page: sk.page || null,
+    });
+  });
+  const ownedByBase = new Map();
+  (D.talents || []).forEach((t) => {
+    const b = skillBase(t.name);
+    const list = ownedByBase.get(b) || [];
+    list.push(t.name);
+    ownedByBase.set(b, list);
+  });
+  DATA.talents.forEach((t) => {
+    const ownedNames = ownedByBase.get(t.base) || [];
+    const ownedCount = talentCount(S, t.base);
+    const refs = lookupDetectTalentRefs(t, D);
+    entries.push({
+      kind: "talent", name: ownedNames[0] || t.name, base: t.base,
+      owned: ownedCount, ownedNames, desc: t.desc || "", page: t.page || null,
+      chars: refs.chars, linkedSkills: refs.linkedSkills,
+    });
+  });
+  return entries;
+}
+function matchLookupEntry(item, terms) {
+  if (!terms.length) return { matched: true, where: [], score: 0 };
+  const where = new Set();
+  let score = 0;
+  const charText = item.kind === "skill"
+    ? `${item.char} ${item.charName}`
+    : item.chars.map((c) => `${c.code} ${c.name}`).join(" ");
+  const linkedText = item.kind === "talent" ? item.linkedSkills.map((s) => s.name).join(" ") : "";
+  const fullQ = terms.join(" ").toLowerCase();
+  if (item.name.toLowerCase() === fullQ || skillBase(item.name).toLowerCase() === fullQ) score += 100;
+  const ok = terms.every((term) => {
+    const re = lookupTermRe(term);
+    let hit = false;
+    if (re.test(item.name)) { where.add("Name"); score += 40; hit = true; }
+    if (re.test(charText)) {
+      where.add(item.kind === "skill" ? `Char: ${item.char}` : "Char");
+      score += 20;
+      hit = true;
+    }
+    if (re.test(linkedText)) { where.add("Linked Skill"); score += 15; hit = true; }
+    if (item.kind === "skill" && item.career && re.test("career")) { where.add("Career"); score += 10; hit = true; }
+    if (re.test(item.desc)) { where.add("Description"); score += 5; hit = true; }
+    return hit;
+  });
+  return { matched: ok, where: [...where], score };
+}
+function renderLookupSkillCard(sk, terms, where) {
+  const valTxt = sk.val != null ? `${sk.val}%` : (sk.advanced ? "Untrained" : "–");
+  const charValTxt = sk.charVal != null ? sk.charVal : "–";
+  const advTxt = sk.adv ? `+${sk.adv * 5} (${sk.adv})` : "0";
+  return `<div class="lookup-card">
+    <div class="lookup-card-top">
+      <div class="lookup-title">
+        <b>${lookupHighlight(sk.name, terms)}</b>
+        ${sk.career ? `<span class="tag skill-tag">★ Career</span>` : ""}
+        <span class="tag">${sk.advanced ? "Adv" : "Basic"}</span>
+        ${sk.page ? pg(sk.page) : ""}
+      </div>
+      <div class="lookup-roll"><span class="small muted">Skill</span><b>${esc(valTxt)}</b></div>
+    </div>
+    <div class="lookup-stats-strip">
+      <span>${lookupHighlight(sk.char, terms)} (${lookupHighlight(sk.charName, terms)}): <b>${charValTxt}</b></span>
+      <span>Adv: <b>${advTxt}</b></span>
+      <span>Roll: <b class="lookup-roll-num">${esc(valTxt)}</b></span>
+    </div>
+    ${sk.desc ? `<p class="small muted lookup-desc">${lookupHighlight(sk.desc, terms)}</p>` : ""}
+    ${where.length ? `<div class="lookup-matched small"><span class="muted">Matched:</span> ${where.map((w) => `<span class="tag">${esc(w)}</span>`).join(" ")}</div>` : ""}
+  </div>`;
+}
+function renderLookupTalentCard(tal, terms, where) {
+  const refPills = [
+    ...tal.chars.map((c) => `<span class="lookup-ref-pill">${lookupHighlight(c.code, terms)} (${lookupHighlight(c.name, terms)}): <b>${c.val != null ? c.val : "–"}</b></span>`),
+    ...tal.linkedSkills.map((s) => `<span class="lookup-ref-pill skill">${lookupHighlight(s.name, terms)}: <b>${s.val != null ? `${s.val}%` : "Untrained"}</b></span>`),
+  ].join("");
+  return `<div class="lookup-card${tal.owned ? "" : " unowned"}">
+    <div class="lookup-card-top">
+      <div class="lookup-title">
+        <b>${lookupHighlight(tal.name, terms)}</b>
+        ${tal.owned ? `<span class="tag active-tag">Owned ×${tal.owned}</span>` : `<span class="tag">Not owned</span>`}
+        ${tal.page ? pg(tal.page) : ""}
+      </div>
+    </div>
+    ${refPills ? `<div class="lookup-refs">${refPills}</div>` : ""}
+    ${tal.desc ? `<p class="small muted lookup-desc">${lookupHighlight(tal.desc, terms)}</p>` : ""}
+    ${where.length ? `<div class="lookup-matched small"><span class="muted">Matched:</span> ${where.map((w) => `<span class="tag">${esc(w)}</span>`).join(" ")}</div>` : ""}
+  </div>`;
+}
+function renderGlobalLookup() {
+  const q = lookupFilter.q || "";
+  const active = lookupFilter.open || q.trim().length > 0;
+  const D = derive(S);
+  const typeChips = [["all", "All"], ["skills", "Skills"], ["talents", "Talents"]].map(([k, lbl]) =>
+    `<button type="button" class="chip-btn${lookupFilter.type === k ? " active" : ""}" data-act="lookupType" data-arg="${k}">${lbl}</button>`).join("");
+  let body = "";
+  if (active) {
+    const terms = q.trim().split(/\s+/).filter(Boolean);
+    const pool = buildLookupEntries(D).filter((item) => {
+      if (lookupFilter.type === "skills" && item.kind !== "skill") return false;
+      if (lookupFilter.type === "talents" && item.kind !== "talent") return false;
+      if (lookupFilter.ownedOnly) {
+        if (item.kind === "talent" && !item.owned) return false;
+        if (item.kind === "skill" && !item.trained) return false;
+      }
+      return true;
+    });
+    const matched = [];
+    pool.forEach((item) => {
+      const m = matchLookupEntry(item, terms);
+      if (m.matched) matched.push({ item, where: m.where, score: m.score });
+    });
+    matched.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const ao = (a.item.kind === "talent" ? a.item.owned > 0 : a.item.career || a.item.adv > 0) ? 0 : 1;
+      const bo = (b.item.kind === "talent" ? b.item.owned > 0 : b.item.career || b.item.adv > 0) ? 0 : 1;
+      return ao - bo || a.item.name.localeCompare(b.item.name);
+    });
+    const shown = matched.slice(0, LOOKUP_LIMIT);
+    const skCount = matched.filter((m) => m.item.kind === "skill").length;
+    const talCount = matched.filter((m) => m.item.kind === "talent").length;
+    body = `<div class="lookup-panel">
+      <div class="lookup-filters">
+        <div class="shop-chips">${typeChips}</div>
+        <label class="chk small"><input type="checkbox" data-act="lookupOwned"${lookupFilter.ownedOnly ? " checked" : ""}> Owned / Trained only</label>
+        <span class="small muted lookup-count">${matched.length} match${matched.length === 1 ? "" : "es"} (${skCount} skills, ${talCount} talents)${!baseChars(S) ? " · Complete Characteristics for live values" : ""}</span>
+      </div>
+      <div class="lookup-grid">${shown.length
+        ? shown.map(({ item, where }) => (item.kind === "skill" ? renderLookupSkillCard(item, terms, where) : renderLookupTalentCard(item, terms, where))).join("")
+        : `<p class="small muted lookup-empty">No skills or talents matched "${esc(q)}".</p>`}</div>
+      ${matched.length > LOOKUP_LIMIT ? `<p class="small muted lookup-cap-note">Showing first ${LOOKUP_LIMIT} of ${matched.length} matches — add another keyword to narrow.</p>` : ""}
+    </div>`;
+  }
+  return `<div class="global-lookup-wrap">
+    <div class="global-lookup-bar">
+      <input type="search" class="lookup-input" data-lookup="q" value="${esc(q)}" placeholder="Search skills &amp; talents by name, keyword, or characteristic (e.g. fear, climb, WP)…" aria-label="Search skills and talents">
+      <button type="button" class="btn sm" data-act="lookupToggle">${active ? "Hide" : "Browse"}</button>
+      ${q || lookupFilter.open ? `<button type="button" class="btn sm" data-act="lookupClear">Clear</button>` : ""}
+    </div>
+    ${body}
+  </div>`;
+}
+function renderGlobalLookupIntoDom() {
+  const el = document.getElementById("globalLookup");
+  if (el) el.innerHTML = renderGlobalLookup();
+}
+
 function stepNavMark(k) {
   if (["sheet", "advance", "gear", "modifiers"].includes(k)) return "";
   if (k === "magic" && magicStepOptional(S)) return "";
@@ -1386,6 +1629,7 @@ function render() {
   }).join("");
   const idx = STEPS.findIndex(([k]) => k === step);
   const stepIssues = issues(S, step);
+  renderGlobalLookupIntoDom();
   document.getElementById("nav").innerHTML = nav;
   document.getElementById("main").innerHTML = VIEWS[step]()
     + (stepIssues.length ? `<div class="box issues">${stepIssues.map((i) => `<p class="warn">• ${esc(i)}</p>`).join("")}</div>` : "")
@@ -1578,6 +1822,10 @@ const ACTIONS = {
   },
   buyItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: g.price, enc: g.enc }); },
   lootItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true }); },
+  lookupType: (t) => { lookupFilter.type = t; lookupFilter.open = true; },
+  lookupOwned: () => { lookupFilter.ownedOnly = !lookupFilter.ownedOnly; lookupFilter.open = true; },
+  lookupToggle: () => { lookupFilter.open = !lookupFilter.open; if (!lookupFilter.open) lookupFilter.q = ""; },
+  lookupClear: () => { lookupFilter = { q: "", type: "all", ownedOnly: false, open: false }; },
   shopCat: (cat) => { shopFilter.cat = cat; shopFilter.table = ""; shopFilter.all = false; },
   shopShowAll: () => { shopFilter.all = true; },
   sellItem: (i) => { returnBuyItem(S, +i); },
@@ -1810,6 +2058,15 @@ document.addEventListener("toggle", (ev) => {
 }, true);
 document.addEventListener("input", (ev) => {
   const el = ev.target;
+  if (el.dataset.lookup === "q") {
+    lookupFilter.q = el.value;
+    if (el.value.trim()) lookupFilter.open = true;
+    const pos = el.selectionStart;
+    renderGlobalLookupIntoDom();
+    const n = document.querySelector(`[data-lookup="q"]`);
+    if (n && n.focus) { n.focus(); if (n.setSelectionRange) n.setSelectionRange(pos, pos); }
+    return;
+  }
   if (el.dataset.career) {
     careerFilter[el.dataset.career] = el.value;
     const pos = el.selectionStart;
