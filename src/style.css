@@ -112,9 +112,43 @@ td.lv4 { background: var(--lv4); }
 .note { background: #f6edd5; padding: 4px 6px; border-radius: 3px; }
 .tip { border-bottom: 1px dotted var(--muted); cursor: help; }
 .pager { display: flex; justify-content: space-between; margin-top: 18px; }
-.spells { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px; }
-.spell { display: block; padding: 4px 6px; border: 1px solid #e2d5b5; border-radius: 3px; background: #fff; cursor: pointer; font-size: 14px; }
+.spells { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.spell { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid #e2d5b5; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13.5px; }
 .spell.on { background: #f6e7b8; border-color: var(--accent2); }
+.spell-top { display: flex; align-items: center; gap: 6px; }
+.magic-meta-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.spell-desc { line-height: 1.35; }
+.blessing-card { cursor: default; }
+.tal-card-list { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tal-card-li { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 6px 8px; }
+.tal-card-desc { margin-top: 2px; line-height: 1.3; }
+.dooming-banner { background: #f8f4ee; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 5px; padding: 8px 10px; margin: 6px 0; }
+.dooming-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--accent); }
+.dooming-text { margin: 4px 0 0; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 14px; }
+.career-browser-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 8px; }
+.cb-card { background: #fffaf0; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+.cb-card.selected { border: 2px solid var(--accent); background: #f9efcf; }
+.cb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.cb-card p { margin: 0; line-height: 1.3; }
+.cb-scheme { display: flex; flex-wrap: wrap; gap: 4px; }
+.step-prog { margin: 4px 0 8px; }
+.sk-adv-ctl { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.sk-pips { display: inline-flex; gap: 3px; margin-right: 3px; }
+.sk-pip { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line); background: #fff; padding: 0; cursor: pointer; }
+.sk-pip.on { background: var(--accent); border-color: var(--accent); }
+.sk-pip[disabled] { opacity: 0.4; cursor: not-allowed; }
+.live-play-bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; background: #f8f4ee; border: 1px solid #d8cab0; border-radius: 6px; padding: 8px 12px; margin: 6px 0 10px; }
+.live-wounds { flex: 1 1 240px; min-width: 0; }
+.live-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.live-wounds-ctl { display: flex; align-items: center; gap: 6px; }
+.live-w-bar { flex: 1 1 auto; height: 8px; }
+.trap-enc-fill.ok-fill { background: var(--ok); }
+.live-fortune { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.live-pips { display: flex; gap: 4px; flex-wrap: wrap; }
+.fort-pip { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line); background: #fff; color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.fort-pip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tag.skill-tag { background: #f6e7b8; color: #5b1414; border: 1px solid var(--accent2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.m-sk-badge, .m-q-tags { margin: 2px 0; display: inline-flex; flex-wrap: wrap; gap: 4px; }
 ul.req { list-style: none; padding-left: 4px; }
 .shop { max-height: 75vh; overflow: auto; }
 .shop-chips { display: flex; gap: 6px; overflow-x: auto; white-space: nowrap; padding: 2px 0 6px; margin-bottom: 4px; }
@@ -332,6 +366,9 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   table.adv-skills th:first-child, table.adv-skills td:first-child { display: none; }
   .spells { grid-template-columns: 1fr; }
   .spell { padding: 10px; }
+  .career-browser-grid { grid-template-columns: 1fr; }
+  .sk-pip { width: 16px; height: 16px; }
+  .fort-pip { width: 32px; height: 32px; font-size: 15px; }
 
   .btn { min-height: 44px; padding: 8px 14px; }
   .btn.sm { min-height: 38px; padding: 6px 12px; font-size: 15px; }

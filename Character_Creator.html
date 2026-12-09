@@ -118,9 +118,43 @@ td.lv4 { background: var(--lv4); }
 .note { background: #f6edd5; padding: 4px 6px; border-radius: 3px; }
 .tip { border-bottom: 1px dotted var(--muted); cursor: help; }
 .pager { display: flex; justify-content: space-between; margin-top: 18px; }
-.spells { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px; }
-.spell { display: block; padding: 4px 6px; border: 1px solid #e2d5b5; border-radius: 3px; background: #fff; cursor: pointer; font-size: 14px; }
+.spells { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.spell { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid #e2d5b5; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13.5px; }
 .spell.on { background: #f6e7b8; border-color: var(--accent2); }
+.spell-top { display: flex; align-items: center; gap: 6px; }
+.magic-meta-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.spell-desc { line-height: 1.35; }
+.blessing-card { cursor: default; }
+.tal-card-list { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tal-card-li { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 6px 8px; }
+.tal-card-desc { margin-top: 2px; line-height: 1.3; }
+.dooming-banner { background: #f8f4ee; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 5px; padding: 8px 10px; margin: 6px 0; }
+.dooming-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--accent); }
+.dooming-text { margin: 4px 0 0; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 14px; }
+.career-browser-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 8px; }
+.cb-card { background: #fffaf0; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+.cb-card.selected { border: 2px solid var(--accent); background: #f9efcf; }
+.cb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.cb-card p { margin: 0; line-height: 1.3; }
+.cb-scheme { display: flex; flex-wrap: wrap; gap: 4px; }
+.step-prog { margin: 4px 0 8px; }
+.sk-adv-ctl { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.sk-pips { display: inline-flex; gap: 3px; margin-right: 3px; }
+.sk-pip { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line); background: #fff; padding: 0; cursor: pointer; }
+.sk-pip.on { background: var(--accent); border-color: var(--accent); }
+.sk-pip[disabled] { opacity: 0.4; cursor: not-allowed; }
+.live-play-bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; background: #f8f4ee; border: 1px solid #d8cab0; border-radius: 6px; padding: 8px 12px; margin: 6px 0 10px; }
+.live-wounds { flex: 1 1 240px; min-width: 0; }
+.live-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.live-wounds-ctl { display: flex; align-items: center; gap: 6px; }
+.live-w-bar { flex: 1 1 auto; height: 8px; }
+.trap-enc-fill.ok-fill { background: var(--ok); }
+.live-fortune { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.live-pips { display: flex; gap: 4px; flex-wrap: wrap; }
+.fort-pip { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line); background: #fff; color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.fort-pip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tag.skill-tag { background: #f6e7b8; color: #5b1414; border: 1px solid var(--accent2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.m-sk-badge, .m-q-tags { margin: 2px 0; display: inline-flex; flex-wrap: wrap; gap: 4px; }
 ul.req { list-style: none; padding-left: 4px; }
 .shop { max-height: 75vh; overflow: auto; }
 .shop-chips { display: flex; gap: 6px; overflow-x: auto; white-space: nowrap; padding: 2px 0 6px; margin-bottom: 4px; }
@@ -338,6 +372,9 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   table.adv-skills th:first-child, table.adv-skills td:first-child { display: none; }
   .spells { grid-template-columns: 1fr; }
   .spell { padding: 10px; }
+  .career-browser-grid { grid-template-columns: 1fr; }
+  .sk-pip { width: 16px; height: 16px; }
+  .fort-pip { width: 32px; height: 32px; font-size: 15px; }
 
   .btn { min-height: 44px; padding: 8px 14px; }
   .btn.sm { min-height: 38px; padding: 6px 12px; font-size: 15px; }
@@ -746,6 +783,7 @@ function newState() {
     ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
     xp: { total: 0, log: [] }, adv: { chars: {}, skills: {} }, boughtTalents: [],
     careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false,
+    curWounds: null, fortuneSpent: 0,
   };
 }
 
@@ -1445,6 +1483,8 @@ function migrateState(st) {
   if (st.gearDiscardedSpend == null) st.gearDiscardedSpend = 0;
   if (!st.discardedLog) st.discardedLog = [];
   if (st.manualChars == null) st.manualChars = false;
+  if (st.curWounds != null) st.curWounds = Math.max(0, Math.trunc(+st.curWounds || 0));
+  st.fortuneSpent = Math.max(0, Math.trunc(+st.fortuneSpent || 0));
   if (st.worn) {
     Object.entries(st.worn).forEach(([k, on]) => {
       if (on && !st.itemLoc[k]) st.itemLoc[k] = "Worn";
@@ -1803,6 +1843,7 @@ let S = load() || newState();
 let step = sessionStorage.getItem(STEP_KEY) || sessionStorage.getItem(legacyKey("d2ZycDZlLXN0ZXA=")) || "species";
 const undoStack = [];
 let shopFilter = { q: "", table: "", cat: "All", all: false };
+let careerFilter = { cls: "All", q: "" };
 const MOBILE_SHOP_LIMIT = 30;
 const SHOP_CATS = ["All", "Weapons", "Armour", "Containers", "Provisions", "Tools & Kits"];
 function shopCatMatch(g, cat) {
@@ -2062,6 +2103,24 @@ function viewCareer() {
     <select data-act-change="chooseCareer">${opt("", "— choose a career —")}
     ${Object.entries(byClass).map(([cls, cs]) => `<optgroup label="${esc(cls)}">${cs.map((c) => opt(c.name, `${c.name} (${c.levels[0].status} ${c.levels[0].standing})`, S.career === c.name)).join("")}</optgroup>`).join("")}
     </select></label>`;
+  const clsList = ["All", ...Object.keys(byClass).sort()];
+  const cq = careerFilter.q.trim().toLowerCase();
+  const filteredCareers = avail.filter((x) => (careerFilter.cls === "All" || x.class === careerFilter.cls)
+    && (!cq || x.name.toLowerCase().includes(cq) || x.summary.toLowerCase().includes(cq) || x.levels[0].title.toLowerCase().includes(cq)));
+  const browser = section("career.browser", "Browse Careers", `
+    <div class="shop-chips">${clsList.map((cls) => `<button type="button" class="chip-btn${careerFilter.cls === cls ? " active" : ""}" data-act="careerClass" data-arg="${esc(cls)}">${esc(cls)}</button>`).join("")}</div>
+    <div class="shop-controls"><input placeholder="Filter careers…" value="${esc(careerFilter.q)}" data-career="q"></div>
+    <div class="career-browser-grid">${filteredCareers.map((x) => {
+      const sel = S.career === x.name;
+      const tier1 = x.levels[0];
+      const schemeChars = CHARS.filter((ch) => x.advance_scheme[ch] === 1);
+      return `<div class="cb-card${sel ? " selected" : ""}">
+        <div class="cb-head"><div><b>${esc(x.name)}</b><div class="small muted">${esc(x.class)} · ${esc(tier1.title)} (${esc(`${tier1.status} ${tier1.standing}`)})</div></div>
+          ${sel ? `<span class="tag active-tag">Chosen</span>` : btn("chooseCareerBtn", "Choose", x.name, "sm")}</div>
+        <p class="small muted">${esc(x.summary)}</p>
+        <div class="cb-scheme">${schemeChars.map((ch) => `<span class="tag">★ ${ch}</span>`).join("")}</div>
+      </div>`;
+    }).join("") || `<p class="small muted">No matching careers for this species.</p>`}</div>`, { count: `${filteredCareers.length}`, mobileOpen: !S.career });
   const c = findCareer(S.career);
   let bonusBox = "";
   const need = bonusTrappingsNeeded(S);
@@ -2072,7 +2131,7 @@ function viewCareer() {
       <p class="small">Each bonus Trapping ticks a box on your Career Advancement Tracker.</p></div>`;
   }
   return `<h1>2. Class and Career ${pg(36)}</h1><div class="box">${rollBox}<hr>${chooser}</div>${bonusBox}
-    ${c ? section("career.card", "Career path", careerCard(c), { count: esc(c.name) }) : ""}`;
+    ${c ? section("career.card", "Career path", careerCard(c), { count: esc(c.name) }) : ""}${browser}`;
 }
 
 /* ---------- step: characteristics ---------- */
@@ -2135,8 +2194,10 @@ function viewChars() {
       Talent bonuses (e.g. Savvy) are included in the total.</p>
     ${m === "C" && !S.rollsC ? `<p>${S.manualChars ? btn("initManualRollsC", "Start manual set (2d10 × 10)", "", "primary") : btn("rollCharsC", "Roll a new set of 2d10 × 10", "", "primary")}</p>` : ""}
     ${poolEdit}${poolEditC}
-    ${pointsSum != null ? `<p>Points used: <b class="${pointsSum === 100 ? "ok" : "warn"}">${pointsSum} / 100</b></p>` : ""}
-    ${limit ? `<p>Career points used: <b>${used} / ${limit}</b> (Career Characteristics: ${careerChars.join(", ")})</p>` : ""}
+    ${pointsSum != null ? `<p>Points used: <b class="${pointsSum === 100 ? "ok" : "warn"}">${pointsSum} / 100</b></p>
+      <div class="trap-enc-bar step-prog"><div class="trap-enc-fill${pointsSum > 100 ? " over" : ""}" style="width:${Math.min(100, pointsSum)}%"></div></div>` : ""}
+    ${limit ? `<p>Career points used: <b>${used} / ${limit}</b> (Career Characteristics: ${careerChars.join(", ")})</p>
+      <div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.round((used / limit) * 100)}%"></div></div>` : ""}
     <table class="grid char-assign"><tr><th></th><th>${rollCol}</th><th>Species</th><th>Career bonus</th><th>Total</th><th>Bonus</th></tr>${rows}</table></div>`;
 }
 
@@ -2162,17 +2223,21 @@ function viewSkills() {
     const a = n ? S.careerAdv[n] || 0 : 0;
     const cap = n ? 3 - speciesAdv(n) : 0;
     const info = n ? findSkill(n) : null;
+    const pips = [1, 2, 3].map((pip) => {
+      const canSet = n && isResolved(n) && pip <= cap && (pip <= a || used + (pip - a) <= 8);
+      return `<button type="button" class="sk-pip${a >= pip ? " on" : ""}" data-act="setCareerAdv" data-arg="${esc(n || "")}|${pip}"${canSet ? "" : " disabled"} aria-label="${esc(n || "Skill")} ${pip} advances"></button>`;
+    }).join("");
     return `<tr><td>${choiceWidget(s.entry, `careerSkillChoice.${s.index}`)}</td>
       <td>${info ? info.char : ""}${info && info.advanced ? " <span class='tag'>adv</span>" : ""}</td>
-      <td>${btn("careerAdv", "−", `${n}|-1`, "sm", !n || a <= 0)} <b>${a}</b> ${btn("careerAdv", "+", `${n}|1`, "sm", !n || !isResolved(n) || a >= cap || used >= 8)}</td>
-      <td>${n && isResolved(n) ? val(n) ?? "" : ""}</td></tr>`;
+      <td><div class="sk-adv-ctl"><span class="sk-pips">${pips}</span>${btn("careerAdv", "−", `${n}|-1`, "sm", !n || a <= 0)} <b>${a}</b> ${btn("careerAdv", "+", `${n}|1`, "sm", !n || !isResolved(n) || a >= cap || used >= 8)}</div></td>
+      <td class="sk-roll">${n && isResolved(n) ? `<b>${val(n) ?? ""}</b>` : ""}</td></tr>`;
   }).join("");
   const langs = sp.languages.map((l) => `${esc(l)} <b>${val(l)}</b>`).join(", ");
   return `<h1>4. Skills ${pg(38)}</h1>
     <div class="box"><p><b>Fluent languages</b> (+30): ${langs}</p></div>
     <div class="cols">
-      ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
-      ${section("skills.career", "Career Skills — assign 8 Advances", `<p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
+      ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
+      ${section("skills.career", "Career Skills — assign 8 Advances", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (used / 8) * 100)}%"></div></div><p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
         <table class="grid"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table>`, { count: `${used}/8` })}
     </div>`;
 }
@@ -2182,11 +2247,16 @@ function viewTalents() {
   if (!S.species || !S.career) return `<h1>5. Talents & Trappings</h1><p class="warn">Choose Species and Career first.</p>`;
   const sp = SPECIES[S.species];
   const c = findCareer(S.career);
+  const talentDescHtml = (name) => {
+    const info = findTalent(name);
+    return info?.desc ? `<div class="tal-card-desc small muted">${esc(info.desc)}${info.page ? ` ${pg(info.page)}` : ""}</div>` : "";
+  };
   const spTal = sp.talents.map((t, i) => {
     const ch = parseChoice(t);
-    if (ch.fixed) return `<li>${talentLabel(t)}</li>`;
-    return `<li>${ch.options.map((o) => `<label class="chk"><input type="radio" name="spt${i}" data-act="speciesTalent" data-arg="${i}|${esc(o)}"
-      ${S.speciesTalentChoice[i] === o ? "checked" : ""}> ${talentLabel(o)}</label>`).join(" or ")}</li>`;
+    if (ch.fixed) return `<li class="tal-card-li">${talentLabel(t)}${talentDescHtml(t)}</li>`;
+    const chosen = S.speciesTalentChoice[i];
+    return `<li class="tal-card-li">${ch.options.map((o) => `<label class="chk"><input type="radio" name="spt${i}" data-act="speciesTalent" data-arg="${i}|${esc(o)}"
+      ${chosen === o ? "checked" : ""}> ${talentLabel(o)}</label>`).join(" or ")}${chosen ? talentDescHtml(chosen) : ""}</li>`;
   }).join("");
   let rnd = "";
   if (sp.randomTalents) {
@@ -2194,13 +2264,13 @@ function viewTalents() {
       const rt = S.randomTalents[i];
       if (!rt) {
         const picks = [...new Set(RANDOM_TALENTS.map(([, n]) => n))].filter((n) => canAddCreationTalent(S, n, { skipRandomIndex: i }));
-        return `<li>${S.manualRandom ? `<select data-act-change="manualRandom" data-arg="${i}">${opt("", "— choose —")}${picks.map((n) => opt(n)).join("")}</select>` : btn("rollRandomTalent", "Roll d100", String(i))}</li>`;
+        return `<li class="tal-card-li">${S.manualRandom ? `<select data-act-change="manualRandom" data-arg="${i}">${opt("", "— choose —")}${picks.map((n) => opt(n)).join("")}</select>` : btn("rollRandomTalent", "Roll d100", String(i))}</li>`;
       }
       const ch = parseChoice(rt.name);
       const label = ch.any ? choiceWidget(rt.base || rt.name, `randomTalents.${i}.name`) : talentLabel(rt.name);
-      return `<li>${rt.roll ? `<span class="muted">${rt.roll}:</span> ` : ""}${label} ${btn("clearRandomTalent", "×", String(i), "sm")}</li>`;
+      return `<li class="tal-card-li">${rt.roll ? `<span class="tag">${rt.roll}</span> ` : ""}${label} ${btn("clearRandomTalent", "×", String(i), "sm")}${talentDescHtml(rt.name)}</li>`;
     }).join("");
-    rnd = `<h3>Random Talents (${sp.randomTalents}) ${pg(23)}</h3><ul>${slots}</ul>
+    rnd = `<h3>Random Talents (${sp.randomTalents}) ${pg(23)}</h3><ul class="tal-card-list">${slots}</ul>
       <label class="chk small"><input type="checkbox" data-bind="manualRandom" data-bool data-rerender ${S.manualRandom ? "checked" : ""}> Choose instead of rolling (with GM permission)</label>`;
   }
   let doom = "";
@@ -2213,17 +2283,20 @@ function viewTalents() {
         </div>`;
     const doomBody = !d?.text
       ? (S.manualDooming ? manualDoomUi : btn("rollDooming", "Roll d100", "", "sm"))
-      : `<span>${d.roll != null ? `<span class="muted">${d.roll}:</span> ` : ""}${d.custom ? "<span class='tag'>custom</span> " : ""}<i>${esc(d.text)}</i> ${btn("clearDooming", "×", "", "sm")}</span>`;
+      : `<div class="dooming-banner">
+          <div class="dooming-head"><span>Dooming${d.roll != null ? ` (Rolled ${d.roll})` : ""}${d.custom ? " · Custom" : ""}</span>${btn("clearDooming", "×", "", "sm")}</div>
+          <p class="dooming-text">“${esc(d.text)}”</p>
+        </div>`;
     doom = `<h3>DOOMINGS! ${pg(118)}</h3>
       <p class="small">Your Character has the <b>Doomed</b> Talent — roll on the Doomings table, pick a result, or enter custom text (with GM permission).</p>
-      <p>${doomBody}</p>
+      ${doomBody}
       <label class="chk small"><input type="checkbox" data-bind="manualDooming" data-bool data-rerender ${S.manualDooming ? "checked" : ""}> Choose or enter custom instead of rolling (with GM permission)</label>`;
   }
   const careerTal = c.levels[0].talents.map((t) => {
     const ch = parseChoice(t);
     const selected = S.careerTalentEntry === t;
-    return `<li><label class="chk"><input type="radio" name="ct" data-act="careerTalent" data-arg="${esc(t)}" ${selected ? "checked" : ""}>
-      ${ch.fixed ? talentLabel(t) : esc(t)}</label> ${selected && !ch.fixed ? choiceWidget(t, "careerTalent") : ""}</li>`;
+    return `<li class="tal-card-li"><label class="chk"><input type="radio" name="ct" data-act="careerTalent" data-arg="${esc(t)}" ${selected ? "checked" : ""}>
+      ${ch.fixed ? talentLabel(t) : esc(t)}</label> ${selected && !ch.fixed ? choiceWidget(t, "careerTalent") : ""}${talentDescHtml(ch.fixed || t)}</li>`;
   }).join("");
   const trap = c.levels[0].trappings.map((t, i) => {
     const ch = parseChoice(t);
@@ -2233,9 +2306,8 @@ function viewTalents() {
   const lvl = c.levels[0];
   return `<h1>5. Talents, Trappings, and Final Details ${pg(39)}</h1>
     <div class="cols">
-      ${section("talents.talents", "Talents", `<h3>Species Talents</h3><ul>${spTal}</ul>${rnd}${doom}
-        <h3>Career Talent — choose 1 from ${esc(lvl.title)}</h3><ul>${careerTal}</ul>
-        <p class="small">Hover a Talent to read its summary.</p>`)}
+      ${section("talents.talents", "Talents", `<h3>Species Talents</h3><ul class="tal-card-list">${spTal}</ul>${rnd}${doom}
+        <h3>Career Talent — choose 1 from ${esc(lvl.title)}</h3><ul class="tal-card-list">${careerTal}</ul>`)}
       ${section("talents.trappings", "Trappings, Wealth &amp; Final details", `<h3>Starting Trappings</h3>
         ${trap ? `<ul>${trap}</ul>` : ""}
         <ul class="small">${startingTrappings(S).map((t) => `<li>${esc(t.name)} <span class="muted">— ${esc(t.source)}</span></li>`).join("")}</ul>
@@ -2274,8 +2346,12 @@ function viewMagic() {
     const loreSlots = (M.arcane ? 1 : 0) + (hasTalent(S, "Witch!") ? 1 : 0);
     const spellList = (lore, limit, current) => `<div class="spells">${spellsOfLore(lore).map((sp) => {
       const on = S.spells.includes(sp.name);
-      return `<label class="spell ${on ? "on" : ""}" title="${esc(sp.desc)}"><input type="checkbox" data-act="toggleSpell" data-arg="${esc(sp.name)}"
-        ${on ? "checked" : ""} ${!on && current >= limit ? "disabled" : ""}> <b>${esc(sp.name)}</b> <span class="muted">CN ${esc(sp.cn)} · ${esc(sp.range)} · ${esc(sp.duration)}</span></label>`;
+      const pills = [sp.cn && `CN ${sp.cn}`, sp.range && `Range ${sp.range}`, sp.target && `Target ${sp.target}`, sp.duration && `${sp.duration}`]
+        .filter(Boolean).map((p) => `<span class="tag">${esc(p)}</span>`).join(" ");
+      return `<label class="spell ${on ? "on" : ""}"><div class="spell-top"><input type="checkbox" data-act="toggleSpell" data-arg="${esc(sp.name)}"
+        ${on ? "checked" : ""} ${!on && current >= limit ? "disabled" : ""}> <b>${esc(sp.name)}</b></div>
+        <div class="magic-meta-pills">${pills}</div>
+        ${sp.desc ? `<div class="small muted spell-desc">${esc(sp.desc)}</div>` : ""}</label>`;
     }).join("")}</div>`;
     const casterOk = M.casterReq.every(([, ok]) => ok);
     html += section("magic.caster", "Spellcaster checklist", req(M.casterReq), { count: casterOk ? "✔" : "", mobileOpen: !casterOk });
@@ -2295,10 +2371,11 @@ function viewMagic() {
     let pr = `<h3>Priest checklist</h3>${req(M.priestReq)}
       <label>Deity: <select data-bind="deity" data-rerender>${opt("", "— choose —")}${DEITIES.map((d) => opt(d, d, M.deity === d)).join("")}</select></label>`;
     if (M.deity && M.hasBless) {
-      pr += `<h4>Blessings of ${esc(M.deity)} ${pg(220)}</h4><ul>${(BLESSINGS_BY_CULT[M.deity] || []).map((b) => {
+      pr += `<h4>Blessings of ${esc(M.deity)} ${pg(220)}</h4><div class="spells">${(BLESSINGS_BY_CULT[M.deity] || []).map((b) => {
         const bl = DATA.blessings.find((x) => x.name === `Blessing of ${b}`);
-        return `<li title="${esc(bl ? bl.desc : "")}"><b>Blessing of ${esc(b)}</b> <span class="muted">${bl ? `${esc(bl.range)} · ${esc(bl.duration)}` : ""}</span></li>`;
-      }).join("")}</ul>`;
+        const pills = bl ? [bl.range && `Range ${bl.range}`, bl.target && `Target ${bl.target}`, bl.duration && `${bl.duration}`].filter(Boolean).map((p) => `<span class="tag">${esc(p)}</span>`).join(" ") : "";
+        return `<div class="spell blessing-card"><b>Blessing of ${esc(b)}</b>${pills ? `<div class="magic-meta-pills">${pills}</div>` : ""}${bl?.desc ? `<div class="small muted spell-desc">${esc(bl.desc)}</div>` : ""}</div>`;
+      }).join("")}</div>`;
     }
     if (M.deity && M.hasInvoke) {
       const mir = DATA.miracles.filter((m) => m.god === M.deity);
@@ -2501,6 +2578,24 @@ function viewModifiers() {
 }
 
 /* ---------- character sheet ---------- */
+function weaponSkillInfo(D, g) {
+  if (!g || /AMMUNITION/i.test(g.table || "") || !g.group) return null;
+  const prefix = /RANGED/i.test(g.table || "") ? "Ranged" : "Melee";
+  const skDef = DATA.skills.find((s) => s.name === prefix);
+  const grpLower = g.group.toLowerCase();
+  const matchedSpec = skDef?.specs?.find((sp) => sp.toLowerCase() === grpLower);
+  const spec = matchedSpec || g.group;
+  const fullName = `${prefix} (${spec})`;
+  const learned = D.skills.find((s) => s.name.toLowerCase() === fullName.toLowerCase());
+  if (learned && learned.value != null) return { skill: learned.name, value: learned.value, trained: true };
+  const ch = prefix === "Ranged" ? "BS" : "WS";
+  const baseVal = D.chars[ch]?.current;
+  return baseVal != null ? { skill: fullName, value: baseVal, trained: false } : null;
+}
+function weaponQualityTags(qualities) {
+  if (!qualities || qualities === "–" || qualities === "-") return [];
+  return String(qualities).split(/,\s*/).map((s) => s.trim()).filter(Boolean);
+}
 function sheetWeapons(D) {
   const sb = D.chars.S.bonus || 0;
   return inventoryItems(S).map((it) => {
@@ -2509,15 +2604,47 @@ function sheetWeapons(D) {
     if (!g.damage && it.kind !== "custom") return null;
     const dmg = (g.damage || "").replace(/\+?SB/i, "").replace(/\s+/g, "");
     const total = g.damage && /SB/i.test(g.damage) ? sb + (parseInt(dmg, 10) || 0) : (g.damage || "—");
-    return { g, total };
+    return { g, total, skill: weaponSkillInfo(D, g), quals: weaponQualityTags(g.qualities) };
   }).filter(Boolean);
 }
 function weaponRows(D) {
-  return sheetWeapons(D).map(({ g, total }) => {
+  return sheetWeapons(D).map(({ g, total, skill, quals }) => {
     const dmgCell = g.damage ? `${esc(g.damage)} (${esc(total)})` : "—";
-    return `<tr><td>${esc(g.name)}</td><td>${esc(g.group || "")}</td><td>${esc(g.enc)}</td><td>${esc(g.reach || g.range || "")}</td>
-      <td>${dmgCell}</td><td class="small">${esc(g.qualities || "")}</td></tr>`;
+    const skBadge = skill ? `<div class="small"><span class="tag${skill.trained ? " skill-tag" : ""}">${esc(skill.skill)}: ${skill.value}%</span></div>` : "";
+    const qualHtml = quals.length ? quals.map((q) => `<span class="tag">${esc(q)}</span>`).join(" ") : esc(g.qualities || "");
+    return `<tr><td><b>${esc(g.name)}</b>${skBadge}</td><td>${esc(g.group || "")}</td><td>${esc(g.enc)}</td><td>${esc(g.reach || g.range || "")}</td>
+      <td>${dmgCell}</td><td class="small">${qualHtml}</td></tr>`;
   }).join("");
+}
+function currentWoundsValue(D) {
+  return S.curWounds == null ? D.wounds : Math.min(D.wounds, Math.max(0, S.curWounds));
+}
+function livePlayTrackerHtml(D) {
+  const maxW = D.wounds || 0;
+  const curW = currentWoundsValue(D);
+  const wPct = maxW > 0 ? Math.min(100, Math.round((curW / maxW) * 100)) : 0;
+  const wCls = curW <= Math.max(1, Math.floor(maxW * 0.3)) ? " over" : curW <= Math.floor(maxW * 0.6) ? " near" : " ok-fill";
+  const maxF = D.fortune || 0;
+  const availF = Math.max(0, maxF - (S.fortuneSpent || 0));
+  const pips = Array.from({ length: maxF }, (_, i) => {
+    const on = i < availF;
+    return `<button type="button" class="fort-pip${on ? " on" : ""}" data-act="setFortunePip" data-arg="${i}" title="${on ? "Available Fortune (click to spend)" : "Spent Fortune (click to restore)"}">${on ? "★" : "○"}</button>`;
+  }).join("");
+  return `<div class="live-play-bar no-print">
+    <div class="live-wounds">
+      <div class="live-head small"><b>Live Wounds</b> <span class="tabular-nums">${curW} / ${maxW}</span></div>
+      <div class="live-wounds-ctl">
+        ${btn("adjWounds", "−1", "-1", "sm", curW <= 0)}
+        <div class="trap-enc-bar live-w-bar"><div class="trap-enc-fill${wCls}" style="width:${wPct}%"></div></div>
+        ${btn("adjWounds", "+1", "1", "sm", curW >= maxW)}
+        ${btn("adjWounds", "Full", "full", "sm", curW >= maxW)}
+      </div>
+    </div>
+    <div class="live-fortune">
+      <div class="live-head small"><b>Fortune</b> <span class="tabular-nums">${availF} / ${maxF}</span></div>
+      <div class="live-pips">${pips || `<span class="small muted">—</span>`}</div>
+    </div>
+  </div>`;
 }
 function isShownInCombatTables(st, it) {
   const g = gearForInventoryItem(st, it);
@@ -2764,8 +2891,9 @@ function sheetMobile(D) {
     return `<details class="m-tal"><summary><b>${esc(t.name)}</b>${pg(info?.page)}</summary>${info?.desc ? `<p class="small">${esc(info.desc)}</p>` : ""}</details>`;
   }).join("") : `<p class="small muted">No talents yet.</p>`;
   const weapons = sheetWeapons(D);
-  const weaponHtml = weapons.length ? weapons.map(({ g, total: t }) => `<div class="m-card"><div class="m-card-top"><b>${esc(g.name)}</b><span class="m-dmg">${g.damage ? `${esc(g.damage)} · ${esc(t)}` : "—"}</span></div>
-    <div class="small muted">${esc([g.group, g.reach || g.range, g.enc !== "" && g.enc != null ? `Enc ${g.enc}` : "", g.qualities && g.qualities !== "–" ? g.qualities : ""].filter(Boolean).join(" · "))}</div></div>`).join("")
+  const weaponHtml = weapons.length ? weapons.map(({ g, total: t, skill, quals }) => `<div class="m-card"><div class="m-card-top"><b>${esc(g.name)}</b><span class="m-dmg">${g.damage ? `${esc(g.damage)} · ${esc(t)}` : "—"}</span></div>
+    ${skill ? `<div class="m-sk-badge"><span class="tag${skill.trained ? " skill-tag" : ""}">${esc(skill.skill)}: ${skill.value}%</span></div>` : ""}
+    <div class="small muted">${esc([g.group, g.reach || g.range, g.enc !== "" && g.enc != null ? `Enc ${g.enc}` : ""].filter(Boolean).join(" · "))}${quals.length ? ` <span class="m-q-tags">${quals.map((q) => `<span class="tag">${esc(q)}</span>`).join(" ")}</span>` : ""}</div></div>`).join("")
     : `<p class="small muted">No weapons. Buy or add one in the Gear Shop.</p>`;
   const { locs, rows: armour, shieldAp } = armourByLocation();
   const armourHtml = `<div class="m-arm">${armourSilhouette(locs, shieldAp)}<div class="m-arm-list">${armour.length
@@ -2821,7 +2949,7 @@ function sheetMobile(D) {
   const bg = S.bg && Object.values(S.bg).some(Boolean)
     ? BACKGROUND_QUESTIONS.filter(([k]) => S.bg[k]).map(([k, q]) => `<p class="small"><b>${esc(q)}</b> ${esc(S.bg[k])}</p>`).join("") : "";
   return `<div class="sheet-mobile">
-    ${head}${chars}${stats}
+    ${head}${chars}${stats}${livePlayTrackerHtml(D)}
     ${sec("skills", "Skills", skills, "bold = career")}
     ${sec("talents", "Talents", talents, String(D.talents.length))}
     ${sec("weapons", "Weapons", weaponHtml)}
@@ -2900,6 +3028,7 @@ function viewSheet() {
       <div><span class="lbl">Enc</span><b class="big ${total > D.enc ? "warn" : ""}">${total}/${D.enc}</b></div>
       <div><span class="lbl">XP</span><span class="xp-line">${S.xp.total - xpSpent(S)} avail · ${xpSpent(S)} spent · ${S.xp.total} total</span></div>
     </div>
+    ${livePlayTrackerHtml(D)}
     <h3>Skills <span class="sheet-hint small muted">(★ bold = career skill)</span></h3>
     <h4 class="sheet-skills-sub">Basic</h4>
     <div class="sheet-skills-cols sheet-skills-basic">${basicCols.map((col) => skillTableCompact(col)).join("")}</div>
@@ -3136,6 +3265,8 @@ const ACTIONS = {
   },
   pickCareerRoll: (i) => { resetCareerDependent(); S.career = careerFromRoll(S.species, S.careerRolls[+i]); S.careerMode = "three"; S.ticks = 0; },
   chooseCareer: (name) => { if (!name) return; resetCareerDependent(); S.career = name; S.careerMode = null; S.ticks = 0; if (!S.careerRolls.length) S.careerRolls = []; },
+  chooseCareerBtn: (name) => { ACTIONS.chooseCareer(name); },
+  careerClass: (cls) => { careerFilter.cls = cls; },
   toggleL2: (t) => {
     const i = S.l2Trappings.indexOf(t);
     if (i >= 0) S.l2Trappings.splice(i, 1); else S.l2Trappings.push(t);
@@ -3185,6 +3316,28 @@ const ACTIONS = {
     const [n, d] = arg.split("|");
     const v = (S.careerAdv[n] || 0) + +d;
     if (v <= 0) delete S.careerAdv[n]; else S.careerAdv[n] = v;
+  },
+  setCareerAdv: (arg) => {
+    const [n, pipStr] = arg.split("|");
+    const pip = +pipStr;
+    if (!n || !Number.isFinite(pip)) return;
+    const cur = S.careerAdv[n] || 0;
+    const next = cur === pip ? pip - 1 : pip;
+    if (next <= 0) delete S.careerAdv[n]; else S.careerAdv[n] = next;
+  },
+  adjWounds: (arg) => {
+    const maxW = derive(S).wounds || 0;
+    if (arg === "full") { S.curWounds = null; return; }
+    const cur = currentWoundsValue({ wounds: maxW });
+    const next = Math.max(0, Math.min(maxW, cur + (+arg || 0)));
+    S.curWounds = next >= maxW ? null : next;
+  },
+  setFortunePip: (arg) => {
+    const maxF = derive(S).fortune || 0;
+    const idx = +arg;
+    const avail = Math.max(0, maxF - (S.fortuneSpent || 0));
+    const nextAvail = avail === idx + 1 ? idx : idx + 1;
+    S.fortuneSpent = Math.max(0, maxF - nextAvail);
   },
   speciesTalent: (arg) => { const [i, n] = arg.split("|"); S.speciesTalentChoice[i] = n; },
   rollRandomTalent: (i) => {
@@ -3482,6 +3635,14 @@ document.addEventListener("toggle", (ev) => {
 }, true);
 document.addEventListener("input", (ev) => {
   const el = ev.target;
+  if (el.dataset.career) {
+    careerFilter[el.dataset.career] = el.value;
+    const pos = el.selectionStart;
+    render();
+    const n = document.querySelector(`[data-career="${el.dataset.career}"]`);
+    if (n && n.focus) { n.focus(); if (n.setSelectionRange) n.setSelectionRange(pos, pos); }
+    return;
+  }
   if (el.dataset.shop) {
     shopFilter[el.dataset.shop] = el.value;
     if (el.dataset.shop === "table") { shopFilter.cat = "All"; shopFilter.all = false; }

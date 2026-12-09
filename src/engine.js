@@ -21,6 +21,7 @@ function newState() {
     ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
     xp: { total: 0, log: [] }, adv: { chars: {}, skills: {} }, boughtTalents: [],
     careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false,
+    curWounds: null, fortuneSpent: 0,
   };
 }
 
@@ -720,6 +721,8 @@ function migrateState(st) {
   if (st.gearDiscardedSpend == null) st.gearDiscardedSpend = 0;
   if (!st.discardedLog) st.discardedLog = [];
   if (st.manualChars == null) st.manualChars = false;
+  if (st.curWounds != null) st.curWounds = Math.max(0, Math.trunc(+st.curWounds || 0));
+  st.fortuneSpent = Math.max(0, Math.trunc(+st.fortuneSpent || 0));
   if (st.worn) {
     Object.entries(st.worn).forEach(([k, on]) => {
       if (on && !st.itemLoc[k]) st.itemLoc[k] = "Worn";
