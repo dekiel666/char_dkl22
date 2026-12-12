@@ -1,6 +1,6 @@
 /* global DATA, CHARS, CHAR_NAMES, SPECIES, SPECIES_ORDER, RANDOM_TALENTS, DOOMINGS, CLASS_TRAPPINGS, CHAR_XP, SKILL_XP, SPELL_XP,
    PETTY_XP, TALENT_XP, ADVANCE_CAREER_XP, CHANGE_CAREER_XP, DEITIES, BLESSINGS_BY_CULT, COLOUR_LORES, OTHER_LORES,
-   CHAOS_LORES, BACKGROUND_QUESTIONS, newState, rnd, rollDice, d100, bonus, skillBase, skillSpec, findSkill, findTalent,
+   CHAOS_LORES, BACKGROUND_QUESTIONS, CONDITIONS, CRIT_LOCATIONS, newState, rnd, rollDice, d100, bonus, skillBase, skillSpec, findSkill, findTalent,
    findCareer, speciesCareers, parseChoice, isResolved, speciesFromRoll, careerFromRoll, rollUniqueCareer, randomTalentFromRoll, doomingFromRoll, baseChars,
    charBonusLimit, manualCharRollsValid, characteristicRollPool, creationTalents, allTalents, talentCount, hasTalent, talentStackLimit, canAddCreationTalent, creationTalentDuplicateIssues,
    resolvedCareerSkills, creationSkillAdv,
@@ -24,6 +24,21 @@ let shopFilter = { q: "", table: "", cat: "All", all: false };
 let careerFilter = { cls: "All", q: "" };
 let lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
 let navShowCompleted = false;
+let liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
+const THEME_KEY = "dkl-theme";
+function loadTheme() {
+  try { return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light"; } catch { return "light"; }
+}
+function applyTheme(theme) {
+  const dark = theme === "dark";
+  if (document.documentElement?.setAttribute) document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  const b = document.getElementById("themeToggleBtn");
+  if (b) {
+    b.textContent = dark ? "☀" : "🌙";
+    b.setAttribute("title", dark ? "Switch to Light Mode" : "Switch to Dark Mode");
+    b.setAttribute("aria-label", dark ? "Switch to Light Mode" : "Switch to Dark Mode");
+  }
+}
 const CREATION_STEPS = new Set(["species", "career", "chars", "skills", "talents", "background"]);
 const MOBILE_SHOP_LIMIT = 30;
 const SHOP_CATS = ["All", "Weapons", "Armour", "Containers", "Provisions", "Tools & Kits"];
@@ -826,20 +841,87 @@ function livePlayTrackerHtml(D) {
     const on = i < availF;
     return `<button type="button" class="fort-pip${on ? " on" : ""}" data-act="setFortunePip" data-arg="${i}" title="${on ? "Available Fortune (click to spend)" : "Spent Fortune (click to restore)"}">${on ? "★" : "○"}</button>`;
   }).join("");
-  return `<div class="live-play-bar no-print">
-    <div class="live-wounds">
-      <div class="live-head small"><b>Live Wounds</b> <span class="tabular-nums">${curW} / ${maxW}</span></div>
-      <div class="live-wounds-ctl">
-        ${btn("adjWounds", "−1", "-1", "sm", curW <= 0)}
-        <div class="trap-enc-bar live-w-bar"><div class="trap-enc-fill${wCls}" style="width:${wPct}%"></div></div>
-        ${btn("adjWounds", "+1", "1", "sm", curW >= maxW)}
-        ${btn("adjWounds", "Full", "full", "sm", curW >= maxW)}
+  const corr = Math.max(0, S.corruption || 0);
+  const corrMax = bonus(D.chars.T.current || 0) + bonus(D.chars.WP.current || 0);
+  const corrWarn = corrMax > 0 && corr >= corrMax;
+  const condEntries = Object.entries(S.conditions || {}).filter(([, n]) => n > 0);
+  const condChips = condEntries.map(([name, n]) => {
+    const info = CONDITIONS.find((c) => c.name === name);
+    const activeTip = liveUi.condTip === name;
+    return `<span class="cond-pill${activeTip ? " tip-open" : ""}">
+      <button type="button" class="cond-name" data-act="toggleCondTip" data-arg="${esc(name)}" title="${esc(info?.tip || "")}">${esc(name)}${n > 1 ? ` <b>×${n}</b>` : ""}</button>
+      <button type="button" class="cond-step" data-act="adjCondition" data-arg="${esc(name)}|-1" aria-label="Decrease ${esc(name)}">−</button>
+      <button type="button" class="cond-step" data-act="adjCondition" data-arg="${esc(name)}|1" aria-label="Increase ${esc(name)}">+</button>
+    </span>`;
+  }).join("");
+  const activeTipObj = liveUi.condTip && (S.conditions || {})[liveUi.condTip] > 0
+    ? CONDITIONS.find((c) => c.name === liveUi.condTip) : null;
+  const crits = S.critWounds || [];
+  const critChips = crits.map((c, i) => `<span class="crit-pill"><b>${esc(c.loc)}:</b> ${esc(c.text)} <button type="button" class="crit-del" data-act="removeCritWound" data-arg="${i}" aria-label="Remove critical wound">×</button></span>`).join("");
+  const purseForm = liveUi.showPurseForm ? `<div class="live-subform live-purse-form">
+    <div class="live-subform-row">
+      <label class="small">GC <input type="number" class="num" min="0" data-bind="_qGC" value="${esc(S._qGC ?? "")}" placeholder="0"></label>
+      <label class="small">s <input type="number" class="num" min="0" data-bind="_qSS" value="${esc(S._qSS ?? "")}" placeholder="0"></label>
+      <label class="small">d <input type="number" class="num" min="0" data-bind="_qDD" value="${esc(S._qDD ?? "")}" placeholder="0"></label>
+      <label class="small grow">Note <input type="text" data-bind="_qNote" value="${esc(S._qNote ?? "")}" placeholder="Ale, bribe, loot…"></label>
+      <div class="live-subform-btns">
+        ${btn("quickPurse", "− Spend", "spend", "sm primary")}
+        ${btn("quickPurse", "+ Gain", "add", "sm")}
       </div>
     </div>
-    <div class="live-fortune">
-      <div class="live-head small"><b>Fortune</b> <span class="tabular-nums">${availF} / ${maxF}</span></div>
-      <div class="live-pips">${pips || `<span class="small muted">—</span>`}</div>
+  </div>` : "";
+  const critForm = liveUi.showCritForm ? `<div class="live-subform live-crit-form">
+    <div class="live-subform-row">
+      <label class="small">Loc <select data-bind="_critLoc">${CRIT_LOCATIONS.map((l) => opt(l, l, (S._critLoc || "Body") === l)).join("")}</select></label>
+      <label class="small grow">Injury / Effect <input type="text" data-bind="_critText" value="${esc(S._critText ?? "")}" placeholder="e.g. Torn Muscle (−10% WS)"></label>
+      <div class="live-subform-btns">${btn("addCritWound", "+ Add Crit", "", "sm primary")}</div>
     </div>
+  </div>` : "";
+  return `<div class="live-play-bar no-print">
+    <div class="live-play-top">
+      <div class="live-wounds">
+        <div class="live-head small"><b>Live Wounds</b> <span class="tabular-nums">${curW} / ${maxW}</span></div>
+        <div class="live-wounds-ctl">
+          ${btn("adjWounds", "−1", "-1", "sm", curW <= 0)}
+          <div class="trap-enc-bar live-w-bar"><div class="trap-enc-fill${wCls}" style="width:${wPct}%"></div></div>
+          ${btn("adjWounds", "+1", "1", "sm", curW >= maxW)}
+          ${btn("adjWounds", "Full", "full", "sm", curW >= maxW)}
+        </div>
+      </div>
+      <div class="live-fortune">
+        <div class="live-head small"><b>Fortune</b> <span class="tabular-nums">${availF} / ${maxF}</span></div>
+        <div class="live-pips">${pips || `<span class="small muted">—</span>`}</div>
+      </div>
+      <div class="live-counter">
+        <div class="live-head small"><b>Corruption</b> <span class="tabular-nums${corrWarn ? " warn" : ""}">${corr} / ${corrMax}</span></div>
+        <div class="live-ctl-row">
+          ${btn("adjCorruption", "−", "-1", "sm", corr <= 0)}
+          <b class="live-num tabular-nums${corrWarn ? " warn" : ""}">${corr}</b>
+          ${btn("adjCorruption", "+", "1", "sm")}
+        </div>
+      </div>
+      <div class="live-purse">
+        <div class="live-head small"><b>Purse</b></div>
+        <div class="live-ctl-row">
+          <b class="live-purse-val tabular-nums">${fmtMoney(purse())}</b>
+          ${btn("togglePurseForm", liveUi.showPurseForm ? "Close" : "± Coins", "", "sm")}
+        </div>
+      </div>
+    </div>
+    ${purseForm}
+    <div class="live-cond-row">
+      <div class="live-cond-controls">
+        <select class="cond-select" data-act-change="addCondition" aria-label="Add Condition">
+          <option value="">+ Condition…</option>
+          ${CONDITIONS.map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}
+        </select>
+        ${btn("toggleCritForm", liveUi.showCritForm ? "Hide Crit" : `+ Crit${crits.length ? ` (${crits.length})` : ""}`, "", "sm")}
+        ${condEntries.length ? btn("clearConditions", "Clear cond.", "", "sm") : ""}
+      </div>
+      ${condChips || critChips ? `<div class="live-cond-chips">${condChips}${critChips}</div>` : `<span class="small muted">No active conditions or critical wounds</span>`}
+    </div>
+    ${activeTipObj ? `<div class="cond-tip-box small"><b>${esc(activeTipObj.name)}:</b> ${esc(activeTipObj.tip)}</div>` : ""}
+    ${critForm}
   </div>`;
 }
 function isShownInCombatTables(st, it) {
@@ -1895,6 +1977,71 @@ const ACTIONS = {
     const nextAvail = avail === idx + 1 ? idx : idx + 1;
     S.fortuneSpent = Math.max(0, maxF - nextAvail);
   },
+  adjCorruption: (arg) => {
+    S.corruption = Math.max(0, (S.corruption || 0) + (+arg || 0));
+  },
+  addCondition: (name) => {
+    if (!name) return;
+    S.conditions = S.conditions || {};
+    S.conditions[name] = (S.conditions[name] || 0) + 1;
+    liveUi.condTip = name;
+  },
+  adjCondition: (arg) => {
+    const [name, delta] = arg.split("|");
+    S.conditions = S.conditions || {};
+    const next = (S.conditions[name] || 0) + (+delta || 0);
+    if (next <= 0) {
+      delete S.conditions[name];
+      if (liveUi.condTip === name) liveUi.condTip = null;
+    } else {
+      S.conditions[name] = next;
+    }
+  },
+  toggleCondTip: (name) => {
+    liveUi.condTip = liveUi.condTip === name ? null : name;
+  },
+  clearConditions: () => {
+    S.conditions = {};
+    liveUi.condTip = null;
+  },
+  toggleCritForm: () => {
+    liveUi.showCritForm = !liveUi.showCritForm;
+  },
+  addCritWound: () => {
+    const text = (S._critText || "").trim();
+    if (!text) { alert("Enter a Critical Wound description."); return; }
+    S.critWounds = S.critWounds || [];
+    S.critWounds.push({ loc: S._critLoc || "Body", text });
+    S._critText = "";
+    liveUi.showCritForm = false;
+  },
+  removeCritWound: (i) => {
+    if (S.critWounds) S.critWounds.splice(+i, 1);
+  },
+  togglePurseForm: () => {
+    liveUi.showPurseForm = !liveUi.showPurseForm;
+  },
+  quickPurse: (mode) => {
+    const gc = Math.max(0, +S._qGC || 0);
+    const ss = Math.max(0, +S._qSS || 0);
+    const dd = Math.max(0, +S._qDD || 0);
+    const pennies = Math.round(gc * 240 + ss * 12 + dd);
+    if (pennies <= 0) { alert("Enter an amount (GC, s, or d)."); return; }
+    const note = (S._qNote || "").trim();
+    if (mode === "add") {
+      S.moneyAdded = S.moneyAdded || [];
+      S.moneyAdded.push({ pennies, note: note || "Quick gain" });
+    } else {
+      S.moneyLost = S.moneyLost || [];
+      S.moneyLost.push({ pennies, note: note || "Quick spend" });
+    }
+    S._qGC = ""; S._qSS = ""; S._qDD = ""; S._qNote = "";
+  },
+  toggleTheme: () => {
+    const next = loadTheme() === "dark" ? "light" : "dark";
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
+    applyTheme(next);
+  },
   speciesTalent: (arg) => { const [i, n] = arg.split("|"); S.speciesTalentChoice[i] = n; },
   rollRandomTalent: (i) => {
     const slot = +i;
@@ -1963,13 +2110,14 @@ const ACTIONS = {
   toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
   rosterOpen: (id) => {
     const next = rosterLoadStateById(id);
-    if (next) { S = next; undoStack.length = 0; syncState.drawerOpen = false; }
+    if (next) { S = next; undoStack.length = 0; syncState.drawerOpen = false; liveUi = { condTip: null, showCritForm: false, showPurseForm: false }; }
   },
   rosterNew: () => {
     S = rosterCreateNew(newState());
     undoStack.length = 0;
     step = "species";
     navShowCompleted = false;
+    liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
     syncState.drawerOpen = false;
   },
   rosterDup: (id) => {
@@ -2169,6 +2317,7 @@ const ACTIONS = {
       undoStack.length = 0;
       step = "species";
       navShowCompleted = false;
+      liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
     }
   },
   saveJson: () => {
@@ -2339,6 +2488,7 @@ document.getElementById("fileIn").addEventListener("change", (ev) => {
   });
   ev.target.value = "";
 });
+applyTheme(loadTheme());
 render();
 if (typeof window !== "undefined" && window.addEventListener) {
   window.addEventListener("online", () => {

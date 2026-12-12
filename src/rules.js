@@ -216,3 +216,19 @@ const BACKGROUND_QUESTIONS = [
   ["loyalty", "To whom, or what, are you loyal?"],
   ["lately", "What have you been doing lately?"],
 ];
+
+const CONDITIONS = [
+  { name: "Ablaze", tip: "Take 1d10 damage (+1 per extra Ablaze) at end of round. Challenging (+0) Athletics or water to extinguish." },
+  { name: "Bleeding", tip: "Lose 1 Wound per Bleeding at end of round (ignores TB & AP). Heal Test removes 1 + SL." },
+  { name: "Blinded", tip: "−10 per Blinded to sight-based Tests; opponents gain +10 to hit you in melee." },
+  { name: "Broken", tip: "Must flee or hide; −10 per Broken to non-flee Tests. Cool Test at end of round removes 1 + SL." },
+  { name: "Deafened", tip: "−10 per Deafened to hearing-based Tests." },
+  { name: "Entangled", tip: "Cannot move; −10 per Entangled to Tests involving movement. Strength or Escape Artist to break free." },
+  { name: "Fatigued", tip: "−10 per Fatigued to all Tests. Removed by rest, food, or recovery." },
+  { name: "Poisoned", tip: "−10 per Poisoned to all Tests and lose 1 Wound per round. Endurance Test at end of round removes 1 + SL." },
+  { name: "Prone", tip: "−20 to Tests involving movement; opponents gain +20 in melee. Standing up costs your Move." },
+  { name: "Stunned", tip: "No Actions, ½ Move, −10 to Tests, opponents gain +20. Endurance Test at end of round removes 1 + SL." },
+  { name: "Surprised", tip: "Cannot take Actions or oppose attacks until the end of the first round." },
+  { name: "Unconscious", tip: "Helpless and cannot act; opponents auto-hit and can inflict Critical Wounds." },
+];
+const CRIT_LOCATIONS = ["Head", "Arms", "Body", "Legs"];

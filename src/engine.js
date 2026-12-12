@@ -21,7 +21,7 @@ function newState() {
     ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
     xp: { total: 0, log: [] }, adv: { chars: {}, skills: {} }, boughtTalents: [],
     careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false,
-    curWounds: null, fortuneSpent: 0,
+    curWounds: null, fortuneSpent: 0, corruption: 0, conditions: {}, critWounds: [],
   };
 }
 
@@ -749,6 +749,15 @@ function migrateState(st) {
   if (st.manualChars == null) st.manualChars = false;
   if (st.curWounds != null) st.curWounds = Math.max(0, Math.trunc(+st.curWounds || 0));
   st.fortuneSpent = Math.max(0, Math.trunc(+st.fortuneSpent || 0));
+  st.corruption = Math.max(0, Math.trunc(+st.corruption || 0));
+  if (!st.conditions || typeof st.conditions !== "object" || Array.isArray(st.conditions)) st.conditions = {};
+  Object.keys(st.conditions).forEach((k) => {
+    const n = Math.trunc(+st.conditions[k] || 0);
+    if (n <= 0) delete st.conditions[k]; else st.conditions[k] = n;
+  });
+  st.critWounds = (Array.isArray(st.critWounds) ? st.critWounds : [])
+    .filter((c) => c && String(c.text || "").trim())
+    .map((c) => ({ loc: String(c.loc || "Body"), text: String(c.text).trim() }));
   if (st.worn) {
     Object.entries(st.worn).forEach(([k, on]) => {
       if (on && !st.itemLoc[k]) st.itemLoc[k] = "Worn";
