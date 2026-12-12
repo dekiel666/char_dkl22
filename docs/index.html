@@ -12,7 +12,32 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 h1, h2, h3, h4, .brand, .sheet-head .big { font-family: Georgia, "Times New Roman", serif; }
-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: #120f0d; color: #eadfc4; border-bottom: 3px solid var(--accent); }
+header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 18px; background: #120f0d; color: #eadfc4; border-bottom: 3px solid var(--accent); }
+.header-right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+header .actions { display: flex; align-items: center; gap: 6px; }
+.vault-btn { font-size: 13px; white-space: nowrap; }
+.vault-btn.connected { border-color: var(--accent2); color: #f5d637; }
+.vault-btn.sync-err { border-color: var(--warn); color: #f6b2a6; }
+#vaultDrawer { max-width: 1600px; margin: 0 auto; padding: 0 14px; }
+.vault-drawer-wrap { margin-top: 10px; }
+.vault-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; box-shadow: 0 4px 14px #0006; }
+.vault-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--line); color: #5b1414; font-family: Georgia, "Times New Roman", serif; font-variant: small-caps; font-size: 16px; }
+.vault-cols { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; align-items: start; }
+.vault-col { background: #fffaf0; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+.vault-col-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; color: #5b1414; margin-bottom: 8px; }
+.vault-char-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+.vault-char-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid #e4dac5; border-radius: 5px; background: #f8f4ee; }
+.vault-char-row.active { border: 2px solid var(--accent); background: #f9efcf; }
+.vault-char-info { min-width: 0; }
+.vault-char-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.vault-char-ctl { display: flex; gap: 4px; flex-shrink: 0; }
+.vault-connect-row { display: flex; gap: 6px; margin: 6px 0; }
+.vault-code-input { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.vault-code-box { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 8px; margin-bottom: 8px; }
+.vault-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.vault-code-val { font-family: ui-monospace, Consolas, monospace; font-size: 13px; background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 3px 7px; word-break: break-all; }
+.vault-cloud-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.vault-status { margin-top: 8px; }
 .brand { font-size: 22px; letter-spacing: 1px; font-variant: small-caps; }
 .brand small { color: var(--accent2); font-size: 15px; }
 .sigil { color: var(--accent); }
@@ -355,6 +380,13 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 
   .layout { padding: 0 0 10px; gap: 8px; }
   #globalLookup { padding: 8px 10px 0; margin: 0; }
+  #vaultDrawer { padding: 8px 10px 0; }
+  .vault-drawer-wrap { margin-top: 0; }
+  .vault-cols { grid-template-columns: 1fr; }
+  .vault-char-row { flex-direction: column; align-items: stretch; }
+  .vault-char-ctl { justify-content: flex-end; }
+  .vault-connect-row { flex-direction: column; }
+  .vault-btn { min-height: 36px; padding: 4px 8px; font-size: 12px; }
   .lookup-grid { grid-template-columns: 1fr; max-height: 60vh; }
   .lookup-count { margin-left: 0; width: 100%; }
   nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; position: sticky; top: 0; z-index: 10; gap: 6px; padding: 8px 10px;
@@ -553,7 +585,10 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 <body>
 <header class="no-print">
   <div class="brand"><span class="sigil">☩</span> Character <small>Creator</small></div>
-  <button class="btn menu-toggle" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">☰</button>
+  <div class="header-right">
+    <button type="button" id="vaultToggleBtn" class="btn vault-btn" data-act="toggleVault">☁ Characters</button>
+    <button class="btn menu-toggle" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">☰</button>
+  </div>
   <div class="actions">
     <button class="btn" data-act="newChar">New</button>
     <button class="btn" data-act="saveJson">Save JSON</button>
@@ -563,6 +598,7 @@ details.sec:not([open]) > summary::after { content: "▸"; }
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
   </div>
 </header>
+<div id="vaultDrawer" class="no-print"></div>
 <div id="globalLookup" class="no-print"></div>
 <div class="layout">
   <nav id="nav" class="no-print"></nav>
@@ -1868,6 +1904,384 @@ async function exportToExcel(st, opts = {}) {
   URL.revokeObjectURL(a.href);
 }
 
+/* global S, newState, migrateState, SPECIES, render */
+
+const FIREBASE_PROJECT_ID = "char-dkl22-vault";
+const FIREBASE_API_KEY = "AIzaSyC6DjnkjYW1ZXlhs8v3zFgbT9_cOz2Wz_Y";
+const ROSTER_KEY = "dkl-roster-v1";
+const VAULT_KEY = "dkl-vault-v1";
+const VAULT_SALT = "dkl-char-vault-v1";
+
+let syncState = {
+  status: "idle", // idle | syncing | synced | offline | error
+  message: "",
+  lastSync: null,
+  drawerOpen: false,
+  showCode: false,
+  codeInput: "",
+};
+let syncPushTimer = null;
+
+function randomId(prefix, len = 12) {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = new Uint8Array(len);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (let i = 0; i < len; i++) bytes[i] = Math.floor(Math.random() * 256);
+  let out = prefix;
+  for (let i = 0; i < len; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out;
+}
+
+function generateVaultCode() {
+  const raw = randomId("", 16);
+  return `dkl-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}`;
+}
+
+async function deriveVaultId(code) {
+  const normalized = String(code || "").trim();
+  if (normalized.length < 12) throw new Error("Vault code must be at least 12 characters.");
+  if (typeof crypto === "undefined" || !crypto.subtle) {
+    throw new Error("Web Crypto is unavailable in this browser context.");
+  }
+  const enc = new TextEncoder();
+  const keyMat = await crypto.subtle.importKey("raw", enc.encode(normalized), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: enc.encode(VAULT_SALT), iterations: 100000, hash: "SHA-256" },
+    keyMat,
+    256
+  );
+  return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function loadVaultMeta() {
+  try {
+    const v = JSON.parse(localStorage.getItem(VAULT_KEY));
+    return v && v.vaultId && v.code ? v : null;
+  } catch { return null; }
+}
+
+function saveVaultMeta(meta) {
+  try {
+    if (meta) localStorage.setItem(VAULT_KEY, JSON.stringify(meta));
+    else localStorage.removeItem(VAULT_KEY);
+  } catch { /* storage blocked */ }
+}
+
+function charSummaryFromState(st) {
+  const spName = st.species && SPECIES[st.species] ? SPECIES[st.species].short : (st.species || "");
+  return {
+    name: String(st.name || "").slice(0, 120),
+    species: String(spName || "").slice(0, 40),
+    career: String(st.career || "").slice(0, 80),
+  };
+}
+
+function loadRoster() {
+  try {
+    const r = JSON.parse(localStorage.getItem(ROSTER_KEY));
+    if (r && r.chars && typeof r.chars === "object") return r;
+  } catch { /* ignore */ }
+  return { activeId: null, chars: {} };
+}
+
+function saveRoster(roster) {
+  try { localStorage.setItem(ROSTER_KEY, JSON.stringify(roster)); } catch { /* storage full */ }
+}
+
+function ensureRosterInitialized(initialState) {
+  const roster = loadRoster();
+  const active = roster.activeId && roster.chars[roster.activeId];
+  if (active && !active.deleted) return roster;
+  const existing = Object.values(roster.chars).find((c) => !c.deleted);
+  if (existing) {
+    roster.activeId = existing.id;
+    saveRoster(roster);
+    return roster;
+  }
+  const id = randomId("ch_", 12);
+  const st = initialState || newState();
+  const sum = charSummaryFromState(st);
+  roster.activeId = id;
+  roster.chars[id] = {
+    id, ...sum, updatedAt: Date.now(), dirty: false, deleted: false,
+    data: JSON.stringify(st),
+  };
+  saveRoster(roster);
+  return roster;
+}
+
+function rosterEntries() {
+  const roster = loadRoster();
+  return Object.values(roster.chars)
+    .filter((c) => !c.deleted)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+function rosterActiveId() {
+  return loadRoster().activeId;
+}
+
+function rosterSaveActiveState(st, { markDirty = true } = {}) {
+  const roster = ensureRosterInitialized(st);
+  const id = roster.activeId;
+  const json = JSON.stringify(st);
+  const prev = roster.chars[id];
+  if (prev && prev.data === json && !prev.deleted) return;
+  const sum = charSummaryFromState(st);
+  roster.chars[id] = {
+    id, ...sum, updatedAt: Date.now(), dirty: markDirty, deleted: false, data: json,
+  };
+  saveRoster(roster);
+  if (markDirty && loadVaultMeta()) scheduleCloudPush(id);
+}
+
+function rosterLoadStateById(id) {
+  const roster = loadRoster();
+  const entry = roster.chars[id];
+  if (!entry || entry.deleted) return null;
+  roster.activeId = id;
+  saveRoster(roster);
+  try {
+    const st = Object.assign(newState(), JSON.parse(entry.data));
+    migrateState(st);
+    return st;
+  } catch {
+    return newState();
+  }
+}
+
+function rosterCreateNew(stateObj) {
+  const roster = loadRoster();
+  const id = randomId("ch_", 12);
+  const st = stateObj || newState();
+  const sum = charSummaryFromState(st);
+  roster.activeId = id;
+  roster.chars[id] = {
+    id, ...sum, updatedAt: Date.now(), dirty: true, deleted: false, data: JSON.stringify(st),
+  };
+  saveRoster(roster);
+  if (loadVaultMeta()) scheduleCloudPush(id);
+  return st;
+}
+
+function rosterDuplicateById(id) {
+  const roster = loadRoster();
+  const src = roster.chars[id];
+  if (!src || src.deleted) return null;
+  const st = Object.assign(newState(), JSON.parse(src.data));
+  migrateState(st);
+  st.name = st.name ? `${st.name} (Copy)` : "Copy";
+  return rosterCreateNew(st);
+}
+
+function rosterDeleteById(id) {
+  const roster = loadRoster();
+  const entry = roster.chars[id];
+  if (!entry) return null;
+  const vault = loadVaultMeta();
+  if (vault) {
+    entry.deleted = true;
+    entry.dirty = true;
+    entry.updatedAt = Date.now();
+  } else {
+    delete roster.chars[id];
+  }
+  const remaining = Object.values(roster.chars)
+    .filter((c) => !c.deleted)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  let nextState;
+  if (remaining.length) {
+    roster.activeId = remaining[0].id;
+    saveRoster(roster);
+    nextState = rosterLoadStateById(remaining[0].id);
+  } else {
+    saveRoster(roster);
+    nextState = rosterCreateNew(newState());
+  }
+  if (vault) pushSingleEntry(vault, id);
+  return nextState;
+}
+
+/* ---------- Firestore REST Sync ---------- */
+function firestoreBaseUrl(vaultId) {
+  return `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/vaults/${vaultId}/characters`;
+}
+
+function toFirestoreDoc(entry) {
+  return {
+    fields: {
+      name: { stringValue: String(entry.name || "").slice(0, 120) },
+      species: { stringValue: String(entry.species || "").slice(0, 40) },
+      career: { stringValue: String(entry.career || "").slice(0, 80) },
+      updatedAt: { integerValue: String(Math.max(1, Math.trunc(entry.updatedAt || Date.now()))) },
+      data: { stringValue: String(entry.data || "{}").slice(0, 100000) },
+    },
+  };
+}
+
+function fromFirestoreDoc(doc) {
+  const f = doc.fields || {};
+  const id = String(doc.name || "").split("/").pop();
+  if (!id || !f.data?.stringValue) return null;
+  return {
+    id,
+    name: f.name?.stringValue || "",
+    species: f.species?.stringValue || "",
+    career: f.career?.stringValue || "",
+    updatedAt: parseInt(f.updatedAt?.integerValue || "1", 10) || 1,
+    data: f.data.stringValue,
+    dirty: false,
+    deleted: false,
+  };
+}
+
+function scheduleCloudPush(charId) {
+  if (syncPushTimer) clearTimeout(syncPushTimer);
+  syncPushTimer = setTimeout(() => {
+    syncPushTimer = null;
+    const vault = loadVaultMeta();
+    if (vault) pushSingleEntry(vault, charId);
+  }, 1500);
+}
+
+async function pushSingleEntry(vault, charId) {
+  if (typeof fetch !== "function") return;
+  const roster = loadRoster();
+  const entry = roster.chars[charId];
+  if (!entry) return;
+  syncState.status = "syncing";
+  syncState.message = "";
+  updateSyncUiOnly();
+  try {
+    const url = `${firestoreBaseUrl(vault.vaultId)}/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
+    if (entry.deleted) {
+      const res = await fetch(url, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+      const latest = loadRoster();
+      delete latest.chars[charId];
+      saveRoster(latest);
+    } else {
+      const res = await fetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(toFirestoreDoc(entry)),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const latest = loadRoster();
+      if (latest.chars[charId] && latest.chars[charId].updatedAt === entry.updatedAt) {
+        latest.chars[charId].dirty = false;
+        saveRoster(latest);
+      }
+    }
+    syncState.status = "synced";
+    syncState.lastSync = Date.now();
+    syncState.message = "";
+  } catch (err) {
+    syncState.status = navigator.onLine === false ? "offline" : "error";
+    syncState.message = navigator.onLine === false ? "Offline — saved locally" : `Sync failed (${err.message || err})`;
+  }
+  updateSyncUiOnly();
+}
+
+async function syncVaultNow({ onActiveUpdated } = {}) {
+  const vault = loadVaultMeta();
+  if (!vault || typeof fetch !== "function") return;
+  syncState.status = "syncing";
+  syncState.message = "";
+  updateSyncUiOnly();
+  try {
+    const listUrl = `${firestoreBaseUrl(vault.vaultId)}?pageSize=50&key=${FIREBASE_API_KEY}`;
+    const res = await fetch(listUrl);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    const remoteDocs = (body.documents || []).map(fromFirestoreDoc).filter(Boolean);
+    const remoteById = new Map(remoteDocs.map((d) => [d.id, d]));
+
+    const roster = loadRoster();
+    let activeChanged = false;
+    const toPush = [];
+
+    // 1. Merge remote -> local
+    remoteById.forEach((rem, id) => {
+      const loc = roster.chars[id];
+      if (!loc) {
+        roster.chars[id] = rem;
+      } else if (loc.deleted) {
+        toPush.push(id);
+      } else if (rem.updatedAt > (loc.updatedAt || 0)) {
+        roster.chars[id] = rem;
+        if (roster.activeId === id) activeChanged = true;
+      } else if ((loc.updatedAt || 0) > rem.updatedAt || loc.dirty) {
+        toPush.push(id);
+      }
+    });
+
+    // 2. Push local-only / dirty / deleted entries -> remote
+    Object.values(roster.chars).forEach((loc) => {
+      if (!remoteById.has(loc.id)) {
+        if (loc.deleted) {
+          delete roster.chars[loc.id];
+        } else {
+          toPush.push(loc.id);
+        }
+      }
+    });
+
+    // If local active slot was just an untouched blank starter and remote has characters, switch to newest remote
+    const activeEntry = roster.chars[roster.activeId];
+    if (activeEntry && !activeEntry.species && !activeEntry.career && !activeEntry.name && remoteDocs.length) {
+      const newestRemote = remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      if (newestRemote && newestRemote.id !== roster.activeId) {
+        delete roster.chars[roster.activeId];
+        roster.activeId = newestRemote.id;
+        activeChanged = true;
+      }
+    }
+
+    saveRoster(roster);
+
+    const uniquePush = [...new Set(toPush)];
+    for (const id of uniquePush) {
+      await pushSingleEntry(vault, id);
+    }
+
+    vault.lastSync = Date.now();
+    saveVaultMeta(vault);
+    syncState.status = "synced";
+    syncState.lastSync = vault.lastSync;
+    syncState.message = "";
+
+    if (activeChanged && typeof onActiveUpdated === "function") {
+      const updated = rosterLoadStateById(loadRoster().activeId);
+      if (updated) onActiveUpdated(updated);
+    }
+  } catch (err) {
+    syncState.status = navigator.onLine === false ? "offline" : "error";
+    syncState.message = navigator.onLine === false ? "Offline — saved locally" : `Sync error (${err.message || err})`;
+  }
+  updateSyncUiOnly();
+}
+
+async function connectVault(rawCode, { onActiveUpdated } = {}) {
+  const code = String(rawCode || "").trim();
+  const vaultId = await deriveVaultId(code);
+  saveVaultMeta({ code, vaultId, lastSync: null });
+  syncState.codeInput = "";
+  await syncVaultNow({ onActiveUpdated });
+}
+
+function disconnectVault() {
+  if (syncPushTimer) { clearTimeout(syncPushTimer); syncPushTimer = null; }
+  saveVaultMeta(null);
+  syncState.status = "idle";
+  syncState.message = "";
+  syncState.lastSync = null;
+}
+
+function updateSyncUiOnly() {
+  if (typeof renderVaultDrawerIntoDom === "function") renderVaultDrawerIntoDom();
+}
+
 /* global DATA, CHARS, CHAR_NAMES, SPECIES, SPECIES_ORDER, RANDOM_TALENTS, DOOMINGS, CLASS_TRAPPINGS, CHAR_XP, SKILL_XP, SPELL_XP,
    PETTY_XP, TALENT_XP, ADVANCE_CAREER_XP, CHANGE_CAREER_XP, DEITIES, BLESSINGS_BY_CULT, COLOUR_LORES, OTHER_LORES,
    CHAOS_LORES, BACKGROUND_QUESTIONS, newState, rnd, rollDice, d100, bonus, skillBase, skillSpec, findSkill, findTalent,
@@ -1879,7 +2293,10 @@ async function exportToExcel(st, opts = {}) {
    ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
-   spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64 */
+   spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64,
+   syncState, generateVaultCode, loadVaultMeta, ensureRosterInitialized, rosterEntries, rosterActiveId,
+   rosterSaveActiveState, rosterLoadStateById, rosterCreateNew, rosterDuplicateById, rosterDeleteById,
+   syncVaultNow, connectVault, disconnectVault */
 
 const STORE_KEY = "dkl-character-v1";
 const STEP_KEY = "dkl-step";
@@ -1910,7 +2327,7 @@ const STEPS = [
 ];
 
 /* ---------- persistence ---------- */
-function load() {
+function loadLegacySingle() {
   try {
     let raw = localStorage.getItem(STORE_KEY);
     if (!raw) {
@@ -1925,7 +2342,15 @@ function load() {
     return st;
   } catch { return null; }
 }
-function save() { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
+function load() {
+  const legacy = loadLegacySingle();
+  const roster = ensureRosterInitialized(legacy || newState());
+  return rosterLoadStateById(roster.activeId) || legacy || newState();
+}
+function save() {
+  localStorage.setItem(STORE_KEY, JSON.stringify(S));
+  rosterSaveActiveState(S);
+}
 
 /* ---------- helpers ---------- */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -3239,6 +3664,109 @@ function magicStepOptional(st) {
   const M = magicProfile(st, derive(st));
   return !M.isCaster && !M.isPriest;
 }
+/* ---------- characters roster & cloud sync vault ---------- */
+function fmtShortTime(ts) {
+  if (!ts) return "";
+  try {
+    return new Date(ts).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  } catch { return ""; }
+}
+function maskVaultCode(code) {
+  if (!code) return "";
+  if (code.length <= 8) return "••••••••";
+  return `${code.slice(0, 4)}••••${code.slice(-4)}`;
+}
+function vaultBadgeLabel() {
+  const count = rosterEntries().length;
+  const vault = loadVaultMeta();
+  if (!vault) return `☁ Characters (${count})`;
+  if (syncState.status === "syncing") return `☁ Syncing… (${count})`;
+  if (syncState.status === "offline") return `☁ Offline (${count})`;
+  if (syncState.status === "error") return `☁ Sync! (${count})`;
+  return `☁ Synced (${count})`;
+}
+function renderVaultDrawer() {
+  if (!syncState.drawerOpen) return "";
+  const list = rosterEntries();
+  const activeId = rosterActiveId();
+  const vault = loadVaultMeta();
+  const rowsHtml = list.map((c) => {
+    const isCur = c.id === activeId;
+    const meta = [c.species, c.career].filter(Boolean).join(" · ") || "New character";
+    const time = fmtShortTime(c.updatedAt);
+    return `<div class="vault-char-row${isCur ? " active" : ""}">
+      <div class="vault-char-info">
+        <div class="vault-char-name"><b>${esc(c.name || "(Unnamed)")}</b>${isCur ? ` <span class="tag active-tag">Active</span>` : ""}${c.dirty && vault ? ` <span class="tag">Pending sync</span>` : ""}</div>
+        <div class="small muted">${esc(meta)}${time ? ` · ${esc(time)}` : ""}</div>
+      </div>
+      <div class="vault-char-ctl">
+        ${isCur ? "" : btn("rosterOpen", "Open", c.id, "sm primary")}
+        ${btn("rosterDup", "Copy", c.id, "sm")}
+        ${btn("rosterDel", "Delete", c.id, "sm")}
+      </div>
+    </div>`;
+  }).join("");
+  const statusLine = syncState.status === "syncing"
+    ? `<span class="small muted">Syncing with Firebase…</span>`
+    : syncState.status === "error"
+      ? `<span class="small warn">${esc(syncState.message)}</span>`
+      : syncState.status === "offline"
+        ? `<span class="small warn">Offline — edits saved locally and will sync when back online.</span>`
+        : vault
+          ? `<span class="small ok">Synced${syncState.lastSync || vault.lastSync ? ` (${esc(fmtShortTime(syncState.lastSync || vault.lastSync))})` : ""}</span>`
+          : `<span class="small muted">Not connected — characters are stored locally on this device.</span>`;
+  const cloudHtml = vault
+    ? `<div class="vault-code-box">
+        <span class="small muted">Vault Code (share with your other devices or party):</span>
+        <div class="vault-code-row">
+          <code class="vault-code-val">${esc(syncState.showCode ? vault.code : maskVaultCode(vault.code))}</code>
+          ${btn("vaultToggleShow", syncState.showCode ? "Hide" : "Show", "", "sm")}
+          ${btn("vaultCopyCode", "Copy Code", "", "sm")}
+        </div>
+      </div>
+      <div class="vault-cloud-actions">
+        ${btn("vaultSync", "Sync Now", "", "sm primary", syncState.status === "syncing")}
+        ${btn("vaultDisconnect", "Disconnect", "", "sm")}
+      </div>`
+    : `<p class="small muted">Enter a secret Vault Code (at least 12 characters) or generate one to auto-sync your characters across PC and Android — no accounts needed.</p>
+      <div class="vault-connect-row">
+        <input type="text" class="vault-code-input" data-vault="code" value="${esc(syncState.codeInput)}" placeholder="e.g. dkl-k7m2-p9x4-w3n8-q5v6" autocomplete="off">
+        ${btn("vaultConnect", "Connect", "", "sm primary", syncState.status === "syncing")}
+      </div>
+      <div class="vault-cloud-actions">
+        ${btn("vaultGenerate", "Generate New Vault Code", "", "sm", syncState.status === "syncing")}
+      </div>`;
+  return `<div class="vault-drawer-wrap">
+    <div class="vault-panel">
+      <div class="vault-panel-head">
+        <b>Characters &amp; Cloud Sync Vault</b>
+        ${btn("toggleVault", "Close ×", "", "sm")}
+      </div>
+      <div class="vault-cols">
+        <div class="vault-col">
+          <div class="vault-col-head"><span>Your Characters (${list.length})</span>${btn("rosterNew", "+ New Character", "", "sm primary")}</div>
+          <div class="vault-char-list">${rowsHtml}</div>
+        </div>
+        <div class="vault-col vault-cloud-col">
+          <div class="vault-col-head"><span>Cloud Sync (Firebase)</span></div>
+          ${cloudHtml}
+          <div class="vault-status">${statusLine}</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+function renderVaultDrawerIntoDom() {
+  const btnEl = document.getElementById("vaultToggleBtn");
+  if (btnEl) {
+    btnEl.textContent = vaultBadgeLabel();
+    btnEl.classList.toggle("connected", !!loadVaultMeta());
+    btnEl.classList.toggle("sync-err", syncState.status === "error" || syncState.status === "offline");
+  }
+  const el = document.getElementById("vaultDrawer");
+  if (el) el.innerHTML = renderVaultDrawer();
+}
+
 /* ---------- global skills & talents lookup ---------- */
 const LOOKUP_LIMIT = 24;
 function lookupTermRe(term, flags = "i") {
@@ -3498,6 +4026,7 @@ function render() {
   }).join("");
   const idx = STEPS.findIndex(([k]) => k === step);
   const stepIssues = issues(S, step);
+  renderVaultDrawerIntoDom();
   renderGlobalLookupIntoDom();
   document.getElementById("nav").innerHTML = nav;
   document.getElementById("main").innerHTML = VIEWS[step]()
@@ -3691,6 +4220,64 @@ const ACTIONS = {
   },
   buyItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: g.price, enc: g.enc }); },
   lootItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true }); },
+  toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
+  rosterOpen: (id) => {
+    const next = rosterLoadStateById(id);
+    if (next) { S = next; undoStack.length = 0; syncState.drawerOpen = false; }
+  },
+  rosterNew: () => {
+    S = rosterCreateNew(newState());
+    undoStack.length = 0;
+    step = "species";
+    syncState.drawerOpen = false;
+  },
+  rosterDup: (id) => {
+    const copy = rosterDuplicateById(id);
+    if (copy) { S = copy; undoStack.length = 0; }
+  },
+  rosterDel: (id) => {
+    if (!confirm("Delete this character from your roster (and cloud vault if connected)?")) return;
+    const next = rosterDeleteById(id);
+    if (next) { S = next; undoStack.length = 0; }
+  },
+  vaultConnect: () => {
+    const code = (syncState.codeInput || "").trim();
+    if (code.length < 12) { alert("Vault code must be at least 12 characters."); return; }
+    connectVault(code, { onActiveUpdated: (st) => { S = st; render(); } }).catch((err) => {
+      syncState.status = "error";
+      syncState.message = err.message || String(err);
+      renderVaultDrawerIntoDom();
+    });
+  },
+  vaultGenerate: () => {
+    const code = generateVaultCode();
+    syncState.showCode = true;
+    connectVault(code, { onActiveUpdated: (st) => { S = st; render(); } }).catch((err) => {
+      syncState.status = "error";
+      syncState.message = err.message || String(err);
+      renderVaultDrawerIntoDom();
+    });
+  },
+  vaultSync: () => {
+    syncVaultNow({ onActiveUpdated: (st) => { S = st; render(); } });
+  },
+  vaultCopyCode: () => {
+    const vault = loadVaultMeta();
+    if (!vault) return;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(vault.code).then(() => {
+        syncState.message = "Code copied!";
+        renderVaultDrawerIntoDom();
+      }).catch(() => alert(`Vault Code:\n${vault.code}`));
+    } else {
+      alert(`Vault Code:\n${vault.code}`);
+    }
+  },
+  vaultToggleShow: () => { syncState.showCode = !syncState.showCode; },
+  vaultDisconnect: () => {
+    if (!confirm("Disconnect from this Cloud Vault? Local characters stay on this device.")) return;
+    disconnectVault();
+  },
   lookupType: (t) => { lookupFilter.type = t; lookupFilter.open = true; },
   lookupOwned: () => { lookupFilter.ownedOnly = !lookupFilter.ownedOnly; lookupFilter.open = true; },
   lookupToggle: () => { lookupFilter.open = !lookupFilter.open; if (!lookupFilter.open) lookupFilter.q = ""; },
@@ -3830,7 +4417,13 @@ const ACTIONS = {
     const s = undoStack.pop();
     if (s) { S = Object.assign(newState(), JSON.parse(s)); migrateState(S); }
   },
-  newChar: () => { if (confirm("Discard the current character and start over?")) { S = newState(); step = "species"; } },
+  newChar: () => {
+    if (confirm("Start a new blank character? (Your current character stays saved in Characters.)")) {
+      S = rosterCreateNew(newState());
+      undoStack.length = 0;
+      step = "species";
+    }
+  },
   saveJson: () => {
     const json = JSON.stringify(S, null, 1);
     const filename = `${(S.name || "character").replace(/[^\w-]+/g, "_")}.character.json`;
@@ -3940,6 +4533,10 @@ document.addEventListener("toggle", (ev) => {
 }, true);
 document.addEventListener("input", (ev) => {
   const el = ev.target;
+  if (el.dataset.vault === "code") {
+    syncState.codeInput = el.value;
+    return;
+  }
   if (el.dataset.lookup === "q") {
     lookupFilter.q = el.value;
     if (el.value.trim()) lookupFilter.open = true;
@@ -3988,6 +4585,14 @@ document.getElementById("fileIn").addEventListener("change", (ev) => {
   ev.target.value = "";
 });
 render();
+if (typeof window !== "undefined" && window.addEventListener) {
+  window.addEventListener("online", () => {
+    if (loadVaultMeta()) syncVaultNow({ onActiveUpdated: (st) => { S = st; render(); } });
+  });
+}
+if (loadVaultMeta()) {
+  syncVaultNow({ onActiveUpdated: (st) => { S = st; render(); } });
+}
 </script>
 </body>
 </html>

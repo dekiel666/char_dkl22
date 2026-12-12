@@ -9,7 +9,10 @@
    ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
-   spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64 */
+   spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64,
+   syncState, generateVaultCode, loadVaultMeta, ensureRosterInitialized, rosterEntries, rosterActiveId,
+   rosterSaveActiveState, rosterLoadStateById, rosterCreateNew, rosterDuplicateById, rosterDeleteById,
+   syncVaultNow, connectVault, disconnectVault */
 
 const STORE_KEY = "dkl-character-v1";
 const STEP_KEY = "dkl-step";
@@ -40,7 +43,7 @@ const STEPS = [
 ];
 
 /* ---------- persistence ---------- */
-function load() {
+function loadLegacySingle() {
   try {
     let raw = localStorage.getItem(STORE_KEY);
     if (!raw) {
@@ -55,7 +58,15 @@ function load() {
     return st;
   } catch { return null; }
 }
-function save() { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
+function load() {
+  const legacy = loadLegacySingle();
+  const roster = ensureRosterInitialized(legacy || newState());
+  return rosterLoadStateById(roster.activeId) || legacy || newState();
+}
+function save() {
+  localStorage.setItem(STORE_KEY, JSON.stringify(S));
+  rosterSaveActiveState(S);
+}
 
 /* ---------- helpers ---------- */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1369,6 +1380,109 @@ function magicStepOptional(st) {
   const M = magicProfile(st, derive(st));
   return !M.isCaster && !M.isPriest;
 }
+/* ---------- characters roster & cloud sync vault ---------- */
+function fmtShortTime(ts) {
+  if (!ts) return "";
+  try {
+    return new Date(ts).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  } catch { return ""; }
+}
+function maskVaultCode(code) {
+  if (!code) return "";
+  if (code.length <= 8) return "••••••••";
+  return `${code.slice(0, 4)}••••${code.slice(-4)}`;
+}
+function vaultBadgeLabel() {
+  const count = rosterEntries().length;
+  const vault = loadVaultMeta();
+  if (!vault) return `☁ Characters (${count})`;
+  if (syncState.status === "syncing") return `☁ Syncing… (${count})`;
+  if (syncState.status === "offline") return `☁ Offline (${count})`;
+  if (syncState.status === "error") return `☁ Sync! (${count})`;
+  return `☁ Synced (${count})`;
+}
+function renderVaultDrawer() {
+  if (!syncState.drawerOpen) return "";
+  const list = rosterEntries();
+  const activeId = rosterActiveId();
+  const vault = loadVaultMeta();
+  const rowsHtml = list.map((c) => {
+    const isCur = c.id === activeId;
+    const meta = [c.species, c.career].filter(Boolean).join(" · ") || "New character";
+    const time = fmtShortTime(c.updatedAt);
+    return `<div class="vault-char-row${isCur ? " active" : ""}">
+      <div class="vault-char-info">
+        <div class="vault-char-name"><b>${esc(c.name || "(Unnamed)")}</b>${isCur ? ` <span class="tag active-tag">Active</span>` : ""}${c.dirty && vault ? ` <span class="tag">Pending sync</span>` : ""}</div>
+        <div class="small muted">${esc(meta)}${time ? ` · ${esc(time)}` : ""}</div>
+      </div>
+      <div class="vault-char-ctl">
+        ${isCur ? "" : btn("rosterOpen", "Open", c.id, "sm primary")}
+        ${btn("rosterDup", "Copy", c.id, "sm")}
+        ${btn("rosterDel", "Delete", c.id, "sm")}
+      </div>
+    </div>`;
+  }).join("");
+  const statusLine = syncState.status === "syncing"
+    ? `<span class="small muted">Syncing with Firebase…</span>`
+    : syncState.status === "error"
+      ? `<span class="small warn">${esc(syncState.message)}</span>`
+      : syncState.status === "offline"
+        ? `<span class="small warn">Offline — edits saved locally and will sync when back online.</span>`
+        : vault
+          ? `<span class="small ok">Synced${syncState.lastSync || vault.lastSync ? ` (${esc(fmtShortTime(syncState.lastSync || vault.lastSync))})` : ""}</span>`
+          : `<span class="small muted">Not connected — characters are stored locally on this device.</span>`;
+  const cloudHtml = vault
+    ? `<div class="vault-code-box">
+        <span class="small muted">Vault Code (share with your other devices or party):</span>
+        <div class="vault-code-row">
+          <code class="vault-code-val">${esc(syncState.showCode ? vault.code : maskVaultCode(vault.code))}</code>
+          ${btn("vaultToggleShow", syncState.showCode ? "Hide" : "Show", "", "sm")}
+          ${btn("vaultCopyCode", "Copy Code", "", "sm")}
+        </div>
+      </div>
+      <div class="vault-cloud-actions">
+        ${btn("vaultSync", "Sync Now", "", "sm primary", syncState.status === "syncing")}
+        ${btn("vaultDisconnect", "Disconnect", "", "sm")}
+      </div>`
+    : `<p class="small muted">Enter a secret Vault Code (at least 12 characters) or generate one to auto-sync your characters across PC and Android — no accounts needed.</p>
+      <div class="vault-connect-row">
+        <input type="text" class="vault-code-input" data-vault="code" value="${esc(syncState.codeInput)}" placeholder="e.g. dkl-k7m2-p9x4-w3n8-q5v6" autocomplete="off">
+        ${btn("vaultConnect", "Connect", "", "sm primary", syncState.status === "syncing")}
+      </div>
+      <div class="vault-cloud-actions">
+        ${btn("vaultGenerate", "Generate New Vault Code", "", "sm", syncState.status === "syncing")}
+      </div>`;
+  return `<div class="vault-drawer-wrap">
+    <div class="vault-panel">
+      <div class="vault-panel-head">
+        <b>Characters &amp; Cloud Sync Vault</b>
+        ${btn("toggleVault", "Close ×", "", "sm")}
+      </div>
+      <div class="vault-cols">
+        <div class="vault-col">
+          <div class="vault-col-head"><span>Your Characters (${list.length})</span>${btn("rosterNew", "+ New Character", "", "sm primary")}</div>
+          <div class="vault-char-list">${rowsHtml}</div>
+        </div>
+        <div class="vault-col vault-cloud-col">
+          <div class="vault-col-head"><span>Cloud Sync (Firebase)</span></div>
+          ${cloudHtml}
+          <div class="vault-status">${statusLine}</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+function renderVaultDrawerIntoDom() {
+  const btnEl = document.getElementById("vaultToggleBtn");
+  if (btnEl) {
+    btnEl.textContent = vaultBadgeLabel();
+    btnEl.classList.toggle("connected", !!loadVaultMeta());
+    btnEl.classList.toggle("sync-err", syncState.status === "error" || syncState.status === "offline");
+  }
+  const el = document.getElementById("vaultDrawer");
+  if (el) el.innerHTML = renderVaultDrawer();
+}
+
 /* ---------- global skills & talents lookup ---------- */
 const LOOKUP_LIMIT = 24;
 function lookupTermRe(term, flags = "i") {
@@ -1628,6 +1742,7 @@ function render() {
   }).join("");
   const idx = STEPS.findIndex(([k]) => k === step);
   const stepIssues = issues(S, step);
+  renderVaultDrawerIntoDom();
   renderGlobalLookupIntoDom();
   document.getElementById("nav").innerHTML = nav;
   document.getElementById("main").innerHTML = VIEWS[step]()
@@ -1821,6 +1936,64 @@ const ACTIONS = {
   },
   buyItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: g.price, enc: g.enc }); },
   lootItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true }); },
+  toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
+  rosterOpen: (id) => {
+    const next = rosterLoadStateById(id);
+    if (next) { S = next; undoStack.length = 0; syncState.drawerOpen = false; }
+  },
+  rosterNew: () => {
+    S = rosterCreateNew(newState());
+    undoStack.length = 0;
+    step = "species";
+    syncState.drawerOpen = false;
+  },
+  rosterDup: (id) => {
+    const copy = rosterDuplicateById(id);
+    if (copy) { S = copy; undoStack.length = 0; }
+  },
+  rosterDel: (id) => {
+    if (!confirm("Delete this character from your roster (and cloud vault if connected)?")) return;
+    const next = rosterDeleteById(id);
+    if (next) { S = next; undoStack.length = 0; }
+  },
+  vaultConnect: () => {
+    const code = (syncState.codeInput || "").trim();
+    if (code.length < 12) { alert("Vault code must be at least 12 characters."); return; }
+    connectVault(code, { onActiveUpdated: (st) => { S = st; render(); } }).catch((err) => {
+      syncState.status = "error";
+      syncState.message = err.message || String(err);
+      renderVaultDrawerIntoDom();
+    });
+  },
+  vaultGenerate: () => {
+    const code = generateVaultCode();
+    syncState.showCode = true;
+    connectVault(code, { onActiveUpdated: (st) => { S = st; render(); } }).catch((err) => {
+      syncState.status = "error";
+      syncState.message = err.message || String(err);
+      renderVaultDrawerIntoDom();
+    });
+  },
+  vaultSync: () => {
+    syncVaultNow({ onActiveUpdated: (st) => { S = st; render(); } });
+  },
+  vaultCopyCode: () => {
+    const vault = loadVaultMeta();
+    if (!vault) return;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(vault.code).then(() => {
+        syncState.message = "Code copied!";
+        renderVaultDrawerIntoDom();
+      }).catch(() => alert(`Vault Code:\n${vault.code}`));
+    } else {
+      alert(`Vault Code:\n${vault.code}`);
+    }
+  },
+  vaultToggleShow: () => { syncState.showCode = !syncState.showCode; },
+  vaultDisconnect: () => {
+    if (!confirm("Disconnect from this Cloud Vault? Local characters stay on this device.")) return;
+    disconnectVault();
+  },
   lookupType: (t) => { lookupFilter.type = t; lookupFilter.open = true; },
   lookupOwned: () => { lookupFilter.ownedOnly = !lookupFilter.ownedOnly; lookupFilter.open = true; },
   lookupToggle: () => { lookupFilter.open = !lookupFilter.open; if (!lookupFilter.open) lookupFilter.q = ""; },
@@ -1960,7 +2133,13 @@ const ACTIONS = {
     const s = undoStack.pop();
     if (s) { S = Object.assign(newState(), JSON.parse(s)); migrateState(S); }
   },
-  newChar: () => { if (confirm("Discard the current character and start over?")) { S = newState(); step = "species"; } },
+  newChar: () => {
+    if (confirm("Start a new blank character? (Your current character stays saved in Characters.)")) {
+      S = rosterCreateNew(newState());
+      undoStack.length = 0;
+      step = "species";
+    }
+  },
   saveJson: () => {
     const json = JSON.stringify(S, null, 1);
     const filename = `${(S.name || "character").replace(/[^\w-]+/g, "_")}.character.json`;
@@ -2070,6 +2249,10 @@ document.addEventListener("toggle", (ev) => {
 }, true);
 document.addEventListener("input", (ev) => {
   const el = ev.target;
+  if (el.dataset.vault === "code") {
+    syncState.codeInput = el.value;
+    return;
+  }
   if (el.dataset.lookup === "q") {
     lookupFilter.q = el.value;
     if (el.value.trim()) lookupFilter.open = true;
@@ -2118,3 +2301,11 @@ document.getElementById("fileIn").addEventListener("change", (ev) => {
   ev.target.value = "";
 });
 render();
+if (typeof window !== "undefined" && window.addEventListener) {
+  window.addEventListener("online", () => {
+    if (loadVaultMeta()) syncVaultNow({ onActiveUpdated: (st) => { S = st; render(); } });
+  });
+}
+if (loadVaultMeta()) {
+  syncVaultNow({ onActiveUpdated: (st) => { S = st; render(); } });
+}

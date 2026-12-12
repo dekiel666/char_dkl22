@@ -1,0 +1,103 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Access Model:
+//   Unauthenticated capability-token sync (no Firebase Auth).
+//   Each user or RPG party enters a secret Vault Code (min 12 chars),
+//   which the client hashes with SHA-256 into a 64-character lowercase
+//   hex `vaultId`. Knowledge of `vaultId` grants read/write access only
+//   to that vault's `characters` subcollection.
+//
+// Collection: /vaults/{vaultId}
+//   - Direct read/write/list is ALWAYS DENIED to prevent vault
+//     enumeration and arbitrary writes to parent vault documents.
+//   - Parent documents do not need to exist for subcollection access.
+//
+// Subcollection: /vaults/{vaultId}/characters/{charId}
+//   Document ID (`vaultId`): string matching ^[0-9a-f]{64}$ (SHA-256 hex,
+//     excluding empty-string hash and all-zero sentinel)
+//   Document ID (`charId`):  string matching ^[a-zA-Z0-9_-]{8,40}$
+//   Fields (exact required set; no extra fields allowed):
+//     - name:      string (required, 0..120 chars) - Character display name
+//     - species:   string (required, 0..40 chars)  - Character species
+//     - career:    string (required, 0..80 chars)  - Character career
+//     - updatedAt: int    (required, 1..9999999999999) - Epoch ms/sec timestamp
+//     - data:      string (required, 2..100000 chars)  - Serialized character JSON
+//
+// Queries Supported:
+//   - REST listDocuments:
+//       GET /v1/projects/{project}/databases/(default)/documents/vaults/{vaultId}/characters?pageSize=50
+//   - REST get / patch (upsert) / delete on individual character documents:
+//       /v1/projects/{project}/databases/(default)/documents/vaults/{vaultId}/characters/{charId}
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Root default deny for all unmatched paths and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /vaults/{vaultId} {
+      // Explicitly deny all access to /vaults and /vaults/{vaultId}
+      // so vaults can never be enumerated, read, or written directly.
+      allow read, write: if false;
+
+      match /characters/{charId} {
+        // Helpers kept flat inside the leaf match block to satisfy the
+        // Firebase Rules compiler complexity limits.
+        function isValidVaultId() {
+          return vaultId is string &&
+                 vaultId.matches('^[0-9a-f]{64}$') &&
+                 vaultId != 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' &&
+                 vaultId != '0000000000000000000000000000000000000000000000000000000000000000';
+        }
+
+        function isValidCharId() {
+          return charId is string &&
+                 charId.matches('^[a-zA-Z0-9_-]{8,40}$');
+        }
+
+        // Domain validator called on BOTH create and update to prevent
+        // Update Bypass, schema pollution, and oversized payloads.
+        function isValidCharacter(data) {
+          return data.keys().hasOnly(['name', 'species', 'career', 'updatedAt', 'data']) &&
+                 data.keys().hasAll(['name', 'species', 'career', 'updatedAt', 'data']) &&
+                 data.name is string && data.name.size() <= 120 &&
+                 data.species is string && data.species.size() <= 40 &&
+                 data.career is string && data.career.size() <= 80 &&
+                 data.updatedAt is int && data.updatedAt > 0 && data.updatedAt <= 9999999999999 &&
+                 data.data is string && data.data.size() >= 2 && data.data.size() <= 100000;
+        }
+
+        // List characters within a valid vault (do not reference charId here;
+        // Firestore evaluates list rules at query time).
+        allow list: if isValidVaultId() &&
+                       (request.query.limit == null ||
+                        (request.query.limit is int &&
+                         request.query.limit > 0 &&
+                         request.query.limit <= 50));
+
+        // Read a specific character document.
+        allow get: if isValidVaultId() && isValidCharId();
+
+        // Create and update both enforce full schema validation.
+        allow create: if isValidVaultId() &&
+                         isValidCharId() &&
+                         isValidCharacter(request.resource.data);
+
+        allow update: if isValidVaultId() &&
+                         isValidCharId() &&
+                         isValidCharacter(request.resource.data);
+
+        // Delete a specific character document.
+        allow delete: if isValidVaultId() && isValidCharId();
+      }
+    }
+  }
+}

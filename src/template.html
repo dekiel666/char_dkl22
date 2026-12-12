@@ -9,7 +9,10 @@
 <body>
 <header class="no-print">
   <div class="brand"><span class="sigil">☩</span> Character <small>Creator</small></div>
-  <button class="btn menu-toggle" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">☰</button>
+  <div class="header-right">
+    <button type="button" id="vaultToggleBtn" class="btn vault-btn" data-act="toggleVault">☁ Characters</button>
+    <button class="btn menu-toggle" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">☰</button>
+  </div>
   <div class="actions">
     <button class="btn" data-act="newChar">New</button>
     <button class="btn" data-act="saveJson">Save JSON</button>
@@ -19,6 +22,7 @@
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
   </div>
 </header>
+<div id="vaultDrawer" class="no-print"></div>
 <div id="globalLookup" class="no-print"></div>
 <div class="layout">
   <nav id="nav" class="no-print"></nav>

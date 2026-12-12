@@ -30,7 +30,7 @@ def scrub_brand(obj):
     if isinstance(obj, dict):
         return {k: scrub_brand(v) for k, v in obj.items()}
     return obj
-JS_FILES = ("rules.js", "engine.js", "export_xlsx.js", "ui.js")
+JS_FILES = ("rules.js", "engine.js", "export_xlsx.js", "sync.js", "ui.js")
 EXCELJS = ROOT / "node_modules" / "exceljs" / "dist" / "exceljs.min.js"
 
 
