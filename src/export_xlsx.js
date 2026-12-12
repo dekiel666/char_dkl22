@@ -246,6 +246,15 @@ function parseRef(ref) {
   return { sheet: m[1], col: m[2], row: +m[3] };
 }
 
+function bytesToBase64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
 async function exportToExcel(st, opts = {}) {
   if (!window.ExcelJS) throw new Error("ExcelJS is not loaded.");
   const template = opts.template || XL.TEMPLATE;
@@ -262,9 +271,15 @@ async function exportToExcel(st, opts = {}) {
   });
   const buf = await wb.xlsx.writeBuffer();
   const name = (st.name || "character").replace(/[^\w-]+/g, "_");
+  const filename = `${name}.character.xlsx`;
+  const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (window.AndroidBridge?.saveFile) {
+    window.AndroidBridge.saveFile(filename, mime, bytesToBase64(new Uint8Array(buf)));
+    return;
+  }
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-  a.download = `${name}.character.xlsx`;
+  a.href = URL.createObjectURL(new Blob([buf], { type: mime }));
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(a.href);
 }

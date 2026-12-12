@@ -9,7 +9,7 @@
    ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
-   spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel */
+   spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64 */
 
 const STORE_KEY = "dkl-character-v1";
 const STEP_KEY = "dkl-step";
@@ -1886,7 +1886,14 @@ const ACTIONS = {
     S._loseGC = ""; S._loseSS = ""; S._loseDD = ""; S._loseMoneyNote = "";
   },
   removeMoneyLost: (i) => { S.moneyLost.splice(+i, 1); },
-  print: () => { if (step !== "sheet") ACTIONS.go("sheet"); render(); setTimeout(() => window.print(), 50); },
+  print: () => {
+    if (step !== "sheet") ACTIONS.go("sheet");
+    render();
+    setTimeout(() => {
+      if (window.AndroidBridge?.printPage) window.AndroidBridge.printPage(`${S.name || "Character"} Sheet`);
+      else window.print();
+    }, 50);
+  },
   addXp: () => {
     const v = parseInt(document.getElementById("xpAdd").value, 10);
     if (!v) return;
@@ -1955,10 +1962,16 @@ const ACTIONS = {
   },
   newChar: () => { if (confirm("Discard the current character and start over?")) { S = newState(); step = "species"; } },
   saveJson: () => {
-    const blob = new Blob([JSON.stringify(S, null, 1)], { type: "application/json" });
+    const json = JSON.stringify(S, null, 1);
+    const filename = `${(S.name || "character").replace(/[^\w-]+/g, "_")}.character.json`;
+    if (window.AndroidBridge?.saveFile) {
+      window.AndroidBridge.saveFile(filename, "application/json", bytesToBase64(new TextEncoder().encode(json)));
+      return;
+    }
+    const blob = new Blob([json], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${(S.name || "character").replace(/[^\w-]+/g, "_")}.character.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(a.href);
   },

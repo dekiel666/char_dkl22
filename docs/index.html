@@ -1830,6 +1830,15 @@ function parseRef(ref) {
   return { sheet: m[1], col: m[2], row: +m[3] };
 }
 
+function bytesToBase64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
 async function exportToExcel(st, opts = {}) {
   if (!window.ExcelJS) throw new Error("ExcelJS is not loaded.");
   const template = opts.template || XL.TEMPLATE;
@@ -1846,9 +1855,15 @@ async function exportToExcel(st, opts = {}) {
   });
   const buf = await wb.xlsx.writeBuffer();
   const name = (st.name || "character").replace(/[^\w-]+/g, "_");
+  const filename = `${name}.character.xlsx`;
+  const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (window.AndroidBridge?.saveFile) {
+    window.AndroidBridge.saveFile(filename, mime, bytesToBase64(new Uint8Array(buf)));
+    return;
+  }
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-  a.download = `${name}.character.xlsx`;
+  a.href = URL.createObjectURL(new Blob([buf], { type: mime }));
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(a.href);
 }
@@ -1864,7 +1879,7 @@ async function exportToExcel(st, opts = {}) {
    ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
-   spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel */
+   spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64 */
 
 const STORE_KEY = "dkl-character-v1";
 const STEP_KEY = "dkl-step";
@@ -3741,7 +3756,14 @@ const ACTIONS = {
     S._loseGC = ""; S._loseSS = ""; S._loseDD = ""; S._loseMoneyNote = "";
   },
   removeMoneyLost: (i) => { S.moneyLost.splice(+i, 1); },
-  print: () => { if (step !== "sheet") ACTIONS.go("sheet"); render(); setTimeout(() => window.print(), 50); },
+  print: () => {
+    if (step !== "sheet") ACTIONS.go("sheet");
+    render();
+    setTimeout(() => {
+      if (window.AndroidBridge?.printPage) window.AndroidBridge.printPage(`${S.name || "Character"} Sheet`);
+      else window.print();
+    }, 50);
+  },
   addXp: () => {
     const v = parseInt(document.getElementById("xpAdd").value, 10);
     if (!v) return;
@@ -3810,10 +3832,16 @@ const ACTIONS = {
   },
   newChar: () => { if (confirm("Discard the current character and start over?")) { S = newState(); step = "species"; } },
   saveJson: () => {
-    const blob = new Blob([JSON.stringify(S, null, 1)], { type: "application/json" });
+    const json = JSON.stringify(S, null, 1);
+    const filename = `${(S.name || "character").replace(/[^\w-]+/g, "_")}.character.json`;
+    if (window.AndroidBridge?.saveFile) {
+      window.AndroidBridge.saveFile(filename, "application/json", bytesToBase64(new TextEncoder().encode(json)));
+      return;
+    }
+    const blob = new Blob([json], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${(S.name || "character").replace(/[^\w-]+/g, "_")}.character.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(a.href);
   },
