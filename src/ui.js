@@ -23,6 +23,8 @@ const undoStack = [];
 let shopFilter = { q: "", table: "", cat: "All", all: false };
 let careerFilter = { cls: "All", q: "" };
 let lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
+let navShowCompleted = false;
+const CREATION_STEPS = new Set(["species", "career", "chars", "skills", "talents", "background"]);
 const MOBILE_SHOP_LIMIT = 30;
 const SHOP_CATS = ["All", "Weapons", "Armour", "Containers", "Provisions", "Tools & Kits"];
 function shopCatMatch(g, cat) {
@@ -1743,20 +1745,32 @@ function stepNavMark(k) {
   if (k === "career" && S.career) return `<span class="done">${esc(S.career)}</span>`;
   return "<span class='done'>✔</span>";
 }
+function isStepDoneCreation(k) {
+  if (CREATION_STEPS.has(k)) return issues(S, k).length === 0;
+  if (k === "magic") return !!S.career && magicStepOptional(S);
+  return false;
+}
 function render() {
-  const nav = STEPS.map(([k, l]) => {
+  const collapsible = STEPS.filter(([k]) => isStepDoneCreation(k) && k !== step);
+  const isHidden = (k) => !navShowCompleted && isStepDoneCreation(k) && k !== step;
+  const toggleBtn = collapsible.length
+    ? `<button type="button" class="step step-toggle" data-act="toggleNavDone"><span class="step-lbl">${navShowCompleted ? "▾ Hide done" : `✔ Creation (${collapsible.length}) ▸`}</span></button>`
+    : "";
+  const nav = toggleBtn + STEPS.map(([k, l]) => {
     const mark = stepNavMark(k);
     const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
-    return `${sep}<button class="step ${k === step ? "active" : ""}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${mark}</button>`;
+    const hiddenCls = isHidden(k) ? " step-hidden" : "";
+    return `${sep}<button class="step ${k === step ? "active" : ""}${hiddenCls}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${mark}</button>`;
   }).join("");
-  const idx = STEPS.findIndex(([k]) => k === step);
+  const visibleSteps = STEPS.filter(([k]) => !isHidden(k));
+  const idx = visibleSteps.findIndex(([k]) => k === step);
   const stepIssues = issues(S, step);
   renderVaultDrawerIntoDom();
   renderGlobalLookupIntoDom();
   document.getElementById("nav").innerHTML = nav;
   document.getElementById("main").innerHTML = VIEWS[step]()
     + (stepIssues.length ? `<div class="box issues">${stepIssues.map((i) => `<p class="warn">• ${esc(i)}</p>`).join("")}</div>` : "")
-    + `<div class="pager no-print">${idx > 0 ? btn("go", "← Back", STEPS[idx - 1][0]) : ""}${idx < STEPS.length - 1 ? btn("go", "Next →", STEPS[idx + 1][0], "primary") : ""}</div>`;
+    + `<div class="pager no-print">${idx > 0 ? btn("go", "← Back", visibleSteps[idx - 1][0]) : ""}${idx >= 0 && idx < visibleSteps.length - 1 ? btn("go", "Next →", visibleSteps[idx + 1][0], "primary") : ""}</div>`;
   centerActiveStep();
   save();
 }
@@ -1945,6 +1959,7 @@ const ACTIONS = {
   },
   buyItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: g.price, enc: g.enc }); },
   lootItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true }); },
+  toggleNavDone: () => { navShowCompleted = !navShowCompleted; },
   toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
   rosterOpen: (id) => {
     const next = rosterLoadStateById(id);
@@ -1954,6 +1969,7 @@ const ACTIONS = {
     S = rosterCreateNew(newState());
     undoStack.length = 0;
     step = "species";
+    navShowCompleted = false;
     syncState.drawerOpen = false;
   },
   rosterDup: (id) => {
@@ -2152,6 +2168,7 @@ const ACTIONS = {
       S = rosterCreateNew(newState());
       undoStack.length = 0;
       step = "species";
+      navShowCompleted = false;
     }
   },
   saveJson: () => {
