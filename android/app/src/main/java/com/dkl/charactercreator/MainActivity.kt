@@ -29,10 +29,28 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import java.io.File
+import java.io.FileInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        private const val REMOTE_BASE_URL = "https://dekiel666.github.io/char_dkl22/"
+        private const val PREFS_NAME = "ota_web_cache"
+        private const val KEY_INDEX_ETAG = "index_etag"
+        private const val KEY_INDEX_SHA = "index_sha"
+        private const val KEY_TEMPLATE_ETAG = "template_etag"
+        private const val KEY_APK_ASSET_SHA = "apk_asset_sha"
+    }
+
     private lateinit var webView: WebView
+    private lateinit var webCacheDir: File
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingSaveBytes: ByteArray? = null
     private var pendingSaveName: String = "character"
@@ -74,12 +92,19 @@ class MainActivity : AppCompatActivity() {
         )
         super.onCreate(savedInstanceState)
 
+        webCacheDir = File(filesDir, "web").apply { mkdirs() }
+        invalidateCacheIfApkUpdated()
+
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#120f0d"))
         }
 
+        val bundledAssets = WebViewAssetLoader.AssetsPathHandler(this)
+        val hybridHandler = WebViewAssetLoader.PathHandler { path ->
+            serveCachedOrNull(path) ?: bundledAssets.handle(path)
+        }
         val assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/assets/", hybridHandler)
             .build()
 
         webView = WebView(this).apply {
@@ -189,13 +214,152 @@ class MainActivity : AppCompatActivity() {
         })
 
         webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+        checkForWebUpdates()
     }
 
     override fun onDestroy() {
         pendingFileCallback?.onReceiveValue(null)
         pendingFileCallback = null
+        ioExecutor.shutdownNow()
         webView.destroy()
         super.onDestroy()
+    }
+
+    private fun serveCachedOrNull(relPath: String): WebResourceResponse? {
+        val clean = relPath.trimStart('/')
+        if (clean.isEmpty() || clean.contains("..")) return null
+        val target = File(webCacheDir, clean)
+        if (!target.canonicalPath.startsWith(webCacheDir.canonicalPath + File.separator)) return null
+        if (!target.isFile || target.length() <= 0L) return null
+        val mime = when {
+            clean.endsWith(".html", ignoreCase = true) -> "text/html"
+            clean.endsWith(".js", ignoreCase = true) -> "application/javascript"
+            clean.endsWith(".css", ignoreCase = true) -> "text/css"
+            clean.endsWith(".xlsx", ignoreCase = true) ->
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            else -> "application/octet-stream"
+        }
+        val encoding = if (mime.startsWith("text/") || mime == "application/javascript") "utf-8" else null
+        return try {
+            WebResourceResponse(mime, encoding, FileInputStream(target))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun invalidateCacheIfApkUpdated() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val bundledSha = try {
+            assets.open("index.html").use { sha256(it.readBytes()) }
+        } catch (_: Exception) {
+            return
+        }
+        val prevApkSha = prefs.getString(KEY_APK_ASSET_SHA, null)
+        if (prevApkSha != bundledSha) {
+            webCacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            prefs.edit()
+                .putString(KEY_APK_ASSET_SHA, bundledSha)
+                .putString(KEY_INDEX_SHA, bundledSha)
+                .remove(KEY_INDEX_ETAG)
+                .remove(KEY_TEMPLATE_ETAG)
+                .apply()
+        }
+    }
+
+    private fun checkForWebUpdates() {
+        ioExecutor.execute {
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            var indexUpdated = false
+
+            // 1. Check index.html
+            val indexRes = fetchIfChanged(
+                "${REMOTE_BASE_URL}index.html",
+                prefs.getString(KEY_INDEX_ETAG, null)
+            )
+            if (indexRes != null) {
+                val text = String(indexRes.bytes, Charsets.UTF_8)
+                val looksValid = text.contains("<!DOCTYPE html>", ignoreCase = true) &&
+                    text.contains("const DATA =")
+                if (looksValid) {
+                    val newSha = sha256(indexRes.bytes)
+                    val curSha = prefs.getString(KEY_INDEX_SHA, null)
+                    val editor = prefs.edit()
+                    if (indexRes.etag != null) editor.putString(KEY_INDEX_ETAG, indexRes.etag)
+                    if (newSha != curSha) {
+                        writeAtomic(File(webCacheDir, "index.html"), indexRes.bytes)
+                        editor.putString(KEY_INDEX_SHA, newSha)
+                        indexUpdated = true
+                    }
+                    editor.apply()
+                }
+            }
+
+            // 2. Check Character_Template.xlsx (ZIP magic bytes: PK\x03\x04)
+            val tplRes = fetchIfChanged(
+                "${REMOTE_BASE_URL}Character_Template.xlsx",
+                prefs.getString(KEY_TEMPLATE_ETAG, null)
+            )
+            if (tplRes != null && tplRes.bytes.size > 4 &&
+                tplRes.bytes[0] == 0x50.toByte() && tplRes.bytes[1] == 0x4B.toByte()
+            ) {
+                writeAtomic(File(webCacheDir, "Character_Template.xlsx"), tplRes.bytes)
+                if (tplRes.etag != null) {
+                    prefs.edit().putString(KEY_TEMPLATE_ETAG, tplRes.etag).apply()
+                }
+            }
+
+            if (indexUpdated && !isFinishing && !isDestroyed) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    AlertDialog.Builder(this)
+                        .setTitle("Update ready")
+                        .setMessage("A newer version of Character Creator was downloaded. Reload now to apply it? (Your character is safely saved.)")
+                        .setPositiveButton("Reload now") { _, _ -> webView.reload() }
+                        .setNegativeButton("Later", null)
+                        .show()
+                }
+            }
+        }
+    }
+
+    private data class FetchResult(val bytes: ByteArray, val etag: String?)
+
+    private fun fetchIfChanged(urlStr: String, etag: String?): FetchResult? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 10000
+                useCaches = false
+                if (!etag.isNullOrBlank()) setRequestProperty("If-None-Match", etag)
+            }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_OK) {
+                val bytes = conn.inputStream.use { it.readBytes() }
+                FetchResult(bytes, conn.getHeaderField("ETag"))
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun writeAtomic(dest: File, bytes: ByteArray) {
+        dest.parentFile?.mkdirs()
+        val tmp = File(dest.parentFile, "${dest.name}.tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(dest)) {
+            tmp.copyTo(dest, overwrite = true)
+            tmp.delete()
+        }
+    }
+
+    private fun sha256(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     inner class AndroidBridge {
