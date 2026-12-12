@@ -6,7 +6,7 @@
    resolvedCareerSkills, creationSkillAdv,
    isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
-   ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear,
+   ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
    spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64,
@@ -596,7 +596,10 @@ function containerPanels(containers) {
     <p class="small">Items stowed in a bag count against that container's capacity, not yours. Only the container's Enc counts on your person (Worn −1 Enc). ${pg(299)}</p>
     ${containers.map((c) => `<div class="box container-box"><b>${esc(c.label)}</b> <span class="muted">(${esc(c.name)})</span>
       — <span class="${c.used > c.capacity ? "warn" : "ok"}">${c.used} / ${c.capacity} Enc inside</span>
-      <ul class="small">${c.items.length ? c.items.map((i) => `<li>${esc(i.name)} (${itemEnc(i)} Enc)</li>`).join("") : "<li class='muted'>Empty</li>"}</ul></div>`).join("")}`;
+      <ul class="small">${c.items.length ? c.items.map((i) => {
+        const note = itemNoteOf(S, i.key).trim();
+        return `<li>${esc(i.name)} (${itemEnc(i)} Enc)${note ? ` <span class="item-note-inline">— ${esc(note)}</span>` : ""}</li>`;
+      }).join("") : "<li class='muted'>Empty</li>"}</ul></div>`).join("")}`;
 }
 function purse() { return purseTotal(S); }
 function gearItemActions(it) {
@@ -609,7 +612,7 @@ function discardedGearPanel() {
   const log = S.discardedLog || [];
   if (!log.length) return "";
   const rows = log.map((e, i) => {
-    const meta = [e.source, e.kind === "buy" && e.price ? `paid ${fmtMoney(e.price)}` : null, e.storageLoc].filter(Boolean);
+    const meta = [e.source, e.kind === "buy" && e.price ? `paid ${fmtMoney(e.price)}` : null, e.storageLoc, e.note ? `note: ${e.note}` : null].filter(Boolean);
     return `<li><b>${esc(e.name)}</b>${meta.length ? ` <span class="muted small">(${esc(meta.join(" · "))})</span>` : ""} ${btn("restoreDiscarded", "Restore", String(i), "sm")}</li>`;
   }).join("");
   return `<p class="small">Discarded items leave your inventory until you <b>Restore</b> them here (or they stay off your sheet and export).</p>
@@ -621,7 +624,9 @@ function viewGear() {
   const { items, total, containers } = encTotals();
   const storageLocs = ownedStorageLocations(S);
   const money = purse();
-  const inv = items.map((it) => `<tr><td class="c-name">${esc(it.name)}</td><td class="muted small c-meta">${esc(it.source)}</td><td class="c-meta" data-l="Enc">${itemEnc(it)}</td>
+  const inv = items.map((it) => `<tr><td class="c-name"><div>${esc(it.name)}</div>
+    <input type="text" class="item-note-in" data-item-note="${esc(it.key)}" value="${esc(itemNoteOf(S, it.key))}" placeholder="Add note (e.g. silvered, damaged, gifted)…"></td>
+    <td class="muted small c-meta">${esc(it.source)}</td><td class="c-meta" data-l="Enc">${itemEnc(it)}</td>
     <td class="c-ctl">${storageSelect(it, storageLocs)}</td>
     <td class="c-ctl">${gearItemActions(it)}</td></tr>`).join("");
   const cashIn = (S.moneyAdded || []).map((m, i) => `<li>+ ${fmtMoney(m.pennies)}${m.note ? ` — ${esc(m.note)}` : ""} ${btn("removeMoney", "×", String(i), "sm")}</li>`).join("");
@@ -691,6 +696,7 @@ function viewGear() {
           <label class="grow">Name <input data-bind="_customName" value="${esc(S._customName || "")}" placeholder="e.g. Lucky charm"></label>
           <label>Enc <input data-bind="_customEnc" data-num min="0" value="${esc(S._customEnc ?? "")}" size="3"></label>
           <label>Type <select data-bind="_customCat" data-rerender>${opt("trap", "Trapping", customCat === "trap")}${opt("weapon", "Weapon", customCat === "weapon")}${opt("armour", "Armour", customCat === "armour")}</select></label>
+          <label class="grow">Note <input data-bind="_customNote" value="${esc(S._customNote || "")}" placeholder="Optional note…"></label>
           ${btn("addCustomItem", "Add", "", "sm")}
         </div>
         ${customWeaponFields}${customArmourFields}`, { open: !isMobile(), cls: "collapse-block" })}`,
@@ -791,15 +797,16 @@ function sheetWeapons(D) {
     if (!g.damage && it.kind !== "custom") return null;
     const dmg = (g.damage || "").replace(/\+?SB/i, "").replace(/\s+/g, "");
     const total = g.damage && /SB/i.test(g.damage) ? sb + (parseInt(dmg, 10) || 0) : (g.damage || "—");
-    return { g, total, skill: weaponSkillInfo(D, g), quals: weaponQualityTags(g.qualities) };
+    return { g, total, skill: weaponSkillInfo(D, g), quals: weaponQualityTags(g.qualities), note: itemNoteOf(S, it.key).trim() };
   }).filter(Boolean);
 }
 function weaponRows(D) {
-  return sheetWeapons(D).map(({ g, total, skill, quals }) => {
+  return sheetWeapons(D).map(({ g, total, skill, quals, note }) => {
     const dmgCell = g.damage ? `${esc(g.damage)} (${esc(total)})` : "—";
     const skBadge = skill ? `<div class="small"><span class="tag${skill.trained ? " skill-tag" : ""}">${esc(skill.skill)}: ${skill.value}%</span></div>` : "";
+    const noteHtml = note ? `<div class="item-note-text small muted">${esc(note)}</div>` : "";
     const qualHtml = quals.length ? quals.map((q) => `<span class="tag">${esc(q)}</span>`).join(" ") : esc(g.qualities || "");
-    return `<tr><td><b>${esc(g.name)}</b>${skBadge}</td><td>${esc(g.group || "")}</td><td>${esc(g.enc)}</td><td>${esc(g.reach || g.range || "")}</td>
+    return `<tr><td><b>${esc(g.name)}</b>${skBadge}${noteHtml}</td><td>${esc(g.group || "")}</td><td>${esc(g.enc)}</td><td>${esc(g.reach || g.range || "")}</td>
       <td>${dmgCell}</td><td class="small">${qualHtml}</td></tr>`;
   }).join("");
 }
@@ -927,7 +934,7 @@ function containerIconSvg(c, st, storageLocs, prefs) {
   const rows = stackTrappingItems(st, c.items, prefs.stack);
   const itemList = rows.length
     ? `<ul class="container-items-list">${rows.map((r) => `<li class="container-item-row">
-        <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}</span>
+        <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
         <span class="trap-item-right"><span class="muted">${r.rawEnc} Enc</span>${trappingMoveSelect(r, storageLocs, prefs)}</span>
       </li>`).join("")}</ul>`
     : `<p class="container-items-empty small muted">Empty</p>`;
@@ -954,7 +961,7 @@ function trappingsSheetBlock(st, items, total, encMax, containers) {
     ? groups.map((g) => `<div class="trap-cat-group">
         <div class="trap-cat-head"><span>${esc(g.cat)}</span><span class="muted">${g.enc} Enc</span></div>
         <ul class="trap-list">${g.rows.map((r) => `<li class="trap-row">
-          <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""} <span class="muted">(${esc(r.loc)}${r.loc === "Worn" && r.rawEnc > 0 ? " −1" : ""})</span></span>
+          <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""} <span class="muted">(${esc(r.loc)}${r.loc === "Worn" && r.rawEnc > 0 ? " −1" : ""})</span>${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
           <span class="trap-item-right"><span class="trap-enc-val">${r.effectiveEnc} Enc</span>${trappingMoveSelect(r, storageLocs, prefs)}</span>
         </li>`).join("")}</ul>
       </div>`).join("")
@@ -986,7 +993,8 @@ function armourByLocation() {
     const ap = parseInt(g.ap, 10) || 0;
     if (!ap && it.kind !== "custom") return;
     if (!armourVisibleOnSheet(S, it, g)) return;
-    rows.push(g);
+    const note = itemNoteOf(S, it.key).trim();
+    rows.push(note ? { ...g, note } : g);
     if (isShieldGear(g)) shieldAp = Math.max(shieldAp, ap);
     else if (ap) (g.locations || "").split(/,\s*/).forEach((l) => { if (locs[l] != null) locs[l] += ap; });
   });
@@ -1078,13 +1086,14 @@ function sheetMobile(D) {
     return `<details class="m-tal"><summary><b>${esc(t.name)}</b>${pg(info?.page)}</summary>${info?.desc ? `<p class="small">${esc(info.desc)}</p>` : ""}</details>`;
   }).join("") : `<p class="small muted">No talents yet.</p>`;
   const weapons = sheetWeapons(D);
-  const weaponHtml = weapons.length ? weapons.map(({ g, total: t, skill, quals }) => `<div class="m-card"><div class="m-card-top"><b>${esc(g.name)}</b><span class="m-dmg">${g.damage ? `${esc(g.damage)} · ${esc(t)}` : "—"}</span></div>
+  const weaponHtml = weapons.length ? weapons.map(({ g, total: t, skill, quals, note }) => `<div class="m-card"><div class="m-card-top"><b>${esc(g.name)}</b><span class="m-dmg">${g.damage ? `${esc(g.damage)} · ${esc(t)}` : "—"}</span></div>
     ${skill ? `<div class="m-sk-badge"><span class="tag${skill.trained ? " skill-tag" : ""}">${esc(skill.skill)}: ${skill.value}%</span></div>` : ""}
+    ${note ? `<div class="item-note-text small muted">${esc(note)}</div>` : ""}
     <div class="small muted">${esc([g.group, g.reach || g.range, g.enc !== "" && g.enc != null ? `Enc ${g.enc}` : ""].filter(Boolean).join(" · "))}${quals.length ? ` <span class="m-q-tags">${quals.map((q) => `<span class="tag">${esc(q)}</span>`).join(" ")}</span>` : ""}</div></div>`).join("")
     : `<p class="small muted">No weapons. Buy or add one in the Gear Shop.</p>`;
   const { locs, rows: armour, shieldAp } = armourByLocation();
   const armourHtml = `<div class="m-arm">${armourSilhouette(locs, shieldAp)}<div class="m-arm-list">${armour.length
-    ? armour.map((a) => `<div class="m-card"><div class="m-card-top"><b>${esc(a.name)}</b><span class="m-dmg">AP ${esc(a.ap)}</span></div><div class="small muted">${esc([armourLocationsLabel(a), a.qualities && a.qualities !== "–" ? a.qualities : ""].filter(Boolean).join(" · "))}</div></div>`).join("")
+    ? armour.map((a) => `<div class="m-card"><div class="m-card-top"><b>${esc(a.name)}</b><span class="m-dmg">AP ${esc(a.ap)}</span></div>${a.note ? `<div class="item-note-text small muted">${esc(a.note)}</div>` : ""}<div class="small muted">${esc([armourLocationsLabel(a), a.qualities && a.qualities !== "–" ? a.qualities : ""].filter(Boolean).join(" · "))}</div></div>`).join("")
     : `<p class="small muted">No armour worn.</p>`}</div></div>`;
   const tPrefs = trappingsPrefs();
   const storageLocs = ownedStorageLocations(S);
@@ -1093,7 +1102,7 @@ function sheetMobile(D) {
     <div class="m-bag-h"><span>On Person (Worn &amp; Carried)</span></div>
     ${tGroups.map((g) => `<div class="m-sub">${esc(g.cat)} <span class="muted">(${g.enc} Enc)</span></div>
       <ul>${g.rows.map((r) => `<li>
-        <span>${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""} <span class="muted small">(${esc(r.loc)}${r.loc === "Worn" && r.rawEnc > 0 ? " −1" : ""})</span></span>
+        <span>${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""} <span class="muted small">(${esc(r.loc)}${r.loc === "Worn" && r.rawEnc > 0 ? " −1" : ""})</span>${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
         <span class="trap-item-right"><span class="muted small">${r.effectiveEnc}</span>${trappingMoveSelect(r, storageLocs, tPrefs)}</span>
       </li>`).join("")}</ul>`).join("")}
   </div>` : "";
@@ -1109,7 +1118,7 @@ function sheetMobile(D) {
         </div>
       </div>
       <ul>${rows.length ? rows.map((r) => `<li>
-        <span>${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}</span>
+        <span>${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
         <span class="trap-item-right"><span class="muted small">${r.rawEnc}</span>${trappingMoveSelect(r, storageLocs, tPrefs)}</span>
       </li>`).join("") : `<li class="muted small">Empty</li>`}</ul>
     </div>`;
@@ -1228,7 +1237,7 @@ function viewSheet() {
       <div><h3>Weapons</h3><table class="grid"><tr><th>Name</th><th>Group</th><th>Enc</th><th>Reach/Range</th><th>Damage</th><th>Qualities</th></tr>${weaponRows(D)}</table></div>
       <div><h3>Armour</h3><div class="armour-panel">${armourSilhouette(locs, shieldAp)}
         <div class="armour-detail"><table class="grid"><tr><th>Name</th><th>Locations</th><th>AP</th><th>Qualities</th></tr>${armour.map((a) =>
-        `<tr><td>${esc(a.name)}</td><td>${esc(armourLocationsLabel(a))}</td><td>${esc(a.ap)}</td><td class="small">${esc(a.qualities || "")}</td></tr>`).join("")}</table>
+        `<tr><td>${esc(a.name)}${a.note ? `<div class="item-note-text small muted">${esc(a.note)}</div>` : ""}</td><td>${esc(armourLocationsLabel(a))}</td><td>${esc(a.ap)}</td><td class="small">${esc(a.qualities || "")}</td></tr>`).join("")}</table>
         <p class="small sheet-hint">Body armour <b>Worn</b>; shields <b>Carried</b>. Hit locations: Head 01–09, Arms 10–44, Body 45–79, Legs 80–00.</p></div></div></div>
     </div>
     <div class="sheet-full-block">${trappingsSheetBlock(S, items, total, D.enc, containers)}</div>
@@ -2028,7 +2037,12 @@ const ACTIONS = {
     }
     S.customItems = S.customItems || [];
     S.customItems.push(item);
-    S._customName = ""; S._customEnc = ""; S._customCat = "trap";
+    const customNote = (S._customNote || "").trim();
+    if (customNote) {
+      S.itemNotes = S.itemNotes || {};
+      S.itemNotes[`custom:${S.customItems.length - 1}`] = customNote;
+    }
+    S._customName = ""; S._customEnc = ""; S._customCat = "trap"; S._customNote = "";
     S._customWeaponGroup = ""; S._customReach = ""; S._customRange = "";
     S._customDamage = ""; S._customQualities = "";
     S._customLocations = ""; S._customAp = ""; S._customPenalty = "";
@@ -2249,6 +2263,14 @@ document.addEventListener("toggle", (ev) => {
 }, true);
 document.addEventListener("input", (ev) => {
   const el = ev.target;
+  if (el.dataset.itemNote !== undefined) {
+    const key = el.dataset.itemNote;
+    S.itemNotes = S.itemNotes || {};
+    if (el.value.trim()) S.itemNotes[key] = el.value;
+    else delete S.itemNotes[key];
+    save();
+    return;
+  }
   if (el.dataset.vault === "code") {
     syncState.codeInput = el.value;
     return;

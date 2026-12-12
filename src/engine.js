@@ -16,7 +16,7 @@ function newState() {
     speciesTalentChoice: {}, randomTalents: [], manualRandom: false,
     dooming: null, manualDooming: false, careerTalent: null, talentChoice: {},
     trappingChoice: {}, wealth: null, moneyAdded: [], moneyLost: [], fateLog: [], inventory: [], customItems: [],
-    itemLoc: {}, removedGear: [], gearDiscardedSpend: 0, discardedLog: [], purse: null,
+    itemLoc: {}, itemNotes: {}, removedGear: [], gearDiscardedSpend: 0, discardedLog: [], purse: null,
     lore: null, deity: null, spells: [], miracles: [],
     ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
     xp: { total: 0, log: [] }, adv: { chars: {}, skills: {} }, boughtTalents: [],
@@ -483,17 +483,26 @@ function purseTotal(st) {
   return (st.wealth ? st.wealth.pennies : 0) + extraMoneyPennies(st) - gearSpent(st);
 }
 
-function remapIndexedItemLoc(st, prefix, removedIndex) {
+function remapIndexedMap(map, prefix, removedIndex) {
   const re = new RegExp(`^${prefix}:(\\d+)$`);
   const next = {};
-  Object.entries(st.itemLoc || {}).forEach(([k, v]) => {
+  Object.entries(map || {}).forEach(([k, v]) => {
     const m = k.match(re);
     if (!m) { next[k] = v; return; }
     const idx = +m[1];
     if (idx === removedIndex) return;
     next[idx > removedIndex ? `${prefix}:${idx - 1}` : k] = v;
   });
-  st.itemLoc = next;
+  return next;
+}
+
+function remapIndexedItemLoc(st, prefix, removedIndex) {
+  st.itemLoc = remapIndexedMap(st.itemLoc, prefix, removedIndex);
+  st.itemNotes = remapIndexedMap(st.itemNotes, prefix, removedIndex);
+}
+
+function itemNoteOf(st, key) {
+  return (st.itemNotes && st.itemNotes[key]) || "";
 }
 
 function returnBuyItem(st, i) {
@@ -522,17 +531,20 @@ function discardGearByKey(st, key) {
   const row = allInventoryItemRows(st).find((it) => it.key === key);
   if (!row || (st.removedGear || []).includes(key)) return;
   const loc = itemStorageLoc(st, key);
+  const note = itemNoteOf(st, key);
   const entry = { kind: row.kind, name: row.name };
   if (row.source) entry.source = row.source;
   if (row.kind === "start") entry.startKey = key;
   if (row.kind === "buy") { entry.price = row.price; entry.enc = row.enc; if (row.loot) entry.loot = true; }
   if (row.kind === "custom") copyCustomItemToDiscardedEntry(entry, customItemFromKey(st, key));
   if (loc && loc !== "Carried") entry.storageLoc = loc;
+  if (note) entry.note = note;
 
   st.removedGear = st.removedGear || [];
   if (key.startsWith("start:")) {
     if (!st.removedGear.includes(key)) st.removedGear.push(key);
     if (st.itemLoc) delete st.itemLoc[key];
+    if (st.itemNotes) delete st.itemNotes[key];
     pushDiscardedLog(st, entry);
     return;
   }
@@ -570,6 +582,10 @@ function restoreDiscardedGear(st, index) {
       st.itemLoc = st.itemLoc || {};
       st.itemLoc[row.key] = entry.storageLoc;
     }
+    if (row && entry.note) {
+      st.itemNotes = st.itemNotes || {};
+      st.itemNotes[row.key] = entry.note;
+    }
   } else if (entry.kind === "buy") {
     st.inventory = st.inventory || [];
     st.inventory.push({ name: entry.name, price: entry.price, enc: entry.enc, ...(entry.loot ? { loot: true } : {}) });
@@ -579,6 +595,10 @@ function restoreDiscardedGear(st, index) {
       st.itemLoc = st.itemLoc || {};
       st.itemLoc[newKey] = entry.storageLoc;
     }
+    if (entry.note) {
+      st.itemNotes = st.itemNotes || {};
+      st.itemNotes[newKey] = entry.note;
+    }
   } else if (entry.kind === "custom") {
     st.customItems = st.customItems || [];
     st.customItems.push(customItemFromDiscardedEntry(entry));
@@ -586,6 +606,10 @@ function restoreDiscardedGear(st, index) {
     if (entry.storageLoc) {
       st.itemLoc = st.itemLoc || {};
       st.itemLoc[newKey] = entry.storageLoc;
+    }
+    if (entry.note) {
+      st.itemNotes = st.itemNotes || {};
+      st.itemNotes[newKey] = entry.note;
     }
   }
   st.discardedLog.splice(index, 1);
@@ -690,9 +714,10 @@ function stackTrappingItems(st, items, stack = true) {
   items.forEach((it) => {
     const loc = itemStorageLoc(st, it.key);
     const cat = trappingCategory(st, it);
+    const note = itemNoteOf(st, it.key).trim();
     const raw = itemEnc(it);
     const eff = trappingEffectiveEnc(it, loc);
-    const groupKey = stack ? `${it.name}\0${loc}\0${cat}` : it.key;
+    const groupKey = stack ? `${it.name}\0${loc}\0${cat}\0${note}` : it.key;
     const existing = byKey.get(groupKey);
     if (existing) {
       existing.qty += 1;
@@ -701,14 +726,14 @@ function stackTrappingItems(st, items, stack = true) {
       existing.keys.push(it.key);
     } else {
       const entry = {
-        name: it.name, loc, cat, qty: 1, rawEnc: raw, effectiveEnc: eff, keys: [it.key],
+        name: it.name, loc, cat, note, qty: 1, rawEnc: raw, effectiveEnc: eff, keys: [it.key],
         isWeapon: itemIsWeapon(st, it), isContainer: containerStorageLabel(it.name) != null,
       };
       byKey.set(groupKey, entry);
       rows.push(entry);
     }
   });
-  return rows.sort((a, b) => a.name.localeCompare(b.name));
+  return rows.sort((a, b) => a.name.localeCompare(b.name) || a.note.localeCompare(b.note));
 }
 
 function migrateState(st) {
@@ -717,6 +742,7 @@ function migrateState(st) {
     .filter((e) => e && (e.stat === "fate" || e.stat === "fortune") && Number.isFinite(+e.delta) && +e.delta !== 0)
     .map((e) => ({ stat: e.stat, delta: Math.trunc(+e.delta), note: String(e.note || "") }));
   if (!st.itemLoc) st.itemLoc = {};
+  if (!st.itemNotes) st.itemNotes = {};
   if (!st.removedGear) st.removedGear = [];
   if (st.gearDiscardedSpend == null) st.gearDiscardedSpend = 0;
   if (!st.discardedLog) st.discardedLog = [];

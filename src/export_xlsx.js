@@ -1,5 +1,5 @@
 /* global CHARS, SPECIES, derive, baseChars, creationSkillAdv, totalSkillAdv, allTalents,
-   findCareer, findGear, gearForInventoryItem, magicProfile, BACKGROUND_QUESTIONS, inventoryItems, purseTotal, itemStorageLoc */
+   findCareer, findGear, gearForInventoryItem, magicProfile, BACKGROUND_QUESTIONS, inventoryItems, purseTotal, itemStorageLoc, itemNoteOf */
 
 /** Writable cell layout — mirrors companion xlsx build script */
 const XL = {
@@ -133,7 +133,8 @@ function inventoryRows(st) {
   items.forEach((it) => {
     const g = gearForInventoryItem(st, it);
     const loc = itemStorageLoc(st, it.key);
-    const row = { name: it.name, loc };
+    const note = typeof itemNoteOf === "function" ? itemNoteOf(st, it.key).trim() : "";
+    const row = { name: note ? `${it.name} (${note})` : it.name, loc };
     const cat = it.category || gearCategory(g);
     if (cat === "weapon") weapons.push(row);
     else if (cat === "armour") armour.push(row);
