@@ -383,7 +383,7 @@ function viewChars() {
     } else rollCell = "–";
     const isCareer = careerChars.includes(ch);
     const b = S.charBonus[ch] || 0;
-    const bonusCell = isCareer && limit ? `${btn("charBonus", "−", `${ch}|-1`, "sm", b <= 0)} <b>${b}</b> ${btn("charBonus", "+", `${ch}|1`, "sm", used >= limit)}` : "";
+    const bonusCell = isCareer && limit ? `<div class="pm-ctl">${btn("charBonus", "−", `${ch}|-1`, "sm", b <= 0)}<b class="pm-val tabular-nums">${b}</b>${btn("charBonus", "+", `${ch}|1`, "sm", used >= limit)}</div>` : "";
     return `<tr class="${isCareer ? "hl" : ""}"><th title="${CHAR_NAMES[ch]}">${ch}</th><td>${rollCell}</td><td>+${sp.mods[ch]}</td>
       <td>${bonusCell}</td><td><b>${D.chars[ch].initial ?? "–"}</b></td><td>${D.chars[ch].bonus ?? ""}</td></tr>`;
   }).join("");
@@ -433,7 +433,7 @@ function viewSkills() {
     }).join("");
     return `<tr><td>${choiceWidget(s.entry, `careerSkillChoice.${s.index}`)}</td>
       <td>${info ? info.char : ""}${info && info.advanced ? " <span class='tag'>adv</span>" : ""}</td>
-      <td><div class="sk-adv-ctl"><span class="sk-pips">${pips}</span>${btn("careerAdv", "−", `${n}|-1`, "sm", !n || a <= 0)} <b>${a}</b> ${btn("careerAdv", "+", `${n}|1`, "sm", !n || !isResolved(n) || a >= cap || used >= 8)}</div></td>
+      <td><div class="sk-adv-ctl"><span class="sk-pips">${pips}</span><span class="pm-ctl">${btn("careerAdv", "−", `${n}|-1`, "sm", !n || a <= 0)}<b class="pm-val tabular-nums">${a}</b>${btn("careerAdv", "+", `${n}|1`, "sm", !n || !isResolved(n) || a >= cap || used >= 8)}</span></div></td>
       <td class="sk-roll">${n && isResolved(n) ? `<b>${val(n) ?? ""}</b>` : ""}</td></tr>`;
   }).join("");
   const langs = sp.languages.map((l) => `${esc(l)} <b>${val(l)}</b>`).join(", ");
@@ -442,7 +442,7 @@ function viewSkills() {
     <div class="cols">
       ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
       ${section("skills.career", "Career Skills — assign 8 Advances", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (used / 8) * 100)}%"></div></div><p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
-        <table class="grid"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table>`, { count: `${used}/8` })}
+        <table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table>`, { count: `${used}/8` })}
     </div>`;
 }
 
@@ -1365,7 +1365,7 @@ function viewAdvance() {
   const skillRows = careerEntries.map((e) => {
     const ch = parseChoice(e.entry);
     const key = `${e.level}.${e.index}`;
-    const chosen = S._advChoice && S._advChoice[key];
+    const chosen = getPath(S, `_advChoice.${key}`);
     let name = ch.fixed || (e.level === 1 ? resolvedCareerSkills(S)[e.index]?.name : null) || chosen;
     if (seen.has(e.entry + e.level)) return "";
     seen.add(e.entry + e.level);
@@ -1391,7 +1391,7 @@ function viewAdvance() {
   const talentRows = careerTalentEntries(S).map((e, i) => {
     const ch = parseChoice(e.entry);
     const key = `t${i}`;
-    const name = ch.fixed || (S._advChoice && S._advChoice[key]);
+    const name = ch.fixed || getPath(S, `_advChoice.${key}`);
     const count = name ? talentCount(S, skillBase(name)) : 0;
     const info = findTalent(e.entry);
     const blocked = name && talentCount(S, skillBase(name)) >= talentStackLimit(name);
@@ -1842,11 +1842,14 @@ function render() {
     const mark = stepNavMark(k);
     const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
     const hiddenCls = isHidden(k) ? " step-hidden" : "";
-    return `${sep}<button class="step ${k === step ? "active" : ""}${hiddenCls}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${mark}</button>`;
+    const sheetCls = k === "sheet" ? " step-sheet" : "";
+    return `${sep}<button class="step ${k === step ? "active" : ""}${hiddenCls}${sheetCls}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${mark}</button>`;
   }).join("");
   const visibleSteps = STEPS.filter(([k]) => !isHidden(k));
   const idx = visibleSteps.findIndex(([k]) => k === step);
   const stepIssues = issues(S, step);
+  const sheetBtn = document.getElementById("sheetJumpBtn");
+  if (sheetBtn) sheetBtn.classList.toggle("active", step === "sheet");
   renderVaultDrawerIntoDom();
   renderGlobalLookupIntoDom();
   document.getElementById("nav").innerHTML = nav;

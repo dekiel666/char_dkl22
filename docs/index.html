@@ -16,6 +16,8 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 .header-right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 header .actions { display: flex; align-items: center; gap: 6px; }
 .vault-btn { font-size: 13px; white-space: nowrap; }
+.sheet-jump-btn { font-size: 13px; white-space: nowrap; border-color: var(--accent2) !important; }
+.sheet-jump-btn.active { background: var(--accent) !important; border-color: var(--accent) !important; color: #fff !important; }
 .theme-btn { font-size: 14px; padding: 4px 8px; line-height: 1.2; }
 .vault-btn.connected { border-color: var(--accent2); color: #f5d637; }
 .vault-btn.sync-err { border-color: var(--warn); color: #f6b2a6; }
@@ -198,8 +200,12 @@ td.lv4 { background: var(--lv4); }
 .cb-card p { margin: 0; line-height: 1.3; }
 .cb-scheme { display: flex; flex-wrap: wrap; gap: 4px; }
 .step-prog { margin: 4px 0 8px; }
-.sk-adv-ctl { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.sk-pips { display: inline-flex; gap: 3px; margin-right: 3px; }
+.pm-ctl { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; white-space: nowrap; vertical-align: middle; }
+.pm-ctl .btn.sm { min-width: 26px; padding: 1px 0; text-align: center; line-height: 1.25; flex: 0 0 auto; }
+.pm-val { min-width: 1.3em; text-align: center; display: inline-block; }
+table.char-assign th, table.char-assign td, table.career-skills-tbl th, table.career-skills-tbl td { vertical-align: middle; }
+.sk-adv-ctl { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sk-pips { display: inline-flex; gap: 3px; flex-shrink: 0; }
 .sk-pip { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line); background: #fff; padding: 0; cursor: pointer; }
 .sk-pip.on { background: var(--accent); border-color: var(--accent); }
 .sk-pip[disabled] { opacity: 0.4; cursor: not-allowed; }
@@ -360,7 +366,7 @@ tr.career-sk { background: #f9efcf; }
 
 @media (max-width: 1100px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
-  nav { flex-direction: row; flex-wrap: wrap; position: static; }
+  nav { flex-direction: row; flex-wrap: wrap; position: sticky; top: 0; z-index: 10; background: var(--bg); padding: 6px 0; }
   .nav-sep { display: none; }
   .cols { grid-template-columns: 1fr; }
   .sheet-chars-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -399,10 +405,10 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 
 @media screen and (max-width: 700px) {
   body { font-size: 16px; }
-  header { position: relative; padding: 8px 12px; }
-  .brand { font-size: 18px; }
-  .brand small { font-size: 14px; }
-  .menu-toggle { display: inline-block; min-width: 44px; min-height: 44px; font-size: 20px; padding: 0; }
+  header { position: relative; padding: 8px 10px; gap: 6px; }
+  .brand { font-size: 17px; white-space: nowrap; }
+  .brand small { display: none; }
+  .menu-toggle { display: inline-block; min-width: 40px; min-height: 40px; font-size: 20px; padding: 0; }
   header .actions { display: none; position: absolute; top: 100%; right: 8px; z-index: 20; flex-direction: column; gap: 4px; width: 210px;
     padding: 6px; background: #fffaf0; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px #0008; }
   header .actions.open { display: flex; }
@@ -417,13 +423,14 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   .vault-char-row { flex-direction: column; align-items: stretch; }
   .vault-char-ctl { justify-content: flex-end; }
   .vault-connect-row { flex-direction: column; }
-  .vault-btn { min-height: 36px; padding: 4px 8px; font-size: 12px; }
+  .vault-btn, .sheet-jump-btn, .theme-btn { min-height: 36px; padding: 4px 8px; font-size: 12px; }
   .lookup-grid { grid-template-columns: 1fr; max-height: 60vh; }
   .lookup-count { margin-left: 0; width: 100%; }
   nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; position: sticky; top: 0; z-index: 10; gap: 6px; padding: 8px 10px;
     background: var(--bg); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   nav::-webkit-scrollbar { display: none; }
   .step { flex: 0 0 auto; white-space: nowrap; border-radius: 20px; padding: 9px 14px; gap: 6px; font-size: 14px; }
+  .step.step-sheet { position: sticky; right: 0; z-index: 2; border-color: var(--accent2); box-shadow: -8px 0 12px var(--bg); }
   main { border-radius: 0; padding: 12px; box-shadow: none; }
   h1 { font-size: 24px; }
   .box { padding: 10px 12px; border-radius: 8px; }
@@ -445,8 +452,12 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   table.char-assign th, table.char-assign td { padding: 6px 3px; vertical-align: middle; }
   table.char-assign tr:first-child th { font-size: 12px; line-height: 1.15; }
   table.char-assign td:nth-child(4) { white-space: nowrap; }
-  table.char-assign .btn.sm { min-width: 36px; padding: 4px 0; }
+  table.char-assign .btn.sm, .pm-ctl .btn.sm { min-width: 32px; min-height: 32px; padding: 0; font-size: 16px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
   table.char-assign select, table.char-assign input.num { width: 56px; padding: 4px 2px; }
+  table.career-skills-tbl th, table.career-skills-tbl td { padding: 6px 4px; }
+  table.career-skills-tbl td:first-child select, table.career-skills-tbl td:first-child input.spec { width: 100%; max-width: 145px; }
+  table.career-skills-tbl td:nth-child(3) { white-space: nowrap; }
+  .sk-adv-ctl { gap: 4px 6px; }
 
   .grid2 > label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; margin: 0; }
   .grid2 > label > .lbl-t { grid-column: 1 / -1; }
@@ -782,6 +793,7 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 <header class="no-print">
   <div class="brand"><span class="sigil">☩</span> Character <small>Creator</small></div>
   <div class="header-right">
+    <button type="button" id="sheetJumpBtn" class="btn sheet-jump-btn" data-act="go" data-arg="sheet" title="Go to Character Sheet">📋 Sheet</button>
     <button type="button" id="themeToggleBtn" class="btn theme-btn" data-act="toggleTheme" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">🌙</button>
     <button type="button" id="vaultToggleBtn" class="btn vault-btn" data-act="toggleVault">☁ Characters</button>
     <button class="btn menu-toggle" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">☰</button>
@@ -2916,7 +2928,7 @@ function viewChars() {
     } else rollCell = "–";
     const isCareer = careerChars.includes(ch);
     const b = S.charBonus[ch] || 0;
-    const bonusCell = isCareer && limit ? `${btn("charBonus", "−", `${ch}|-1`, "sm", b <= 0)} <b>${b}</b> ${btn("charBonus", "+", `${ch}|1`, "sm", used >= limit)}` : "";
+    const bonusCell = isCareer && limit ? `<div class="pm-ctl">${btn("charBonus", "−", `${ch}|-1`, "sm", b <= 0)}<b class="pm-val tabular-nums">${b}</b>${btn("charBonus", "+", `${ch}|1`, "sm", used >= limit)}</div>` : "";
     return `<tr class="${isCareer ? "hl" : ""}"><th title="${CHAR_NAMES[ch]}">${ch}</th><td>${rollCell}</td><td>+${sp.mods[ch]}</td>
       <td>${bonusCell}</td><td><b>${D.chars[ch].initial ?? "–"}</b></td><td>${D.chars[ch].bonus ?? ""}</td></tr>`;
   }).join("");
@@ -2966,7 +2978,7 @@ function viewSkills() {
     }).join("");
     return `<tr><td>${choiceWidget(s.entry, `careerSkillChoice.${s.index}`)}</td>
       <td>${info ? info.char : ""}${info && info.advanced ? " <span class='tag'>adv</span>" : ""}</td>
-      <td><div class="sk-adv-ctl"><span class="sk-pips">${pips}</span>${btn("careerAdv", "−", `${n}|-1`, "sm", !n || a <= 0)} <b>${a}</b> ${btn("careerAdv", "+", `${n}|1`, "sm", !n || !isResolved(n) || a >= cap || used >= 8)}</div></td>
+      <td><div class="sk-adv-ctl"><span class="sk-pips">${pips}</span><span class="pm-ctl">${btn("careerAdv", "−", `${n}|-1`, "sm", !n || a <= 0)}<b class="pm-val tabular-nums">${a}</b>${btn("careerAdv", "+", `${n}|1`, "sm", !n || !isResolved(n) || a >= cap || used >= 8)}</span></div></td>
       <td class="sk-roll">${n && isResolved(n) ? `<b>${val(n) ?? ""}</b>` : ""}</td></tr>`;
   }).join("");
   const langs = sp.languages.map((l) => `${esc(l)} <b>${val(l)}</b>`).join(", ");
@@ -2975,7 +2987,7 @@ function viewSkills() {
     <div class="cols">
       ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
       ${section("skills.career", "Career Skills — assign 8 Advances", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (used / 8) * 100)}%"></div></div><p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
-        <table class="grid"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table>`, { count: `${used}/8` })}
+        <table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table>`, { count: `${used}/8` })}
     </div>`;
 }
 
@@ -3898,7 +3910,7 @@ function viewAdvance() {
   const skillRows = careerEntries.map((e) => {
     const ch = parseChoice(e.entry);
     const key = `${e.level}.${e.index}`;
-    const chosen = S._advChoice && S._advChoice[key];
+    const chosen = getPath(S, `_advChoice.${key}`);
     let name = ch.fixed || (e.level === 1 ? resolvedCareerSkills(S)[e.index]?.name : null) || chosen;
     if (seen.has(e.entry + e.level)) return "";
     seen.add(e.entry + e.level);
@@ -3924,7 +3936,7 @@ function viewAdvance() {
   const talentRows = careerTalentEntries(S).map((e, i) => {
     const ch = parseChoice(e.entry);
     const key = `t${i}`;
-    const name = ch.fixed || (S._advChoice && S._advChoice[key]);
+    const name = ch.fixed || getPath(S, `_advChoice.${key}`);
     const count = name ? talentCount(S, skillBase(name)) : 0;
     const info = findTalent(e.entry);
     const blocked = name && talentCount(S, skillBase(name)) >= talentStackLimit(name);
@@ -4375,11 +4387,14 @@ function render() {
     const mark = stepNavMark(k);
     const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
     const hiddenCls = isHidden(k) ? " step-hidden" : "";
-    return `${sep}<button class="step ${k === step ? "active" : ""}${hiddenCls}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${mark}</button>`;
+    const sheetCls = k === "sheet" ? " step-sheet" : "";
+    return `${sep}<button class="step ${k === step ? "active" : ""}${hiddenCls}${sheetCls}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${mark}</button>`;
   }).join("");
   const visibleSteps = STEPS.filter(([k]) => !isHidden(k));
   const idx = visibleSteps.findIndex(([k]) => k === step);
   const stepIssues = issues(S, step);
+  const sheetBtn = document.getElementById("sheetJumpBtn");
+  if (sheetBtn) sheetBtn.classList.toggle("active", step === "sheet");
   renderVaultDrawerIntoDom();
   renderGlobalLookupIntoDom();
   document.getElementById("nav").innerHTML = nav;
