@@ -424,7 +424,6 @@ details.sec:not([open]) > summary::after { content: "▸"; }
     background: var(--bg); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   nav::-webkit-scrollbar { display: none; }
   .step { flex: 0 0 auto; white-space: nowrap; border-radius: 20px; padding: 9px 14px; gap: 6px; font-size: 14px; }
-  .step.step-sheet { position: sticky; right: 0; z-index: 2; border-color: var(--accent2); box-shadow: -8px 0 12px var(--bg); }
   main { border-radius: 0; padding: 12px; box-shadow: none; }
   h1 { font-size: 24px; }
   .box { padding: 10px 12px; border-radius: 8px; }
