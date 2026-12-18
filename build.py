@@ -43,6 +43,9 @@ def load_data():
             for key in ("skills", "talents", "trappings"):
                 lvl[key] = [re.sub(r"(\w)([-/]) (\w)", r"\1\2\3", re.sub(r"\s+", " ", x)).strip(" .")
                             for x in lvl[key] if x.strip(" .")]
+    for t in data["talents"]:
+        if isinstance(t.get("desc"), str):
+            t["desc"] = re.sub(r"\s*Number of Spells currently known\b.*$", "", t["desc"]).strip()
     for t in data["gear"]:
         for r in t["rows"]:
             for k, v in list(r.items()):
