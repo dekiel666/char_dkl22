@@ -533,6 +533,7 @@ function serializeCampaignForCloud(cmp) {
     party: slimParty,
     secrets: cmp.secrets || {},
     hiddenTalents: cmp.hiddenTalents || {},
+    corruptionData: cmp.corruptionData || {},
   };
   return {
     id: cmp.id,
@@ -689,6 +690,7 @@ async function createGmCampaign(name, gmName, password) {
     party: [],
     secrets: {},
     hiddenTalents: {},
+    corruptionData: {},
   };
   list.unshift(cmp);
   saveGmCampaigns(list);
@@ -770,6 +772,33 @@ function toggleGmHiddenTalent(charKey, talentName) {
     else delete cmp.hiddenTalents[charKey];
   });
 }
+function getGmCorruptionRecord(charKey) {
+  const cmp = getActiveGmCampaign();
+  const raw = cmp?.corruptionData?.[charKey];
+  return {
+    secretOffset: Number.isFinite(+raw?.secretOffset) ? Math.trunc(+raw.secretOffset) : 0,
+    log: Array.isArray(raw?.log) ? raw.log : [],
+    mutations: Array.isArray(raw?.mutations) ? raw.mutations : [],
+  };
+}
+function updateGmCorruptionRecord(charKey, mutator) {
+  updateActiveGmCampaign((cmp) => {
+    cmp.corruptionData = cmp.corruptionData && typeof cmp.corruptionData === "object" ? cmp.corruptionData : {};
+    const cur = getGmCorruptionRecord(charKey);
+    const next = {
+      secretOffset: cur.secretOffset,
+      log: cur.log.slice(),
+      mutations: cur.mutations.slice(),
+    };
+    mutator(next);
+    next.secretOffset = Math.trunc(+next.secretOffset || 0);
+    if (next.secretOffset === 0 && !next.log.length && !next.mutations.length) {
+      delete cmp.corruptionData[charKey];
+    } else {
+      cmp.corruptionData[charKey] = next;
+    }
+  });
+}
 
 /* ---------- GM Multi-Vault Party Manager (Scoped to Active Campaign) ---------- */
 function loadGmParty() {
@@ -836,6 +865,9 @@ function gmRemovePlayerVault(slotId) {
     updateActiveGmCampaign((cmp) => {
       if (cmp.hiddenTalents) {
         Object.keys(cmp.hiddenTalents).forEach((k) => { if (k.startsWith(`${slot.vaultId}:`)) delete cmp.hiddenTalents[k]; });
+      }
+      if (cmp.corruptionData) {
+        Object.keys(cmp.corruptionData).forEach((k) => { if (k.startsWith(`${slot.vaultId}:`)) delete cmp.corruptionData[k]; });
       }
     });
   }

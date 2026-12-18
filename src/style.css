@@ -708,6 +708,17 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .gm-secret-quick input.num::-webkit-inner-spin-button,
 .gm-secret-quick input.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .gm-secret-reveal { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-corr-source-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gm-corr-source-row input[type="text"] { flex: 1 1 180px; min-width: 0; font-size: 12.5px; padding: 3px 6px; }
+.gm-mut-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+.gm-mut-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 5px 8px; font-size: 12.5px; }
+.gm-mut-info { min-width: 0; }
+.gm-mut-ctl { display: inline-flex; gap: 4px; flex-shrink: 0; }
+.gm-mut-phys { background: #fbe4df; color: #6e1c14; font-weight: 700; }
+.gm-mut-mental { background: #efe3f8; color: #4c1d73; font-weight: 700; }
+.gm-mut-add { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.gm-mut-add select { font-size: 12.5px; padding: 3px 5px; }
+.gm-mut-add input[type="text"] { flex: 1 1 110px; min-width: 0; font-size: 12.5px; padding: 3px 6px; }
 .gm-inspect-banner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 
 /* ---------- Role Picker, GM Lock & Multi-Vault Manager ---------- */
@@ -928,9 +939,12 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   html[data-theme="dark"] .gm-skill-pill,
   html[data-theme="dark"] .gm-lang-pill,
   html[data-theme="dark"] .gm-tal-item,
+  html[data-theme="dark"] .gm-mut-row,
   html[data-theme="dark"] .gm-tb-pill,
   html[data-theme="dark"] .gm-init-pill,
   html[data-theme="dark"] .gm-ap-pill { background: #2a241e; border-color: #42382e; }
+  html[data-theme="dark"] .gm-mut-phys { background: #421f1c; color: #f6b2a6; }
+  html[data-theme="dark"] .gm-mut-mental { background: #362049; color: #e6c8ff; }
   html[data-theme="dark"] .gm-ap-pill.shield { background: #3b2f1c; border-color: var(--accent2); color: #f6e7c4; }
   html[data-theme="dark"] .gm-skill-pill b,
   html[data-theme="dark"] .gm-lang-pill b { color: #f27c6d; }

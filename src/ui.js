@@ -14,7 +14,7 @@
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
    rosterCreateNew, rosterDuplicateById, rosterDeleteById,
    validateCharacterJson, findImportMatch, rosterUpsertImported, getGmSecretDamage, setGmSecretDamage,
-   getGmHiddenTalents, toggleGmHiddenTalent,
+   getGmHiddenTalents, toggleGmHiddenTalent, getGmCorruptionRecord, updateGmCorruptionRecord,
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, isGmUnlocked, lockGmCampaign,
    createGmCampaign, unlockGmCampaign, changeGmCampaignPassword, deleteGmCampaign,
    gmHubState, getGmHubCode, setGmHubCode, syncGmCampaignsFromCloud,
@@ -43,6 +43,7 @@ let gmUi = {
   xpNote: "",
   xpTarget: "all",
   secretInputs: {},
+  corrInputs: {},
   singleXpInputs: {},
   inspectSlotId: null,
   newVaultCode: "",
@@ -2240,6 +2241,97 @@ function renderGmCombatCard(p) {
     </div>
   </article>`;
 }
+function renderGmCorruptionCard(p) {
+  const { slotId, slot, secretKey, st, D } = p;
+  const curC = Math.max(0, st.corruption || 0);
+  const corrMax = bonus(D.chars?.T?.current || 0) + bonus(D.chars?.WP?.current || 0);
+  const rec = getGmCorruptionRecord(secretKey);
+  const secretOff = rec.secretOffset || 0;
+  const secretC = Math.max(0, curC + secretOff);
+  const visPct = corrMax > 0 ? Math.min(100, Math.round((curC / corrMax) * 100)) : (curC > 0 ? 100 : 0);
+  const secPct = corrMax > 0 ? Math.min(100, Math.round((secretC / corrMax) * 100)) : (secretC > 0 ? 100 : 0);
+  const visCls = corrMax > 0 && curC >= corrMax ? " over" : corrMax > 0 && curC >= Math.ceil(corrMax * 0.6) ? " near" : "";
+  const secCls = corrMax > 0 && secretC >= corrMax ? " over" : corrMax > 0 && secretC >= Math.ceil(corrMax * 0.6) ? " near" : "";
+  const overThresh = corrMax > 0 && secretC >= corrMax;
+  const deltaTxt = secretOff > 0 ? `+${secretOff}` : secretOff < 0 ? `−${Math.abs(secretOff)}` : "0";
+  const inp = gmUi.corrInputs[slotId] || { amt: "", note: "", mutType: "Physical", mutName: "", mutEffect: "" };
+  const mutRows = rec.mutations.length
+    ? rec.mutations.map((m, i) => `<div class="gm-mut-row">
+        <div class="gm-mut-info">
+          <span class="tag ${m.type === "Mental" ? "gm-mut-mental" : "gm-mut-phys"}">${esc(m.type || "Physical")}</span>
+          <b>${esc(m.name)}</b>${m.revealed ? ` <span class="tag gm-src-tag">Revealed</span>` : ""}
+          ${m.effect ? `<div class="small muted">${esc(m.effect)}</div>` : ""}
+        </div>
+        <div class="gm-mut-ctl">
+          ${m.revealed ? "" : btn("gmRevealMutation", "Reveal", `${slotId}|${i}`, "sm")}
+          ${btn("gmRemoveMutation", "×", `${encodeURIComponent(secretKey)}|${i}`, "sm")}
+        </div>
+      </div>`).join("")
+    : `<p class="small muted" style="margin:2px 0">No mutations recorded.</p>`;
+  const logIndexed = rec.log.map((e, idx) => ({ e, idx })).reverse();
+  const logRows = logIndexed.length
+    ? logIndexed.map(({ e, idx }) => `<tr>
+        <td class="${e.delta > 0 ? "warn" : e.delta < 0 ? "ok" : "muted"} tabular-nums" style="white-space:nowrap">${e.delta > 0 ? `+${e.delta}` : e.delta < 0 ? `−${Math.abs(e.delta)}` : "Note"}</td>
+        <td>${esc(e.source || "—")}${e.ts ? ` <span class="muted">${esc(fmtShortTime(e.ts))}</span>` : ""}</td>
+        <td class="xp-act-cell">${btn("gmDeleteCorrLog", "×", `${encodeURIComponent(secretKey)}|${idx}`, "sm")}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="3" class="muted">No corruption sources logged yet.</td></tr>`;
+  return `<article class="gm-combat-card gm-corr-card${secretOff !== 0 || overThresh ? " has-secret" : ""}">
+    <div class="gm-card-head">
+      <div class="gm-card-title">
+        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
+        <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Threshold (TB+WPB): <b>${corrMax}</b></div>
+      </div>
+      <div class="gm-combat-badges">
+        ${overThresh ? `<span class="crit-pill"><b>Mutation Test!</b></span>` : ""}
+        <span class="gm-tb-pill">Max <b>${corrMax}</b></span>
+      </div>
+    </div>
+    <div class="gm-combat-hp">
+      <div class="gm-hp-row">
+        <span class="small"><b>Visible Corruption:</b> <span class="tabular-nums">${curC} / ${corrMax}</span></span>
+        ${secretOff !== 0 ? `<span class="gm-secret-badge tabular-nums">Secret Corr: <b>${secretC}/${corrMax}</b> (${deltaTxt})</span>` : `<span class="small muted">No hidden corruption</span>`}
+      </div>
+      <div class="trap-enc-bar"><div class="trap-enc-fill${visCls}" style="width:${visPct}%"></div></div>
+      ${secretOff !== 0 ? `<div class="trap-enc-bar gm-secret-bar" title="True GM Corruption"><div class="trap-enc-fill${secCls}" style="width:${secPct}%"></div></div>` : ""}
+    </div>
+    <div class="gm-secret-ctl">
+      <div class="gm-secret-quick">
+        <span class="small muted">Secret:</span>
+        ${btn("gmCorrQuick", "+1", `${slotId}|1`, "sm")}
+        ${btn("gmCorrQuick", "+2", `${slotId}|2`, "sm")}
+        ${btn("gmCorrQuick", "−1", `${slotId}|-1`, "sm")}
+        <input type="number" class="num" min="1" data-gm-corr-f="${esc(slotId)}|amt" value="${esc(inp.amt)}" placeholder="Amount">
+        ${btn("gmCorrApply", "+ Corr", `${slotId}|add`, "sm")}
+        ${btn("gmCorrApply", "− Corr", `${slotId}|sub`, "sm")}
+      </div>
+      <div class="gm-corr-source-row">
+        <input type="text" data-gm-corr-f="${esc(slotId)}|note" value="${esc(inp.note)}" placeholder="Where corruption came from (e.g. Warpstone idol, Dark ritual)…">
+        ${btn("gmCorrLogOnly", "+ Log Note", slotId, "sm")}
+      </div>
+      <div class="gm-secret-reveal">
+        ${btn("gmRevealCorr", "Reveal / Sync to Player", slotId, "sm primary", secretOff === 0)}
+        ${secretOff !== 0 ? btn("gmClearCorr", "Discard", encodeURIComponent(secretKey), "sm") : ""}
+      </div>
+    </div>
+    <div class="gm-section">
+      <div class="gm-sec-lbl">Mutations (${rec.mutations.length})</div>
+      <div class="gm-mut-list">${mutRows}</div>
+      <div class="gm-mut-add">
+        <select data-gm-corr-f="${esc(slotId)}|mutType">${opt("Physical", "Physical", (inp.mutType || "Physical") === "Physical")}${opt("Mental", "Mental", inp.mutType === "Mental")}</select>
+        <input type="text" data-gm-corr-f="${esc(slotId)}|mutName" value="${esc(inp.mutName)}" placeholder="Mutation name">
+        <input type="text" data-gm-corr-f="${esc(slotId)}|mutEffect" value="${esc(inp.mutEffect)}" placeholder="Effect / notes">
+        ${btn("gmAddMutation", "+ Add", slotId, "sm")}
+      </div>
+    </div>
+    <div class="gm-section">
+      <details class="gm-xp-log"${rec.log.length > 0 && rec.log.length <= 3 ? " open" : ""}>
+        <summary class="small">Corruption Sources &amp; Notes (${rec.log.length})</summary>
+        <div class="gm-xp-log-wrap"><table class="grid small"><tr><th>Δ</th><th>Source / Note</th><th></th></tr>${logRows}</table></div>
+      </details>
+    </div>
+  </article>`;
+}
 function renderGmVaultsManager(party) {
   const rows = party.length
     ? party.map((p) => {
@@ -2295,6 +2387,7 @@ function viewGmApp() {
       <button type="button" class="chip-btn${gmUi.tab === "party" ? " active" : ""}" data-act="gmTab" data-arg="party">📊 Party Overview</button>
       <button type="button" class="chip-btn${gmUi.tab === "xp" ? " active" : ""}" data-act="gmTab" data-arg="xp">★ XP &amp; Audit</button>
       <button type="button" class="chip-btn${gmUi.tab === "combat" ? " active" : ""}" data-act="gmTab" data-arg="combat">⚔ Combat &amp; Secret HP</button>
+      <button type="button" class="chip-btn${gmUi.tab === "corruption" ? " active" : ""}" data-act="gmTab" data-arg="corruption">☣ Corruption</button>
       <button type="button" class="chip-btn${gmUi.tab === "vaults" ? " active" : ""}" data-act="gmTab" data-arg="vaults">🔗 Player Vaults (${party.length})</button>
     </div>
     <div class="gm-sync-row">
@@ -2320,6 +2413,11 @@ function viewGmApp() {
     return `<h1>GM View — Combat</h1>${topBar}
       <p class="small muted">Sorted by Initiative. Secret damage is stored privately in GM mode — players' Firebase vaults stay untouched until you click <b>Reveal / Sync to Player</b>.</p>
       ${sorted.length ? `<div class="gm-combat-grid">${sorted.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from linked vaults yet. Click <b>↻ Sync All Vaults</b>.</p></div>`}`;
+  }
+  if (gmUi.tab === "corruption") {
+    return `<h1>GM View — Corruption &amp; Mutations</h1>${topBar}
+      <p class="small muted">Track hidden Corruption points, sources, and Mutations privately in GM mode. Players' sheets remain unchanged until you click <b>Reveal / Sync to Player</b>.</p>
+      ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmCorruptionCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from linked vaults yet. Click <b>↻ Sync All Vaults</b>.</p></div>`}`;
   }
   if (gmUi.tab === "xp") {
     const targetOpts = `<option value="all"${gmUi.xpTarget === "all" ? " selected" : ""}>All Party (${activeParty.length})</option>`
@@ -3603,7 +3701,7 @@ const ACTIONS = {
     }).catch((err) => showToast(err.message || String(err), "error"));
   },
   gmTab: (tab) => {
-    gmUi.tab = ["overview", "party", "xp", "combat", "vaults"].includes(tab) ? tab : "overview";
+    gmUi.tab = ["overview", "party", "xp", "combat", "corruption", "vaults"].includes(tab) ? tab : "overview";
     gmUi.inspectSlotId = null;
   },
   gmAddVault: () => {
@@ -3781,6 +3879,120 @@ const ACTIONS = {
       render();
     });
   },
+  gmCorrQuick: (arg) => {
+    const [slotId, deltaStr] = arg.split("|");
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.secretKey) return;
+    const delta = Math.trunc(+deltaStr || 0);
+    if (!delta) return;
+    const inp = gmUi.corrInputs[slotId] || {};
+    const note = String(inp.note || "").trim();
+    updateGmCorruptionRecord(row.secretKey, (rec) => {
+      rec.secretOffset += delta;
+      if (note) rec.log.push({ delta, source: note, ts: Date.now() });
+    });
+    if (note && gmUi.corrInputs[slotId]) gmUi.corrInputs[slotId].note = "";
+  },
+  gmCorrApply: (arg) => {
+    const [slotId, mode] = arg.split("|");
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.secretKey) return;
+    const inp = gmUi.corrInputs[slotId] || {};
+    const amt = Math.trunc(Math.abs(+inp.amt || 0));
+    if (amt <= 0) { showToast("Enter a positive Corruption amount.", "error"); return; }
+    const delta = mode === "sub" ? -amt : amt;
+    const note = String(inp.note || "").trim();
+    updateGmCorruptionRecord(row.secretKey, (rec) => {
+      rec.secretOffset += delta;
+      rec.log.push({ delta, source: note || (delta > 0 ? "Secret corruption gain" : "Corruption reduced"), ts: Date.now() });
+    });
+    gmUi.corrInputs[slotId] = Object.assign({}, inp, { amt: "", note: "" });
+  },
+  gmCorrLogOnly: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.secretKey) return;
+    const inp = gmUi.corrInputs[slotId] || {};
+    const note = String(inp.note || "").trim();
+    if (!note) { showToast("Enter a corruption source or note first.", "error"); return; }
+    updateGmCorruptionRecord(row.secretKey, (rec) => {
+      rec.log.push({ delta: 0, source: note, ts: Date.now() });
+    });
+    gmUi.corrInputs[slotId] = Object.assign({}, inp, { note: "" });
+  },
+  gmClearCorr: (encKey) => {
+    const key = decodeURIComponent(encKey);
+    updateGmCorruptionRecord(key, (rec) => { rec.secretOffset = 0; });
+    showToast("Hidden corruption offset discarded.", "info");
+  },
+  gmRevealCorr: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.charId || !row.secretKey) return;
+    const rec = getGmCorruptionRecord(row.secretKey);
+    if (!rec.secretOffset) return;
+    const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
+    migrateState(st);
+    const nextC = Math.max(0, (st.corruption || 0) + rec.secretOffset);
+    st.corruption = nextC;
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      updateGmCorruptionRecord(row.secretKey, (r) => { r.secretOffset = 0; });
+      showToast(`Synced ${st.name || "Character"} Corruption to ${nextC}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to sync Corruption: ${err.message || err}`, "error");
+      render();
+    });
+  },
+  gmDeleteCorrLog: (arg) => {
+    const [encKey, idxStr] = arg.split("|");
+    const key = decodeURIComponent(encKey);
+    const idx = +idxStr;
+    updateGmCorruptionRecord(key, (rec) => { rec.log.splice(idx, 1); });
+  },
+  gmAddMutation: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.secretKey) return;
+    const inp = gmUi.corrInputs[slotId] || {};
+    const name = String(inp.mutName || "").trim();
+    if (!name) { showToast("Enter a mutation name.", "error"); return; }
+    updateGmCorruptionRecord(row.secretKey, (rec) => {
+      rec.mutations.push({
+        type: inp.mutType === "Mental" ? "Mental" : "Physical",
+        name,
+        effect: String(inp.mutEffect || "").trim(),
+        revealed: false,
+        ts: Date.now(),
+      });
+    });
+    gmUi.corrInputs[slotId] = Object.assign({}, inp, { mutName: "", mutEffect: "" });
+    showToast(`Added mutation "${name}".`, "ok");
+  },
+  gmRemoveMutation: (arg) => {
+    const [encKey, idxStr] = arg.split("|");
+    const key = decodeURIComponent(encKey);
+    const idx = +idxStr;
+    updateGmCorruptionRecord(key, (rec) => { rec.mutations.splice(idx, 1); });
+  },
+  gmRevealMutation: (arg) => {
+    const [slotId, idxStr] = arg.split("|");
+    const idx = +idxStr;
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.charId || !row.secretKey) return;
+    const rec = getGmCorruptionRecord(row.secretKey);
+    const mut = rec.mutations[idx];
+    if (!mut) return;
+    const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
+    migrateState(st);
+    const line = `[Mutation — ${mut.type || "Physical"}] ${mut.name}${mut.effect ? `: ${mut.effect}` : ""}`;
+    st.characterNotes = st.characterNotes ? `${st.characterNotes}\n${line}` : line;
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      updateGmCorruptionRecord(row.secretKey, (r) => { if (r.mutations[idx]) r.mutations[idx].revealed = true; });
+      showToast(`Revealed mutation "${mut.name}" to ${st.name || "Character"}'s Character Notes.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to sync mutation: ${err.message || err}`, "error");
+      render();
+    });
+  },
   exportExcel: async () => {
     if (!baseChars(S)) { alert("Complete Species, Career and Characteristics before exporting."); return; }
     try {
@@ -3899,6 +4111,11 @@ document.addEventListener("input", (ev) => {
     gmUi.secretInputs[el.dataset.gmSec] = el.value;
     return;
   }
+  if (el.dataset.gmCorrF) {
+    const [slotId, field] = el.dataset.gmCorrF.split("|");
+    gmUi.corrInputs[slotId] = Object.assign({ amt: "", note: "", mutType: "Physical", mutName: "", mutEffect: "" }, gmUi.corrInputs[slotId], { [field]: el.value });
+    return;
+  }
   if (el.dataset.gmXpAmt) {
     const id = el.dataset.gmXpAmt;
     gmUi.singleXpInputs[id] = Object.assign({ amt: "", note: "" }, gmUi.singleXpInputs[id], { amt: el.value });
@@ -3949,6 +4166,11 @@ document.addEventListener("change", (ev) => {
   const el = ev.target;
   if (el.dataset.shop === "table") { shopFilter.table = el.value; shopFilter.cat = "All"; shopFilter.all = false; render(); return; }
   if (el.dataset.gm) { gmUi[el.dataset.gm] = el.value; return; }
+  if (el.dataset.gmCorrF) {
+    const [slotId, field] = el.dataset.gmCorrF.split("|");
+    gmUi.corrInputs[slotId] = Object.assign({ amt: "", note: "", mutType: "Physical", mutName: "", mutEffect: "" }, gmUi.corrInputs[slotId], { [field]: el.value });
+    return;
+  }
   if (el.dataset.actChange) { ACTIONS[el.dataset.actChange](el.dataset.arg ?? el.value, el); render(); return; }
   if (el.dataset.bind) { applyBind(el); if (el.dataset.rerender !== undefined || el.tagName === "SELECT") render(); else save(); }
 });
