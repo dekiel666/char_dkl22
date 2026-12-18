@@ -528,7 +528,7 @@ function viewChars() {
       <div class="trap-enc-bar step-prog"><div class="trap-enc-fill${pointsSum > 100 ? " over" : ""}" style="width:${Math.min(100, pointsSum)}%"></div></div>` : ""}
     ${limit ? `<p>Career points used: <b>${used} / ${limit}</b> (Career Characteristics: ${careerChars.join(", ")})</p>
       <div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.round((used / limit) * 100)}%"></div></div>` : ""}
-    <table class="grid char-assign"><tr><th></th><th>${rollCol}</th><th>Species</th><th>Career bonus</th><th>Total</th><th>Bonus</th></tr>${rows}</table></div>`;
+    <div class="tbl-scroll"><table class="grid char-assign"><tr><th></th><th>${rollCol}</th><th>Species</th><th>Career bonus</th><th>Total</th><th>Bonus</th></tr>${rows}</table></div></div>`;
 }
 
 /* ---------- step: skills ---------- */
@@ -568,7 +568,7 @@ function viewSkills() {
     <div class="cols">
       ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
       ${section("skills.career", "Career Skills — assign 8 Advances", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (used / 8) * 100)}%"></div></div><p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
-        <table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table>`, { count: `${used}/8` })}
+        <div class="tbl-scroll"><table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table></div>`, { count: `${used}/8` })}
     </div>`;
 }
 
@@ -1600,8 +1600,8 @@ function viewAdvance() {
       Allow non-career purchases (double cost for Characteristics/Skills; normally via Training / Unusual Learning Endeavours)</label>`,
       { count: need ? `${S.ticks}/${need} ticks` : "top level" })}
     <div class="cols">
-      ${section("adv.chars", "Characteristics", `<table class="grid adv-table"><tr><th></th><th>Value</th><th>Adv</th><th>Cost</th><th></th></tr>${charRows}</table>`, { mobileOpen: false })}
-      ${section("adv.skills", `Career Skills (levels 1–${S.careerLevel})`, `<table class="grid adv-table adv-skills"><tr><th>Lvl</th><th>Skill</th><th>Adv</th><th>Value</th><th>Cost</th><th></th></tr>${skillRows}${talentSkillRows}</table>${nonCareer}`, { mobileOpen: false })}
+      ${section("adv.chars", "Characteristics", `<div class="tbl-scroll"><table class="grid adv-table"><tr><th></th><th>Value</th><th>Adv</th><th>Cost</th><th></th></tr>${charRows}</table></div>`, { mobileOpen: false })}
+      ${section("adv.skills", `Career Skills (levels 1–${S.careerLevel})`, `<div class="tbl-scroll"><table class="grid adv-table adv-skills"><tr><th>Lvl</th><th>Skill</th><th>Adv</th><th>Value</th><th>Cost</th><th></th></tr>${skillRows}${talentSkillRows}</table></div>${nonCareer}`, { mobileOpen: false })}
     </div>
     <div class="cols">
       ${section("adv.talents", "Career Talents", `<ul class="tal-card-list adv-tal-list">${talentCards}</ul>`, { count: `${careerTalentEntries(S).length} available`, mobileOpen: false })}
@@ -1774,7 +1774,7 @@ function viewDevApp() {
     <div class="box">
       <h3>GM Campaigns Admin (${campaigns.length})</h3>
       <p class="small muted">Shared Firebase GM Directory Code: <code class="vault-code-val">${esc(getGmHubCode())}</code> (${esc(gmHubState.status)}) ${btn("gmRefreshCampaigns", "↻ Sync Hub", "", "sm")}</p>
-      <table class="grid small"><tr><th>Campaign</th><th>Vaults</th><th>Secrets</th><th>Actions</th></tr>${cmpRows}</table>
+      <div class="tbl-scroll"><table class="grid small"><tr><th>Campaign</th><th>Vaults</th><th>Secrets</th><th>Actions</th></tr>${cmpRows}</table></div>
       ${resetCmpBox}
     </div>
     <div class="box">
@@ -2131,27 +2131,27 @@ function renderGmPartyOverviewTab(activeParty) {
     <div class="box">
       <h3>Top 10 Skills Overall</h3>
       <p class="small muted">Strongest party skills ranked by highest member score (excluding Languages).</p>
-      <table class="grid compact">
+      <div class="tbl-scroll"><table class="grid compact">
         <tr><th>#</th><th>Skill</th><th>Best in Party</th><th>Avg</th></tr>
         ${renderRows(top10, false)}
-      </table>
+      </table></div>
     </div>
     <div class="box">
       <h3>Lowest 10 Skills Overall</h3>
       <p class="small muted">Party weak spots — Basic skills with the lowest best-in-party score.</p>
-      <table class="grid compact">
+      <div class="tbl-scroll"><table class="grid compact">
         <tr><th>#</th><th>Skill</th><th>Best in Party</th><th>Lowest</th><th>Avg</th></tr>
         ${renderRows(lowest10, true)}
-      </table>
+      </table></div>
     </div>
   </div>
   <div class="box" style="margin-top:12px">
     <h3>Advanced Skills Possessed by Party (${advancedSkills.length})</h3>
     <p class="small muted">All Advanced skills trained by at least one party member (alphabetical, excluding spoken Languages).</p>
-    <table class="grid compact">
+    <div class="tbl-scroll"><table class="grid compact">
       <tr><th>Advanced Skill</th><th>Possessed By</th><th>Best</th></tr>
       ${advRows}
-    </table>
+    </table></div>
   </div>`;
 }
 function renderGmXpCard(p) {
