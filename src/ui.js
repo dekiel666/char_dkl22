@@ -14,6 +14,7 @@
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
    rosterCreateNew, rosterDuplicateById, rosterDeleteById,
    validateCharacterJson, findImportMatch, rosterUpsertImported, getGmSecretDamage, setGmSecretDamage,
+   getGmHiddenTalents, toggleGmHiddenTalent,
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, isGmUnlocked, lockGmCampaign,
    createGmCampaign, unlockGmCampaign, changeGmCampaignPassword, deleteGmCampaign,
    gmHubState, getGmHubCode, setGmHubCode, syncGmCampaignsFromCloud,
@@ -58,7 +59,9 @@ let gmUi = {
   lockError: "",
   newPass: "",
   newPass2: "",
+  editXp: null,
 };
+let advEditXp = null;
 let devUi = {
   lockPass: "",
   lockPass2: "",
@@ -859,8 +862,7 @@ function viewGear() {
 function viewBackground() {
   return `<h1>6. Personality and Background ${pg(41)}</h1>
     ${section("bg.ambitions", "Name &amp; Ambitions", `<label class="wide">Name <input data-bind="name" value="${esc(S.name)}"></label>
-    <label class="wide">Personal Short-term Ambition <input data-bind="ambition" value="${esc(S.ambition)}" placeholder="e.g. Pay off my debt to the guild"></label>
-    <label class="wide">Personal Long-term Ambition <input data-bind="longAmbition" value="${esc(S.longAmbition || "")}" placeholder="e.g. Owning my own coaching inn"></label>
+    <label class="wide">Long-term Ambition <input data-bind="ambition" value="${esc(S.ambition)}" placeholder="e.g. Owning your own coaching inn"></label>
     <p class="small">Real progress earns +50 XP per session; achieving it earns +250 XP.</p>
     <label class="wide">Party Ambition <input data-bind="partyAmbition" value="${esc(S.partyAmbition)}" placeholder="Agree this with your group and GM"></label>
     <p class="small">Completing the Party Ambition grants every Character +1 Fate.</p>`)}
@@ -1158,8 +1160,8 @@ function trappingsContainerArt(containers, st, storageLocs, prefs) {
   if (!containers.length) return "";
   return `<div class="trappings-containers-art" aria-label="Containers in use">${containers.map((c) => containerIconSvg(c, st, storageLocs, prefs)).join("")}</div>`;
 }
-function trappingsSheetBlock(st, items, total, encMax, containers) {
-  const prefs = trappingsPrefs();
+function trappingsSheetBlock(st, items, total, encMax, containers, { readonly = false } = {}) {
+  const prefs = Object.assign({}, trappingsPrefs(), readonly ? { quickMove: false } : {});
   const storageLocs = ownedStorageLocations(st);
   const { groups, hiddenCount } = partitionSheetTrappings(st, items, containers, prefs);
   const personGroupsHtml = groups.length
@@ -1173,7 +1175,7 @@ function trappingsSheetBlock(st, items, total, encMax, containers) {
     : `<p class="small muted">${items.length ? "All on-person items are stowed in containers or hidden by filter." : "No trappings."}</p>`;
   return `<h3>Trappings</h3>
     ${trappingEncBarHtml(total, encMax)}
-    ${trappingToolbarHtml(prefs, hiddenCount)}
+    ${readonly ? "" : trappingToolbarHtml(prefs, hiddenCount)}
     <div class="trappings-hybrid${containers.length ? "" : " no-containers"}">
       <div class="trap-person-panel">
         <div class="trap-panel-head"><b>On Person (Worn &amp; Carried)</b></div>
@@ -1250,8 +1252,29 @@ function talentsSheetBlock(talents) {
       ${info?.desc ? `<p class="talent-desc small">${esc(info.desc)}</p>` : ""}</div>`;
   }).join("")}</div>`;
 }
+function readonlyLivePlaySummary(D) {
+  const maxW = D.wounds || 0;
+  const curW = currentWoundsValue(D);
+  const maxF = D.fortune || 0;
+  const availF = Math.max(0, maxF - (S.fortuneSpent || 0));
+  const corr = Math.max(0, S.corruption || 0);
+  const corrMax = bonus(D.chars.T.current || 0) + bonus(D.chars.WP.current || 0);
+  const conds = Object.entries(S.conditions || {}).filter(([, n]) => n > 0)
+    .map(([n, c]) => `<span class="tag gm-cond-tag">${esc(n)}${c > 1 ? ` ×${c}` : ""}</span>`).join(" ");
+  const crits = (S.critWounds || [])
+    .map((c) => `<span class="crit-pill"><b>${esc(c.loc)}:</b> ${esc(c.text)}</span>`).join(" ");
+  return `<div class="live-play-bar no-print">
+    <div class="live-play-top small">
+      <span><b>Live Wounds:</b> <span class="tabular-nums">${curW} / ${maxW}</span></span>
+      <span><b>Fortune:</b> <span class="tabular-nums">${availF} / ${maxF}</span></span>
+      <span><b>Corruption:</b> <span class="tabular-nums${corrMax > 0 && corr >= corrMax ? " warn" : ""}">${corr} / ${corrMax}</span></span>
+      <span><b>Purse:</b> <span class="tabular-nums">${fmtMoney(purse())}</span></span>
+    </div>
+    ${conds || crits ? `<div class="live-cond-chips">${conds}${crits}</div>` : ""}
+  </div>`;
+}
 /** Phone layout of the sheet; the desktop `.sheet` stays the print source. */
-function sheetMobile(D) {
+function sheetMobile(D, { readonly = false } = {}) {
   const c = D.career;
   const lv = D.level;
   const sec = (key, title, body, extra = "") => uiDetails(`sheet.${key}`, `<span>${title}</span>${extra ? `<span class="m-cnt">${extra}</span>` : ""}`,
@@ -1300,7 +1323,7 @@ function sheetMobile(D) {
   const armourHtml = `<div class="m-arm">${armourSilhouette(locs, shieldAp)}<div class="m-arm-list">${armour.length
     ? armour.map((a) => `<div class="m-card"><div class="m-card-top"><b>${esc(a.name)}</b><span class="m-dmg">AP ${esc(a.ap)}</span></div>${a.note ? `<div class="item-note-text small muted">${esc(a.note)}</div>` : ""}<div class="small muted">${esc([armourLocationsLabel(a), a.qualities && a.qualities !== "–" ? a.qualities : ""].filter(Boolean).join(" · "))}</div></div>`).join("")
     : `<p class="small muted">No armour worn.</p>`}</div></div>`;
-  const tPrefs = trappingsPrefs();
+  const tPrefs = Object.assign({}, trappingsPrefs(), readonly ? { quickMove: false } : {});
   const storageLocs = ownedStorageLocations(S);
   const { groups: tGroups, hiddenCount } = partitionSheetTrappings(S, items, containers, tPrefs);
   const mPersonHtml = tGroups.length ? `<div class="m-bag">
@@ -1329,7 +1352,7 @@ function sheetMobile(D) {
     </div>`;
   }).join("");
   const trappings = `${trappingEncBarHtml(total, D.enc)}
-    ${trappingToolbarHtml(tPrefs, hiddenCount)}
+    ${readonly ? "" : trappingToolbarHtml(tPrefs, hiddenCount)}
     ${mPersonHtml}${mContainersHtml}${!mPersonHtml && !mContainersHtml ? `<p class="small muted">No trappings.</p>` : ""}`;
   const M = magicProfile(S, D);
   const spells = S.spells.map(findSpell).filter(Boolean);
@@ -1345,14 +1368,13 @@ function sheetMobile(D) {
   const need = ticksNeeded(S);
   const path = `<ol class="m-path">${c.levels.map((l, i) => `<li class="${i + 1 === S.careerLevel ? "cur" : ""}"><span class="m-dot"></span>${esc(l.title)}<span class="muted small">${esc(`${l.status} ${l.standing}`)}</span></li>`).join("")}</ol>
     <p class="small muted">Advancement ticks: ${S.ticks}${need ? ` / ${need}` : ""}${S.careerHistory.length ? ` · Previous careers: ${S.careerHistory.map(esc).join(", ")}` : ""}</p>`;
-  const amb = `<p><b>Short-term:</b> ${esc(S.ambition) || "<span class='muted'>—</span>"}</p>
-    ${S.longAmbition ? `<p><b>Long-term:</b> ${esc(S.longAmbition)}</p>` : ""}
+  const amb = `<p><b>Long-term:</b> ${esc(S.ambition) || "<span class='muted'>—</span>"}</p>
     <p><b>Party:</b> ${esc(S.partyAmbition) || "<span class='muted'>—</span>"}</p>
     ${S.dooming?.text ? `<p><b>Dooming:</b> <i>${esc(S.dooming.text)}</i></p>` : ""}`;
   const bg = S.bg && Object.values(S.bg).some(Boolean)
     ? BACKGROUND_QUESTIONS.filter(([k]) => S.bg[k]).map(([k, q]) => `<p class="small"><b>${esc(q)}</b> ${esc(S.bg[k])}</p>`).join("") : "";
   return `<div class="sheet-mobile">
-    ${head}${chars}${stats}${livePlayTrackerHtml(D)}
+    ${head}${chars}${stats}${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
     ${sec("skills", "Skills", skills, "bold = career")}
     ${sec("talents", "Talents", talents, String(D.talents.length))}
     ${sec("weapons", "Weapons", weaponHtml)}
@@ -1366,7 +1388,7 @@ function sheetMobile(D) {
     ${S.notes ? sec("bgnotes", "Background notes", `<p class="small">${esc(S.notes)}</p>`) : ""}
   </div>`;
 }
-function viewSheet() {
+function viewSheet({ readonly = false } = {}) {
   const D = derive(S);
   const c = D.career;
   if (!D.sp || !c || !baseChars(S)) return `<h1>Character Sheet</h1><p class="warn">Complete Species, Career and Characteristics first.</p>`;
@@ -1430,7 +1452,7 @@ function viewSheet() {
       <div><span class="lbl">Enc</span><b class="big ${total > D.enc ? "warn" : ""}">${total}/${D.enc}</b></div>
       <div><span class="lbl">XP</span><span class="xp-line">${S.xp.total - xpSpent(S)} avail · ${xpSpent(S)} spent · ${S.xp.total} total</span></div>
     </div>
-    ${livePlayTrackerHtml(D)}
+    ${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
     <h3>Skills <span class="sheet-hint small muted">(★ bold = career skill)</span></h3>
     <h4 class="sheet-skills-sub">Basic</h4>
     <div class="sheet-skills-cols sheet-skills-basic">${basicCols.map((col) => skillTableCompact(col)).join("")}</div>
@@ -1447,10 +1469,9 @@ function viewSheet() {
         `<tr><td>${esc(a.name)}${a.note ? `<div class="item-note-text small muted">${esc(a.note)}</div>` : ""}</td><td>${esc(armourLocationsLabel(a))}</td><td>${esc(a.ap)}</td><td class="small">${esc(a.qualities || "")}</td></tr>`).join("")}</table>
         <p class="small sheet-hint">Body armour <b>Worn</b>; shields <b>Carried</b>. Hit locations: Head 01–09, Arms 10–44, Body 45–79, Legs 80–00.</p></div></div></div>
     </div>
-    <div class="sheet-full-block">${trappingsSheetBlock(S, items, total, D.enc, containers)}</div>
+    <div class="sheet-full-block">${trappingsSheetBlock(S, items, total, D.enc, containers, { readonly })}</div>
     <div class="sheet-full-block sheet-ambitions"><h3>Ambitions</h3>
-      <p><b>Short-term:</b> ${esc(S.ambition) || "<span class='muted'>—</span>"}</p>
-      ${S.longAmbition ? `<p><b>Long-term:</b> ${esc(S.longAmbition)}</p>` : ""}
+      <p><b>Long-term:</b> ${esc(S.ambition) || "<span class='muted'>—</span>"}</p>
       <p><b>Party:</b> ${esc(S.partyAmbition) || "<span class='muted'>—</span>"}</p>
       ${S.dooming?.text ? `<p><b>Dooming:</b> <i>${esc(S.dooming.text)}</i>${S.dooming.custom ? " <span class='muted small'>(custom)</span>" : ""}${S.dooming.roll != null ? ` <span class="muted small">(rolled ${S.dooming.roll})</span>` : ""}</p>` : ""}
     </div>
@@ -1465,7 +1486,7 @@ function viewSheet() {
     ${S.notes ? `<h3>Background notes</h3><p class="small">${esc(S.notes)}</p>` : ""}
     </section>
   </div>
-  ${sheetMobile(D)}`;
+  ${sheetMobile(D, { readonly })}`;
 }
 
 /* ---------- advancement ---------- */
@@ -1573,19 +1594,34 @@ function viewAdvance() {
 }
 
 function xpLogTables() {
-  const rev = S.xp.log.slice().reverse();
-  const awarded = rev.filter((e) => (e.award || 0) > 0);
-  const used = rev.filter((e) => (e.award || 0) <= 0);
+  const indexed = (S.xp.log || []).map((e, idx) => ({ e, idx })).reverse();
+  const awarded = indexed.filter(({ e }) => (e.award || 0) > 0);
+  const used = indexed.filter(({ e }) => (e.award || 0) <= 0);
   const row = (cells) => `<tr>${cells}</tr>`;
-  const empty = `<tr><td colspan="2" class="muted small">—</td></tr>`;
+  const empty3 = `<tr><td colspan="3" class="muted small">—</td></tr>`;
+  const empty2 = `<tr><td colspan="2" class="muted small">—</td></tr>`;
   const awardedRows = awarded.length
-    ? awarded.map((e) => row(`<td>${esc(e.label)}</td><td class="xp-gain">+${e.award}</td>`)).join("")
-    : empty;
+    ? awarded.map(({ e, idx }) => {
+      if (advEditXp && advEditXp.idx === idx) {
+        return `<tr><td colspan="3"><div class="xp-edit-row">
+          <input type="text" data-adv-xp="label" value="${esc(advEditXp.label)}" placeholder="Reason">
+          <input type="number" class="num" min="1" data-adv-xp="amt" value="${esc(advEditXp.amt)}" placeholder="XP">
+          ${btn("editPlayerXpSave", "Save", "", "sm primary")}
+          ${btn("editPlayerXpCancel", "Cancel", "", "sm")}
+        </div></td></tr>`;
+      }
+      const isGm = e.source === "gm";
+      const ctl = isGm
+        ? `<span class="tag gm-src-tag">GM</span>`
+        : `<span class="xp-row-ctl">${btn("editPlayerXpStart", "✎", String(idx), "sm")} ${btn("deletePlayerXpAward", "×", String(idx), "sm")}</span>`;
+      return row(`<td>${esc(e.label)}</td><td class="xp-gain tabular-nums">+${e.award}</td><td class="xp-act-cell">${ctl}</td>`);
+    }).join("")
+    : empty3;
   const usedRows = used.length
-    ? used.map((e) => row(`<td>${esc(e.label)}</td><td class="xp-spend">${e.cost > 0 ? "−" + e.cost : "—"}</td>`)).join("")
-    : empty;
+    ? used.map(({ e }) => row(`<td>${esc(e.label)}</td><td class="xp-spend tabular-nums">${e.cost > 0 ? "−" + e.cost : "—"}</td>`)).join("")
+    : empty2;
   return `<div class="cols tight xp-log-cols">
-    <div><h4>Awarded</h4><table class="grid small"><tr><th>Note</th><th>XP</th></tr>${awardedRows}</table></div>
+    <div><h4>Awarded</h4><table class="grid small"><tr><th>Note</th><th>XP</th><th></th></tr>${awardedRows}</table></div>
     <div><h4>Spent / used</h4><table class="grid small"><tr><th>Note</th><th>XP</th></tr>${usedRows}</table></div>
   </div>`;
 }
@@ -1593,10 +1629,17 @@ function xpLogTables() {
 /* ---------- Role Picker, GM Password Gate & Standalone Multi-Vault GM View ---------- */
 function topSkillsForDerived(D, limit = 4) {
   return (D.skills || [])
-    .filter((s) => s.value != null)
+    .filter((s) => s.value != null && skillBase(s.name) !== "Language")
     .slice()
     .sort((a, b) => (b.value - a.value) || a.name.localeCompare(b.name))
     .slice(0, limit);
+}
+function spokenLanguagesForDerived(D) {
+  return (D.skills || [])
+    .filter((s) => skillBase(s.name) === "Language" && s.adv > 0)
+    .slice()
+    .sort((a, b) => ((b.value ?? -1) - (a.value ?? -1)) || a.name.localeCompare(b.name))
+    .map((s) => ({ label: skillSpec(s.name) || s.name, value: s.value }));
 }
 function groupedTalentsForDerived(D) {
   const counts = new Map();
@@ -1849,6 +1892,7 @@ function gmPartyRows() {
       maxW, curW, secretDmg, secretW, init, tb, armour,
       totalXp, spentXp, availXp, xpMismatch,
       topSkills: topSkillsForDerived(D, 4),
+      languages: spokenLanguagesForDerived(D),
       talents: groupedTalentsForDerived(D),
     };
   });
@@ -1892,38 +1936,28 @@ function renderGmAddVaultForm() {
   </div>`;
 }
 function renderGmInspectSheet(p) {
-  const { st, D, slot } = p;
-  const spShort = D.sp ? D.sp.name : (st.species || "—");
-  const carTitle = D.career ? `${D.career.name}${D.level ? ` (${D.level.title})` : ""}` : "—";
-  const charsHtml = `<div class="sheet-chars-tiles">${CHARS.map((ch) => {
-    const x = D.chars[ch];
-    return `<div class="sheet-ch"><div class="sheet-ch-top"><span>${ch}</span></div><b>${x.current ?? "–"}</b><small>B${x.bonus ?? "–"}</small></div>`;
-  }).join("")}</div>`;
-  const skills = (D.skills || []).filter((s) => s.adv > 0 || !s.advanced).map((s) => `<tr><td>${esc(s.name)}</td><td>${s.char}</td><td>${s.adv || ""}</td><td><b>${s.value ?? "–"}</b></td></tr>`).join("");
-  const tals = p.talents.map((t) => `<span class="tag">${esc(t.name)}${t.count > 1 ? ` ×${t.count}` : ""}</span>`).join(" ");
-  return `<div class="box gm-inspect-wrap">
-    <div class="gm-card-head">
+  const { st, slot } = p;
+  const prevS = S;
+  let fullSheetHtml = "";
+  try {
+    S = st;
+    fullSheetHtml = viewSheet({ readonly: true });
+  } finally {
+    S = prevS;
+  }
+  return `<div class="gm-inspect-wrap">
+    <div class="box gm-inspect-banner">
       <div>
-        <h2>${esc(st.name || "Unnamed")} ${slot.playerLabel ? `<span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h2>
-        <div class="small muted">${esc(spShort)} · ${esc(carTitle)} · Status: <b>${esc(D.status || "—")}</b></div>
+        <b>${esc(st.name || "Unnamed")}</b>${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}
+        <span class="small muted">· Read-only GM view of player's full Character Sheet</span>
       </div>
-      ${btn("gmCloseInspect", "← Back to GM Party", "", "primary")}
+      ${btn("gmCloseInspect", "← Back to GM Party", "", "sm primary")}
     </div>
-    ${charsHtml}
-    <div class="gm-stat-strip">
-      <div class="gm-stat-box"><span class="lbl">Visible Wounds</span><b>${p.curW} / ${p.maxW}</b></div>
-      <div class="gm-stat-box"><span class="lbl">Fate / Fortune</span><b>${D.fate ?? "–"} / ${D.fortune ?? "–"}</b></div>
-      <div class="gm-stat-box"><span class="lbl">XP (Avail / Total)</span><b>${p.availXp} / ${p.totalXp}</b></div>
-    </div>
-    <h3>Talents</h3>
-    <div class="gm-tal-list">${tals || `<span class="small muted">None</span>`}</div>
-    <h3>Skills</h3>
-    <table class="grid compact"><tr><th>Skill</th><th>Char</th><th>Adv</th><th>Total</th></tr>${skills}</table>
-    ${st.characterNotes ? `<h3>Character Notes</h3><p class="small sheet-notes">${esc(st.characterNotes)}</p>` : ""}
+    <div class="gm-readonly-sheet">${fullSheetHtml}</div>
   </div>`;
 }
 function renderGmOverviewCard(p) {
-  const { slotId, slot, st, D, topSkills, talents, totalXp, availXp, spentXp, xpMismatch } = p;
+  const { slotId, slot, secretKey, st, D, topSkills, languages, talents, totalXp, availXp, spentXp, xpMismatch } = p;
   if (!st || !D) {
     return `<article class="gm-card">
       <div class="gm-card-head">
@@ -1937,27 +1971,58 @@ function renderGmOverviewCard(p) {
   }
   const spShort = D.sp ? D.sp.short : (st.species || "—");
   const carTitle = D.career ? `${D.career.name}${D.level ? ` (${D.level.title})` : ""}` : "No career yet";
-  const shortAmb = st.ambition ? esc(st.ambition) : `<span class="muted">—</span>`;
-  const longAmb = st.longAmbition ? esc(st.longAmbition) : `<span class="muted">—</span>`;
-  const partyAmb = st.partyAmbition ? `<div class="gm-amb-line"><span class="muted">Party:</span> ${esc(st.partyAmbition)}</div>` : "";
+  const longAmb = st.ambition ? esc(st.ambition) : `<span class="muted">—</span>`;
+  const partyAmb = st.partyAmbition ? esc(st.partyAmbition) : `<span class="muted">—</span>`;
   const skillsHtml = topSkills.length
     ? `<div class="gm-skills-grid">${topSkills.map((s) => `<div class="gm-skill-pill"><span>${esc(s.name)}</span><b class="tabular-nums">${s.value}%</b></div>`).join("")}</div>`
     : `<p class="small muted">Characteristics not set yet.</p>`;
-  const talPills = talents.map((t) => `<span class="tag gm-tal-pill" title="${esc(talentTip(t.name))}">${esc(t.name)}${t.count > 1 ? ` <b>×${t.count}</b>` : ""}</span>`).join(" ");
-  const talentsHtml = !talents.length
-    ? `<span class="small muted">No talents yet.</span>`
-    : talents.length > 6
-      ? `<details class="gm-tal-details"><summary class="small">Show all ${talents.length} talents</summary><div class="gm-tal-list">${talPills}</div></details>`
-      : `<div class="gm-tal-list">${talPills}</div>`;
-  const log = (st.xp?.log || []).slice().reverse();
-  const logRows = log.length
-    ? log.map((e) => {
+  const langsHtml = languages.length
+    ? `<div class="gm-lang-list">${languages.map((l) => `<span class="gm-lang-pill"><span>${esc(l.label)}</span>${l.value != null ? ` <b class="tabular-nums">${l.value}%</b>` : ""}</span>`).join("")}</div>`
+    : `<span class="small muted">None</span>`;
+  const hiddenSet = new Set(getGmHiddenTalents(secretKey));
+  const visibleTals = talents.filter((t) => !hiddenSet.has(t.name));
+  const hiddenTals = talents.filter((t) => hiddenSet.has(t.name));
+  const renderTalItem = (t, isHidden) => {
+    const info = findTalent(t.name);
+    const rank = t.count > 1 ? ` <b>×${t.count}</b>` : "";
+    const arg = `${encodeURIComponent(secretKey)}|${encodeURIComponent(t.name)}`;
+    const togBtn = `<button type="button" class="btn sm gm-tal-hide-btn" data-act="gmToggleHideTalent" data-arg="${arg}" title="${isHidden ? "Show in main Talents list" : "Hide from main Talents list"}">${isHidden ? "Show" : "Hide"}</button>`;
+    if (!info?.desc) return `<div class="gm-tal-item gm-tal-plain"><span class="gm-tal-name">${esc(t.name)}${rank}</span>${togBtn}</div>`;
+    return `<details class="gm-tal-item">
+      <summary><span class="gm-tal-name">${esc(t.name)}${rank}</span>${info.page ? `<span class="gm-tal-pg">p.${info.page}</span>` : ""}${togBtn}</summary>
+      <p class="gm-tal-desc small muted">${esc(info.desc)}</p>
+    </details>`;
+  };
+  const talItems = visibleTals.map((t) => renderTalItem(t, false)).join("");
+  const talentsHtml = !visibleTals.length
+    ? `<span class="small muted">${talents.length ? "All talents are hidden below." : "No talents yet."}</span>`
+    : visibleTals.length > 6
+      ? `<details class="gm-tal-details"><summary class="small">Show all ${visibleTals.length} talents</summary><div class="gm-tal-list">${talItems}</div></details>`
+      : `<div class="gm-tal-list">${talItems}</div>`;
+  const hiddenTalentsHtml = hiddenTals.length
+    ? `<details class="gm-tal-hidden-box"><summary class="small">Talents (Hidden) (${hiddenTals.length})</summary><div class="gm-tal-list">${hiddenTals.map((t) => renderTalItem(t, true)).join("")}</div></details>`
+    : "";
+  const logIndexed = (st.xp?.log || []).map((e, idx) => ({ e, idx })).reverse();
+  const isEditingCard = gmUi.editXp && gmUi.editXp.slotId === slotId;
+  const logRows = logIndexed.length
+    ? logIndexed.map(({ e, idx }) => {
       const isAward = e.award > 0;
+      if (isAward && isEditingCard && gmUi.editXp.idx === idx) {
+        return `<tr><td colspan="3"><div class="xp-edit-row">
+          <input type="text" data-gm-edit-xp="label" value="${esc(gmUi.editXp.label)}" placeholder="Reason">
+          <input type="number" class="num" min="1" data-gm-edit-xp="amt" value="${esc(gmUi.editXp.amt)}" placeholder="XP">
+          ${btn("gmEditXpSave", "Save", "", "sm primary")}
+          ${btn("gmEditXpCancel", "Cancel", "", "sm")}
+        </div></td></tr>`;
+      }
       const srcTag = e.source === "gm" ? `<span class="tag gm-src-tag">GM</span> ` : "";
       const when = e.ts ? ` <span class="muted">${esc(fmtShortTime(e.ts))}</span>` : "";
-      return `<tr><td>${srcTag}${esc(e.label || "")}${when}</td><td class="${isAward ? "xp-gain" : "xp-spend"} tabular-nums">${isAward ? `+${e.award}` : `−${e.cost}`}</td></tr>`;
+      const act = isAward
+        ? `<span class="xp-row-ctl">${btn("gmEditXpStart", "✎", `${slotId}|${idx}`, "sm")} ${btn("gmDeleteXpAward", "×", `${slotId}|${idx}`, "sm")}</span>`
+        : "";
+      return `<tr><td>${srcTag}${esc(e.label || "")}${when}</td><td class="${isAward ? "xp-gain" : "xp-spend"} tabular-nums">${isAward ? `+${e.award}` : `−${e.cost}`}</td><td class="xp-act-cell">${act}</td></tr>`;
     }).join("")
-    : `<tr><td colspan="2" class="muted">No XP activity yet.</td></tr>`;
+    : `<tr><td colspan="3" class="muted">No XP activity yet.</td></tr>`;
   const single = gmUi.singleXpInputs[slotId] || { amt: "", note: "" };
   const multiCharPick = (slot.chars || []).length > 1
     ? `<div class="gm-vault-pick small"><span class="muted">Vault char:</span> <select data-act-change="gmPickVaultChar" data-arg="${esc(slotId)}">${slot.chars.map((c) => opt(c.id, `${c.name || "(Unnamed)"}${c.career ? ` — ${c.career}` : ""}`, c.id === p.charId)).join("")}</select></div>`
@@ -1980,17 +2045,21 @@ function renderGmOverviewCard(p) {
     </div>
     <div class="gm-section">
       <div class="gm-sec-lbl">Ambitions</div>
-      <div class="gm-amb-line small"><span class="muted">Short-term:</span> ${shortAmb}</div>
       <div class="gm-amb-line small"><span class="muted">Long-term:</span> ${longAmb}</div>
-      ${partyAmb ? `<div class="small">${partyAmb}</div>` : ""}
+      <div class="gm-amb-line small"><span class="muted">Party:</span> ${partyAmb}</div>
     </div>
     <div class="gm-section">
       <div class="gm-sec-lbl">Top 4 Skills</div>
       ${skillsHtml}
     </div>
     <div class="gm-section">
-      <div class="gm-sec-lbl">Talents (${talents.length})</div>
+      <div class="gm-sec-lbl">Spoken Languages (${languages.length})</div>
+      ${langsHtml}
+    </div>
+    <div class="gm-section">
+      <div class="gm-sec-lbl">Talents (${visibleTals.length})</div>
       ${talentsHtml}
+      ${hiddenTalentsHtml}
     </div>
     <div class="gm-section gm-xp-section">
       <div class="gm-sec-lbl">XP Audit &amp; Quick Award <span class="muted">(${spentXp} spent${xpMismatch ? ` · <span class="warn">unlogged XP edit</span>` : ""})</span></div>
@@ -1999,8 +2068,8 @@ function renderGmOverviewCard(p) {
         <input type="text" data-gm-xp-note="${esc(slotId)}" value="${esc(single.note)}" placeholder="Reason (optional)">
         ${btn("gmAwardSingleXp", "+ Give", slotId, "sm primary")}
       </div>
-      <details class="gm-xp-log"><summary class="small">XP History (${log.length})</summary>
-        <div class="gm-xp-log-wrap"><table class="grid small"><tr><th>Event</th><th>XP</th></tr>${logRows}</table></div>
+      <details class="gm-xp-log"${isEditingCard ? " open" : ""}><summary class="small">XP History (${logIndexed.length})</summary>
+        <div class="gm-xp-log-wrap"><table class="grid small"><tr><th>Event</th><th>XP</th><th></th></tr>${logRows}</table></div>
       </details>
     </div>
   </article>`;
@@ -2051,7 +2120,9 @@ function renderGmCombatCard(p) {
         ${btn("gmSecretAdj", "−1", `${encodeURIComponent(secretKey)}|1`, "sm")}
         ${btn("gmSecretAdj", "−5", `${encodeURIComponent(secretKey)}|5`, "sm")}
         ${btn("gmSecretAdj", "+1", `${encodeURIComponent(secretKey)}|-1`, "sm")}
-        <input type="number" class="num" min="1" data-gm-sec="${esc(slotId)}" value="${esc(secVal)}" placeholder="Amt">
+        ${btn("gmSecretAdj", "+5", `${encodeURIComponent(secretKey)}|-5`, "sm")}
+        ${btn("gmSecretHealMax", "Heal to Max", slotId, "sm", secretW >= maxW)}
+        <input type="number" class="num" min="1" data-gm-sec="${esc(slotId)}" value="${esc(secVal)}" placeholder="Amount">
         ${btn("gmSecretApply", "Secret Dmg", `${slotId}|dmg`, "sm")}
         ${btn("gmSecretApply", "Secret Heal", `${slotId}|heal`, "sm")}
       </div>
@@ -2988,6 +3059,39 @@ const ACTIONS = {
     S.xp.total += v;
     S.xp.log.push({ label: `Awarded: ${document.getElementById("xpNote").value || "XP"}`, cost: 0, award: v, source: "player", ts: Date.now() });
   },
+  editPlayerXpStart: (idxStr) => {
+    const idx = +idxStr;
+    const e = S.xp?.log?.[idx];
+    if (!e || !(e.award > 0) || e.source === "gm") return;
+    advEditXp = { idx, amt: String(e.award), label: e.label || "" };
+  },
+  editPlayerXpCancel: () => { advEditXp = null; },
+  editPlayerXpSave: () => {
+    if (!advEditXp) return;
+    const { idx, amt, label } = advEditXp;
+    const e = S.xp?.log?.[idx];
+    const nextAmt = Math.trunc(+amt || 0);
+    if (!e || !(e.award > 0) || e.source === "gm") { advEditXp = null; return; }
+    if (nextAmt <= 0) { showToast("Enter a positive XP amount.", "error"); return; }
+    snapshot();
+    S.xp.total = Math.max(0, (S.xp.total || 0) + (nextAmt - e.award));
+    e.award = nextAmt;
+    e.label = String(label || "").trim() || "Awarded: XP";
+    e.editedAt = Date.now();
+    advEditXp = null;
+    showToast("Awarded XP entry updated.", "ok");
+  },
+  deletePlayerXpAward: (idxStr) => {
+    const idx = +idxStr;
+    const e = S.xp?.log?.[idx];
+    if (!e || !(e.award > 0) || e.source === "gm") return;
+    if (!confirm(`Remove awarded XP entry (+${e.award} XP)?`)) return;
+    snapshot();
+    S.xp.total = Math.max(0, (S.xp.total || 0) - e.award);
+    S.xp.log.splice(idx, 1);
+    if (advEditXp && advEditXp.idx === idx) advEditXp = null;
+    showToast(`Removed +${e.award} XP entry.`, "info");
+  },
   buyChar: (ch) => {
     const career = charAvailable(S, ch);
     const n = S.adv.chars[ch] || 0;
@@ -3207,8 +3311,7 @@ const ACTIONS = {
         { opt: "Melee (Basic)", name: "Melee (Basic)" },
       ],
       careerAdv: { "Melee (Basic)": 2, Dodge: 2, Endurance: 2, Perception: 2 },
-      ambition: "Survive the Drakwald patrol",
-      longAmbition: "Earn a sergeant's stripes",
+      ambition: "Earn a sergeant's stripes",
       partyAmbition: "Clear the road to Altdorf",
       wealth: { pennies: 1440, text: "6 GC" },
       inventory: [
@@ -3416,6 +3519,10 @@ const ACTIONS = {
     gmSelectVaultChar(slotId, el.value);
     showToast("Updated active character for this player vault.", "ok");
   },
+  gmToggleHideTalent: (arg) => {
+    const [encKey, encName] = arg.split("|");
+    toggleGmHiddenTalent(decodeURIComponent(encKey), decodeURIComponent(encName));
+  },
   gmSyncNow: () => {
     syncGmCampaignsFromCloud().then(() => gmSyncAllVaults()).then(() => {
       showToast("Synced campaign & all linked player vaults.", "ok");
@@ -3436,11 +3543,71 @@ const ACTIONS = {
     gmUi.singleXpInputs[slotId] = { amt: "", note: "" };
     awardXpToGmSlots([slotId], box.amt, box.note);
   },
+  gmEditXpStart: (arg) => {
+    const [slotId, idxStr] = arg.split("|");
+    const idx = +idxStr;
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    const e = row?.st?.xp?.log?.[idx];
+    if (!e || !(e.award > 0)) return;
+    gmUi.editXp = { slotId, idx, amt: String(e.award), label: e.label || "" };
+  },
+  gmEditXpCancel: () => { gmUi.editXp = null; },
+  gmEditXpSave: () => {
+    if (!gmUi.editXp) return;
+    const { slotId, idx, amt, label } = gmUi.editXp;
+    const nextAmt = Math.trunc(+amt || 0);
+    if (nextAmt <= 0) { showToast("Enter a positive XP amount.", "error"); return; }
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.charId) { gmUi.editXp = null; return; }
+    const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
+    migrateState(st);
+    const e = st.xp?.log?.[idx];
+    if (!e || !(e.award > 0)) { gmUi.editXp = null; return; }
+    const delta = nextAmt - e.award;
+    st.xp.total = Math.max(0, (st.xp.total || 0) + delta);
+    e.award = nextAmt;
+    e.label = String(label || "").trim() || "GM Award";
+    e.editedAt = Date.now();
+    gmUi.editXp = null;
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      showToast(`Updated XP award for ${st.name || "Character"} (${delta >= 0 ? `+${delta}` : delta} XP).`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to update XP: ${err.message || err}`, "error");
+      render();
+    });
+  },
+  gmDeleteXpAward: (arg) => {
+    const [slotId, idxStr] = arg.split("|");
+    const idx = +idxStr;
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    const curE = row?.st?.xp?.log?.[idx];
+    if (!row || !row.st || !row.charId || !curE || !(curE.award > 0)) return;
+    if (!confirm(`Remove awarded XP (+${curE.award} XP) from ${row.st.name || "Character"}?`)) return;
+    const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
+    migrateState(st);
+    const e = st.xp.log[idx];
+    st.xp.total = Math.max(0, (st.xp.total || 0) - e.award);
+    st.xp.log.splice(idx, 1);
+    if (gmUi.editXp && gmUi.editXp.slotId === slotId && gmUi.editXp.idx === idx) gmUi.editXp = null;
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      showToast(`Removed +${e.award} XP from ${st.name || "Character"}.`, "info");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to remove XP: ${err.message || err}`, "error");
+      render();
+    });
+  },
   gmSecretAdj: (arg) => {
     const [encKey, delta] = arg.split("|");
     const key = decodeURIComponent(encKey);
     const cur = getGmSecretDamage(key);
     setGmSecretDamage(key, cur + (+delta || 0));
+  },
+  gmSecretHealMax: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.secretKey) return;
+    setGmSecretDamage(row.secretKey, row.curW - row.maxW);
   },
   gmSecretApply: (arg) => {
     const [slotId, mode] = arg.split("|");
@@ -3599,6 +3766,14 @@ document.addEventListener("input", (ev) => {
   if (el.dataset.gmXpNote) {
     const id = el.dataset.gmXpNote;
     gmUi.singleXpInputs[id] = Object.assign({ amt: "", note: "" }, gmUi.singleXpInputs[id], { note: el.value });
+    return;
+  }
+  if (el.dataset.gmEditXp && gmUi.editXp) {
+    gmUi.editXp[el.dataset.gmEditXp] = el.value;
+    return;
+  }
+  if (el.dataset.advXp && advEditXp) {
+    advEditXp[el.dataset.advXp] = el.value;
     return;
   }
   if (el.dataset.lookup === "q") {

@@ -648,13 +648,39 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .gm-skills-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
 .gm-skill-pill { display: flex; justify-content: space-between; align-items: center; gap: 6px; background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 4px; padding: 4px 8px; font-size: 12.5px; }
 .gm-skill-pill b { color: var(--accent); flex-shrink: 0; }
-.gm-tal-list { display: flex; flex-wrap: wrap; gap: 4px; max-height: 130px; overflow-y: auto; }
+.gm-lang-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.gm-lang-pill { display: inline-flex; align-items: center; gap: 4px; background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 99px; padding: 2px 9px; font-size: 12px; }
+.gm-lang-pill b { color: var(--accent); }
+.gm-tal-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+.gm-tal-item { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 3px 8px; font-size: 12.5px; }
+.gm-tal-plain { display: flex; align-items: center; gap: 6px; padding: 5px 8px; }
+.gm-tal-item summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 2px 0; user-select: none; }
+.gm-tal-item summary::-webkit-details-marker { display: none; }
+.gm-tal-item summary::before { content: "▸"; color: var(--accent); font-size: 11px; flex-shrink: 0; }
+.gm-tal-item[open] summary::before { content: "▾"; }
+.gm-tal-name { flex: 1 1 auto; min-width: 0; }
+.gm-tal-pg { font-size: 11px; color: var(--muted); flex-shrink: 0; }
+.gm-tal-hide-btn { font-size: 11px !important; padding: 1px 6px !important; min-height: 22px !important; opacity: 0.78; flex-shrink: 0; }
+.gm-tal-hide-btn:hover { opacity: 1; }
+.gm-tal-desc { margin: 4px 0 3px 15px; line-height: 1.35; }
 .gm-tal-details summary { cursor: pointer; color: #5b1414; font-weight: 600; margin-bottom: 4px; }
+.gm-tal-hidden-box { margin-top: 6px; padding: 5px 8px; border: 1px dashed var(--line); border-radius: 5px; background: #f4eee0; }
+.gm-tal-hidden-box > summary { cursor: pointer; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
 .gm-inline-xp { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
 .gm-inline-xp input[type="text"] { flex: 1 1 110px; min-width: 0; font-size: 12.5px; padding: 3px 6px; }
-.gm-inline-xp input.num { width: 58px; font-size: 12.5px; padding: 3px 5px; }
+.gm-inline-xp input.num { width: 68px; font-size: 12.5px; padding: 3px 6px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.gm-inline-xp input.num::-webkit-inner-spin-button,
+.gm-inline-xp input.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .gm-xp-log summary { cursor: pointer; color: #5b1414; font-weight: 600; }
-.gm-xp-log-wrap { max-height: 180px; overflow-y: auto; margin-top: 4px; }
+.gm-xp-log-wrap { max-height: 200px; overflow-y: auto; margin-top: 4px; }
+.xp-act-cell { white-space: nowrap; text-align: right; width: 1%; }
+.xp-row-ctl { display: inline-flex; gap: 3px; align-items: center; }
+.xp-row-ctl .btn.sm { padding: 0 5px; font-size: 12px; min-height: 22px; }
+.xp-edit-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 2px 0; }
+.xp-edit-row input[type="text"] { flex: 1 1 110px; min-width: 0; font-size: 12px; padding: 2px 6px; }
+.xp-edit-row input.num { width: 64px; font-size: 12px; padding: 2px 5px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.xp-edit-row input.num::-webkit-inner-spin-button,
+.xp-edit-row input.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .gm-src-tag { background: #dff2df; color: #1d5b1d; font-weight: 700; }
 .gm-combat-badges { display: flex; gap: 5px; flex-shrink: 0; }
 .gm-tb-pill, .gm-init-pill { background: #f8f4ee; border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -669,8 +695,11 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .gm-cond-tag { background: #fbf1d6; border: 1px solid #c99c4e; }
 .gm-secret-ctl { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #ece3d0; padding-top: 8px; }
 .gm-secret-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.gm-secret-quick input.num { width: 54px; padding: 2px 5px; font-size: 13px; }
+.gm-secret-quick input.num { width: 78px; padding: 3px 6px; font-size: 13px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.gm-secret-quick input.num::-webkit-inner-spin-button,
+.gm-secret-quick input.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .gm-secret-reveal { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-inspect-banner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 
 /* ---------- Role Picker, GM Lock & Multi-Vault Manager ---------- */
 .role-gate { text-align: center; padding: 12px 6px 18px; }
@@ -881,16 +910,20 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   html[data-theme="dark"] .role-card-gm { border-color: var(--accent2); }
   html[data-theme="dark"] .role-card b { color: #e4a373; }
   html[data-theme="dark"] .gm-vault-row,
-  html[data-theme="dark"] .dev-store-item { background: #2a241e; border-color: #42382e; }
+  html[data-theme="dark"] .dev-store-item,
+  html[data-theme="dark"] .gm-tal-hidden-box { background: #2a241e; border-color: #42382e; }
   html[data-theme="dark"] .dev-pre { background: #16120f; border-color: #3e352c; color: var(--ink); }
   html[data-theme="dark"] .gm-combat-card.has-secret { border-color: #b47be0; }
   html[data-theme="dark"] .gm-stat-box,
   html[data-theme="dark"] .gm-skill-pill,
+  html[data-theme="dark"] .gm-lang-pill,
+  html[data-theme="dark"] .gm-tal-item,
   html[data-theme="dark"] .gm-tb-pill,
   html[data-theme="dark"] .gm-init-pill,
   html[data-theme="dark"] .gm-ap-pill { background: #2a241e; border-color: #42382e; }
   html[data-theme="dark"] .gm-ap-pill.shield { background: #3b2f1c; border-color: var(--accent2); color: #f6e7c4; }
-  html[data-theme="dark"] .gm-skill-pill b { color: #f27c6d; }
+  html[data-theme="dark"] .gm-skill-pill b,
+  html[data-theme="dark"] .gm-lang-pill b { color: #f27c6d; }
   html[data-theme="dark"] .gm-sec-lbl,
   html[data-theme="dark"] .gm-tal-details summary,
   html[data-theme="dark"] .gm-xp-log summary { color: #e4a373; }

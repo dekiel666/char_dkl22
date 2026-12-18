@@ -532,6 +532,7 @@ function serializeCampaignForCloud(cmp) {
     updatedAt: cmp.updatedAt || Date.now(),
     party: slimParty,
     secrets: cmp.secrets || {},
+    hiddenTalents: cmp.hiddenTalents || {},
   };
   return {
     id: cmp.id,
@@ -687,6 +688,7 @@ async function createGmCampaign(name, gmName, password) {
     updatedAt: now,
     party: [],
     secrets: {},
+    hiddenTalents: {},
   };
   list.unshift(cmp);
   saveGmCampaigns(list);
@@ -752,6 +754,22 @@ function setGmSecretDamage(charId, val) {
   else map[charId] = n;
   saveGmSecrets(map);
 }
+function getGmHiddenTalents(charKey) {
+  const cmp = getActiveGmCampaign();
+  const arr = cmp?.hiddenTalents?.[charKey];
+  return Array.isArray(arr) ? arr : [];
+}
+function toggleGmHiddenTalent(charKey, talentName) {
+  updateActiveGmCampaign((cmp) => {
+    cmp.hiddenTalents = cmp.hiddenTalents && typeof cmp.hiddenTalents === "object" ? cmp.hiddenTalents : {};
+    const cur = Array.isArray(cmp.hiddenTalents[charKey]) ? cmp.hiddenTalents[charKey].slice() : [];
+    const idx = cur.indexOf(talentName);
+    if (idx >= 0) cur.splice(idx, 1);
+    else cur.push(talentName);
+    if (cur.length) cmp.hiddenTalents[charKey] = cur;
+    else delete cmp.hiddenTalents[charKey];
+  });
+}
 
 /* ---------- GM Multi-Vault Party Manager (Scoped to Active Campaign) ---------- */
 function loadGmParty() {
@@ -815,6 +833,11 @@ function gmRemovePlayerVault(slotId) {
     const secrets = loadGmSecrets();
     Object.keys(secrets).forEach((k) => { if (k.startsWith(`${slot.vaultId}:`)) delete secrets[k]; });
     saveGmSecrets(secrets);
+    updateActiveGmCampaign((cmp) => {
+      if (cmp.hiddenTalents) {
+        Object.keys(cmp.hiddenTalents).forEach((k) => { if (k.startsWith(`${slot.vaultId}:`)) delete cmp.hiddenTalents[k]; });
+      }
+    });
   }
 }
 function gmSelectVaultChar(slotId, charId) {

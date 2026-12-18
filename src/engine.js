@@ -18,7 +18,7 @@ function newState() {
     trappingChoice: {}, wealth: null, moneyAdded: [], moneyLost: [], fateLog: [], inventory: [], customItems: [],
     itemLoc: {}, itemNotes: {}, removedGear: [], gearDiscardedSpend: 0, discardedLog: [], purse: null,
     lore: null, deity: null, spells: [], miracles: [],
-    ambition: "", longAmbition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
+    ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
     xp: { total: 0, log: [] }, adv: { chars: {}, skills: {} }, boughtTalents: [],
     careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false,
     curWounds: null, fortuneSpent: 0, corruption: 0, conditions: {}, critWounds: [],
@@ -747,7 +747,7 @@ function migrateState(st) {
   if (st.gearDiscardedSpend == null) st.gearDiscardedSpend = 0;
   if (!st.discardedLog) st.discardedLog = [];
   if (st.manualChars == null) st.manualChars = false;
-  if (st.longAmbition == null) st.longAmbition = "";
+  if (st.longAmbition && !st.ambition) st.ambition = st.longAmbition;
   if (st.curWounds != null) st.curWounds = Math.max(0, Math.trunc(+st.curWounds || 0));
   st.fortuneSpent = Math.max(0, Math.trunc(+st.fortuneSpent || 0));
   st.corruption = Math.max(0, Math.trunc(+st.corruption || 0));
