@@ -5508,7 +5508,7 @@ function renderGmOverviewCard(p) {
       <div class="gm-card-head">
         <div class="gm-card-title">
           <h3>${esc(slot.playerLabel || "Player Vault")}</h3>
-          <div class="small muted">Vault ${esc(maskVaultCode(slot.code))} · No characters found yet</div>
+          <div class="small muted">Vault <code>${esc(slot.code)}</code> · No characters found yet</div>
         </div>
       </div>
       <p class="small muted">Ask this player to sync their character to their Cloud Vault, then click <b>↻ Sync All Vaults</b>.</p>
@@ -5713,7 +5713,7 @@ function renderGmVaultsManager(party) {
       return `<div class="gm-vault-row">
         <div class="gm-vault-meta">
           <b>${esc(slot.playerLabel || "Player Vault")}</b>
-          <code class="vault-code-val">${esc(maskVaultCode(slot.code))}</code>
+          <code class="vault-code-val">${esc(slot.code)}</code>
           ${stat}
         </div>
         <div class="gm-vault-ctl">
