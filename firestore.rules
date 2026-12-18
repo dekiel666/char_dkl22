@@ -4,6 +4,11 @@ rules_version = '2';
 // Assumed Data Model
 // ===============================================================
 //
+// This security rules file supports TWO side-by-side sync models:
+//
+// ---------------------------------------------------------------
+// MODEL A (Legacy live `main` compatibility — DO NOT BREAK)
+// ---------------------------------------------------------------
 // Access Model:
 //   Unauthenticated capability-token sync (no Firebase Auth).
 //   Each user or RPG party enters a secret Vault Code (min 12 chars),
@@ -14,34 +19,303 @@ rules_version = '2';
 // Collection: /vaults/{vaultId}
 //   - Direct read/write/list is ALWAYS DENIED to prevent vault
 //     enumeration and arbitrary writes to parent vault documents.
-//   - Parent documents do not need to exist for subcollection access.
 //
 // Subcollection: /vaults/{vaultId}/characters/{charId}
-//   Document ID (`vaultId`): string matching ^[0-9a-f]{64}$ (SHA-256 hex,
-//     excluding empty-string hash and all-zero sentinel)
-//   Document ID (`charId`):  string matching ^[a-zA-Z0-9_-]{8,40}$
+//   Document ID (`vaultId`): ^[0-9a-f]{64}$ (excluding empty-string & all-zero)
+//   Document ID (`charId`):  ^[a-zA-Z0-9_-]{8,40}$
 //   Fields (exact required set; no extra fields allowed):
-//     - name:      string (required, 0..120 chars) - Character display name
-//     - species:   string (required, 0..40 chars)  - Character species
-//     - career:    string (required, 0..80 chars)  - Character career
-//     - updatedAt: int    (required, 1..9999999999999) - Epoch ms/sec timestamp
-//     - data:      string (required, 2..100000 chars)  - Serialized character JSON
+//     - name:      string (required, 0..120 chars)
+//     - species:   string (required, 0..40 chars)
+//     - career:    string (required, 0..80 chars)
+//     - updatedAt: int    (required, 1..9999999999999)
+//     - data:      string (required, 2..100000 chars)
 //
-// Queries Supported:
-//   - REST listDocuments:
-//       GET /v1/projects/{project}/databases/(default)/documents/vaults/{vaultId}/characters?pageSize=50
-//   - REST get / patch (upsert) / delete on individual character documents:
-//       /v1/projects/{project}/databases/(default)/documents/vaults/{vaultId}/characters/{charId}
+// ---------------------------------------------------------------
+// MODEL B (Authenticated Account & Campaign Sync)
+// ---------------------------------------------------------------
+// Access Model:
+//   Firebase Authentication required for all reads and writes.
+//   Strict PII separation on /users/{uid}; mutual-consent GM access
+//   to campaign-linked player characters; invite-code gated campaign
+//   membership; strictly GM-only secrets subcollection.
+//
+// 1. Collection: /users/{uid}
+//    Document ID: Firebase Auth UID
+//    Fields (exact required set):
+//      - displayName: string (required, 0..80 chars)
+//      - email:       string (required, 0..160 chars; empty or valid email) [PII]
+//      - updatedAt:   int    (required, 1..9999999999999)
+//    Access: Owner only (get, create, update, delete). List ALWAYS DENIED.
+//
+// 2. Subcollection: /users/{uid}/characters/{charId}
+//    Document ID (`charId`): ^[a-zA-Z0-9_-]{8,40}$
+//    Fields (exact required set):
+//      - name:       string (required, 0..120 chars)
+//      - species:    string (required, 0..40 chars)
+//      - career:     string (required, 0..80 chars)
+//      - campaignId: string (required, 0..40 chars; "" or ^cmp_[a-z0-9]{8,20}$)
+//      - updatedAt:  int    (required, 1..9999999999999)
+//      - data:       string (required, 2..100000 chars) - Serialized character JSON
+//    Access:
+//      - Owner: get, list (limit <= 50), create, update, delete.
+//      - Campaign GM: get & update ONLY when character is linked to a valid
+//        campaignId where caller is in gmUids AND owner is in memberUids.
+//        GM cannot modify campaignId, list, create, or delete.
+//
+// 3. Collection: /campaigns/{campaignId}
+//    Document ID (`campaignId`): ^cmp_[a-z0-9]{8,20}$
+//    Fields (exact required set):
+//      - name:       string (required, 1..80 chars)
+//      - gmUid:      string (required, 1..128 chars, immutable)
+//      - gmUids:     list   (required, 1..5 items, must include gmUid)
+//      - gmName:     string (required, 0..60 chars)
+//      - inviteCode: string (required, 6..24 chars, ^[A-Z0-9-]{6,24}$)
+//      - memberUids: list   (required, 0..20 items)
+//      - order:      list   (required, 0..20 items)
+//      - createdAt:  int    (required, 1..9999999999999, immutable)
+//      - updatedAt:  int    (required, 1..9999999999999)
+//    Access:
+//      - get, list (limit <= 50): Authenticated GMs (in gmUids) or members
+//        (in memberUids). Supports ARRAY_CONTAINS queries on gmUids/memberUids.
+//      - create: Authenticated creator; gmUid == auth.uid, gmUids == [auth.uid],
+//        empty memberUids & order.
+//      - update: Full schema + immutable gmUid/createdAt + either GM update,
+//        verified player self-join (requires /members/{uid}), or player self-leave.
+//      - delete: Primary creator (auth.uid == resource.data.gmUid) only.
+//
+// 4. Subcollection: /campaigns/{campaignId}/members/{memberUid}
+//    Document ID (`memberUid`): Firebase Auth UID of member
+//    Fields (exact required set):
+//      - uid:         string (required, must equal memberUid, immutable)
+//      - playerLabel: string (required, 0..60 chars)
+//      - charId:      string (required, 0..40 chars; "" or ^[a-zA-Z0-9_-]{8,40}$)
+//      - inviteCode:  string (required, 6..24 chars, ^[A-Z0-9-]{6,24}$)
+//      - joinedAt:    int    (required, 1..9999999999999, immutable)
+//      - updatedAt:   int    (required, 1..9999999999999)
+//    Access:
+//      - get: Member self or campaign GM.
+//      - list (limit <= 50): Campaign GM only.
+//      - create: Member self; inviteCode must match parent campaign's inviteCode.
+//      - update: Full schema + immutable uid/joinedAt; member self (inviteCode
+//        immutable) or campaign GM.
+//      - delete: Member self or campaign GM.
+//
+// 5. Subcollection: /campaigns/{campaignId}/gmSecrets/{docId}
+//    Document ID (`docId`): ^[a-zA-Z0-9_-]{1,40}$
+//    Fields (exact required set):
+//      - updatedAt: int    (required, 1..9999999999999)
+//      - data:      string (required, 2..100000 chars)
+//    Access: STRICTLY GM ONLY (get, list <= 20, create, update, delete).
+//
+// 6. Collection: /invites/{inviteCode}
+//    Document ID (`inviteCode`): ^[A-Z0-9-]{6,24}$
+//    Fields (exact required set):
+//      - campaignId: string (required, ^cmp_[a-z0-9]{8,20}$, immutable)
+//      - name:       string (required, 1..80 chars)
+//      - gmName:     string (required, 0..60 chars)
+//      - gmUid:      string (required, 1..128 chars, immutable)
+//      - createdAt:  int    (required, 1..9999999999999, immutable)
+//    Access:
+//      - list: ALWAYS DENIED (prevents invite enumeration).
+//      - get: Authenticated exact lookup by code.
+//      - create/update/delete: Campaign GM only (with immutable fields on update).
 //
 // ===============================================================
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Root default deny for all unmatched paths and subcollections.
+    // ===============================================================
+    // Shared Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasExactFields(data, fields) {
+      return data.keys().hasOnly(fields) && data.keys().hasAll(fields);
+    }
+
+    function isValidEpochInt(val) {
+      return val is int && val >= 1 && val <= 9999999999999;
+    }
+
+    function isValidQueryLimit(maxLimit) {
+      return request.query.limit == null ||
+             (request.query.limit is int &&
+              request.query.limit > 0 &&
+              request.query.limit <= maxLimit);
+    }
+
+    function isValidEmailOrEmpty(email) {
+      return email is string &&
+             email.size() <= 160 &&
+             (email == '' || email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$'));
+    }
+
+    function isValidDocCharId(id) {
+      return id is string && id.matches('^[a-zA-Z0-9_-]{8,40}$');
+    }
+
+    function isValidCampaignId(id) {
+      return id is string && id.matches('^cmp_[a-z0-9]{8,20}$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.matches('^[A-Z0-9-]{6,24}$');
+    }
+
+    function isValidSecretDocId(id) {
+      return id is string && id.matches('^[a-zA-Z0-9_-]{1,40}$');
+    }
+
+    function campaignExists(campaignId) {
+      return exists(/databases/$(database)/documents/campaigns/$(campaignId));
+    }
+
+    function isCampaignGm(campaignId) {
+      return isAuthenticated() &&
+             campaignExists(campaignId) &&
+             request.auth.uid in get(/databases/$(database)/documents/campaigns/$(campaignId)).data.gmUids;
+    }
+
+    function isCampaignGmAfter(campaignId) {
+      return isAuthenticated() &&
+             existsAfter(/databases/$(database)/documents/campaigns/$(campaignId)) &&
+             request.auth.uid in getAfter(/databases/$(database)/documents/campaigns/$(campaignId)).data.gmUids;
+    }
+
+    function isCampaignGmForMember(campaignId, memberUid) {
+      let cmpPath = /databases/$(database)/documents/campaigns/$(campaignId);
+      return isAuthenticated() &&
+             exists(cmpPath) &&
+             request.auth.uid in get(cmpPath).data.gmUids &&
+             memberUid in get(cmpPath).data.memberUids;
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      return hasExactFields(data, ['displayName', 'email', 'updatedAt']) &&
+             data.displayName is string && data.displayName.size() <= 80 &&
+             isValidEmailOrEmpty(data.email) &&
+             isValidEpochInt(data.updatedAt);
+    }
+
+    function isValidUserCharacter(data) {
+      return hasExactFields(data, ['name', 'species', 'career', 'campaignId', 'updatedAt', 'data']) &&
+             data.name is string && data.name.size() <= 120 &&
+             data.species is string && data.species.size() <= 40 &&
+             data.career is string && data.career.size() <= 80 &&
+             data.campaignId is string &&
+             data.campaignId.size() <= 40 &&
+             (data.campaignId == '' || isValidCampaignId(data.campaignId)) &&
+             isValidEpochInt(data.updatedAt) &&
+             data.data is string && data.data.size() >= 2 && data.data.size() <= 100000;
+    }
+
+    function isValidCampaign(data) {
+      return hasExactFields(data, [
+               'name', 'gmUid', 'gmUids', 'gmName', 'inviteCode',
+               'memberUids', 'order', 'createdAt', 'updatedAt'
+             ]) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.gmUid is string && data.gmUid.size() >= 1 && data.gmUid.size() <= 128 &&
+             data.gmUids is list && data.gmUids.size() >= 1 && data.gmUids.size() <= 5 &&
+             data.gmUid in data.gmUids &&
+             data.gmName is string && data.gmName.size() <= 60 &&
+             isValidInviteCode(data.inviteCode) &&
+             data.memberUids is list && data.memberUids.size() <= 20 &&
+             data.order is list && data.order.size() <= 20 &&
+             isValidEpochInt(data.createdAt) &&
+             isValidEpochInt(data.updatedAt);
+    }
+
+    function isValidCampaignMember(data, memberUid) {
+      return hasExactFields(data, ['uid', 'playerLabel', 'charId', 'inviteCode', 'joinedAt', 'updatedAt']) &&
+             data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.uid == memberUid &&
+             data.playerLabel is string && data.playerLabel.size() <= 60 &&
+             data.charId is string && data.charId.size() <= 40 &&
+             (data.charId == '' || isValidDocCharId(data.charId)) &&
+             isValidInviteCode(data.inviteCode) &&
+             isValidEpochInt(data.joinedAt) &&
+             isValidEpochInt(data.updatedAt);
+    }
+
+    function isValidGmSecret(data) {
+      return hasExactFields(data, ['updatedAt', 'data']) &&
+             isValidEpochInt(data.updatedAt) &&
+             data.data is string && data.data.size() >= 2 && data.data.size() <= 100000;
+    }
+
+    function isValidInvite(data) {
+      return hasExactFields(data, ['campaignId', 'name', 'gmName', 'gmUid', 'createdAt']) &&
+             isValidCampaignId(data.campaignId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.gmName is string && data.gmName.size() <= 60 &&
+             data.gmUid is string && data.gmUid.size() >= 1 && data.gmUid.size() <= 128 &&
+             isValidEpochInt(data.createdAt);
+    }
+
+    // Campaign membership transition helpers
+    function isPlayerSelfJoin(campaignId) {
+      let diffKeys = request.resource.data.diff(resource.data).affectedKeys();
+      let oldMembers = resource.data.memberUids;
+      let newMembers = request.resource.data.memberUids;
+      let oldOrder = resource.data.order;
+      let newOrder = request.resource.data.order;
+      return diffKeys.hasOnly(['memberUids', 'order', 'updatedAt']) &&
+             !(request.auth.uid in oldMembers) &&
+             (request.auth.uid in newMembers) &&
+             newMembers.size() == oldMembers.size() + 1 &&
+             newMembers.hasAll(oldMembers) &&
+             (request.auth.uid in newOrder) &&
+             newOrder.hasAll(oldOrder) &&
+             (request.auth.uid in oldOrder
+               ? newOrder.size() == oldOrder.size()
+               : newOrder.size() == oldOrder.size() + 1) &&
+             // Supports both sequential writes (member created first) and atomic batches
+             // while blocking simultaneous member deletion + self-join.
+             existsAfter(/databases/$(database)/documents/campaigns/$(campaignId)/members/$(request.auth.uid));
+    }
+
+    function isPlayerSelfLeave() {
+      let diffKeys = request.resource.data.diff(resource.data).affectedKeys();
+      let oldMembers = resource.data.memberUids;
+      let newMembers = request.resource.data.memberUids;
+      let oldOrder = resource.data.order;
+      let newOrder = request.resource.data.order;
+      return diffKeys.hasOnly(['memberUids', 'order', 'updatedAt']) &&
+             (request.auth.uid in oldMembers) &&
+             !(request.auth.uid in newMembers) &&
+             newMembers.size() == oldMembers.size() - 1 &&
+             oldMembers.hasAll(newMembers) &&
+             !(request.auth.uid in newOrder) &&
+             oldOrder.hasAll(newOrder) &&
+             (request.auth.uid in oldOrder
+               ? newOrder.size() == oldOrder.size() - 1
+               : newOrder.size() == oldOrder.size());
+    }
+
+    // ===============================================================
+    // Root Default Deny
+    // ===============================================================
+
     match /{document=**} {
       allow read, write: if false;
     }
+
+    // ===============================================================
+    // LEGACY /vaults/{vaultId} (Live `main` Compatibility — Intact)
+    // ===============================================================
 
     match /vaults/{vaultId} {
       // Explicitly deny all access to /vaults and /vaults/{vaultId}
@@ -98,6 +372,211 @@ service cloud.firestore {
         // Delete a specific character document.
         allow delete: if isValidVaultId() && isValidCharId();
       }
+    }
+
+    // ===============================================================
+    // 1. /users/{uid} — Private Account Profile (Contains PII)
+    // ===============================================================
+
+    match /users/{uid} {
+      // Never allow listing users (protects PII).
+      allow list: if false;
+
+      // Owner-only read/write/delete with strict schema validation.
+      allow get: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidUserProfile(request.resource.data);
+      allow update: if isOwner(uid) && isValidUserProfile(request.resource.data);
+      allow delete: if isOwner(uid);
+
+      // =============================================================
+      // 2. /users/{uid}/characters/{charId} — Account Characters
+      // =============================================================
+
+      match /characters/{charId} {
+        // Owner can list their own characters (do not reference charId in list).
+        allow list: if isOwner(uid) && isValidQueryLimit(50);
+
+        // Owner can always get; Campaign GM can get ONLY if the character is
+        // linked to a valid campaign where caller is GM and owner is a member.
+        allow get: if isValidDocCharId(charId) &&
+                      (isOwner(uid) ||
+                       (isAuthenticated() &&
+                        request.auth.uid != uid &&
+                        resource != null &&
+                        resource.data.campaignId is string &&
+                        resource.data.campaignId.size() >= 8 &&
+                        isValidCampaignId(resource.data.campaignId) &&
+                        isCampaignGmForMember(resource.data.campaignId, uid)));
+
+        // Only owner can create characters.
+        allow create: if isValidDocCharId(charId) &&
+                         isOwner(uid) &&
+                         isValidUserCharacter(request.resource.data);
+
+        // Owner can update with full schema validation; Campaign GM can update
+        // linked member characters with full schema validation and immutable campaignId.
+        allow update: if isValidDocCharId(charId) &&
+                         isValidUserCharacter(request.resource.data) &&
+                         (isOwner(uid) ||
+                          (isAuthenticated() &&
+                           request.auth.uid != uid &&
+                           resource.data.campaignId is string &&
+                           resource.data.campaignId.size() >= 8 &&
+                           isValidCampaignId(resource.data.campaignId) &&
+                           request.resource.data.campaignId == resource.data.campaignId &&
+                           isCampaignGmForMember(resource.data.campaignId, uid)));
+
+        // Only owner can delete characters.
+        allow delete: if isValidDocCharId(charId) && isOwner(uid);
+      }
+    }
+
+    // ===============================================================
+    // 3. /campaigns/{campaignId} — Shared Campaigns
+    // ===============================================================
+
+    match /campaigns/{campaignId} {
+      // Visibility restricted strictly to GMs and joined members.
+      // Supports ARRAY_CONTAINS queries on gmUids or memberUids.
+      allow list: if isAuthenticated() &&
+                     (request.auth.uid in resource.data.gmUids ||
+                      request.auth.uid in resource.data.memberUids) &&
+                     isValidQueryLimit(50);
+
+      allow get: if isValidCampaignId(campaignId) &&
+                    isAuthenticated() &&
+                    resource != null &&
+                    (request.auth.uid in resource.data.gmUids ||
+                     request.auth.uid in resource.data.memberUids);
+
+      // Authenticated creator initializes campaign with empty roster.
+      allow create: if isValidCampaignId(campaignId) &&
+                       isAuthenticated() &&
+                       isValidCampaign(request.resource.data) &&
+                       request.resource.data.gmUid == request.auth.uid &&
+                       request.resource.data.gmUids == [request.auth.uid] &&
+                       request.resource.data.memberUids.size() == 0 &&
+                       request.resource.data.order.size() == 0;
+
+      // Full schema validation + immutable gmUid & createdAt on every update.
+      allow update: if isValidCampaignId(campaignId) &&
+                       isAuthenticated() &&
+                       isValidCampaign(request.resource.data) &&
+                       request.resource.data.gmUid == resource.data.gmUid &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       ((request.auth.uid in resource.data.gmUids &&
+                         resource.data.gmUid in request.resource.data.gmUids) ||
+                        isPlayerSelfJoin(campaignId) ||
+                        isPlayerSelfLeave());
+
+      // Only the primary campaign creator can delete the campaign.
+      allow delete: if isValidCampaignId(campaignId) &&
+                       isAuthenticated() &&
+                       request.auth.uid == resource.data.gmUid;
+
+      // =============================================================
+      // 4. /campaigns/{campaignId}/members/{memberUid} — Member Slots
+      // =============================================================
+
+      match /members/{memberUid} {
+        allow get: if isValidCampaignId(campaignId) &&
+                      isAuthenticated() &&
+                      (request.auth.uid == memberUid || isCampaignGm(campaignId));
+
+        // Only campaign GMs can list all member slots.
+        allow list: if isValidCampaignId(campaignId) &&
+                       isCampaignGm(campaignId) &&
+                       isValidQueryLimit(50);
+
+        // Player creates their own slot by proving knowledge of the real inviteCode.
+        allow create: if isValidCampaignId(campaignId) &&
+                         isAuthenticated() &&
+                         request.auth.uid == memberUid &&
+                         isValidCampaignMember(request.resource.data, memberUid) &&
+                         campaignExists(campaignId) &&
+                         request.resource.data.inviteCode ==
+                           get(/databases/$(database)/documents/campaigns/$(campaignId)).data.inviteCode;
+
+        // Player can update own slot (inviteCode immutable) or GM can update any slot.
+        // uid and joinedAt are always immutable.
+        allow update: if isValidCampaignId(campaignId) &&
+                         isAuthenticated() &&
+                         isValidCampaignMember(request.resource.data, memberUid) &&
+                         request.resource.data.uid == resource.data.uid &&
+                         request.resource.data.joinedAt == resource.data.joinedAt &&
+                         ((request.auth.uid == memberUid &&
+                           request.resource.data.inviteCode == resource.data.inviteCode) ||
+                          isCampaignGm(campaignId));
+
+        // Member self or campaign GM can remove the member slot.
+        allow delete: if isValidCampaignId(campaignId) &&
+                         isAuthenticated() &&
+                         (request.auth.uid == memberUid || isCampaignGm(campaignId));
+      }
+
+      // =============================================================
+      // 5. /campaigns/{campaignId}/gmSecrets/{docId} — Strictly GM Only
+      // =============================================================
+
+      match /gmSecrets/{docId} {
+        allow list: if isValidCampaignId(campaignId) &&
+                       isCampaignGm(campaignId) &&
+                       isValidQueryLimit(20);
+
+        allow get: if isValidCampaignId(campaignId) &&
+                      isValidSecretDocId(docId) &&
+                      isCampaignGm(campaignId);
+
+        allow create: if isValidCampaignId(campaignId) &&
+                         isValidSecretDocId(docId) &&
+                         isCampaignGm(campaignId) &&
+                         isValidGmSecret(request.resource.data);
+
+        allow update: if isValidCampaignId(campaignId) &&
+                         isValidSecretDocId(docId) &&
+                         isCampaignGm(campaignId) &&
+                         isValidGmSecret(request.resource.data);
+
+        allow delete: if isValidCampaignId(campaignId) &&
+                         isValidSecretDocId(docId) &&
+                         isCampaignGm(campaignId);
+      }
+    }
+
+    // ===============================================================
+    // 6. /invites/{inviteCode} — Invite Lookup (Non-Enumerable)
+    // ===============================================================
+
+    match /invites/{inviteCode} {
+      // Never allow listing/enumerating invite codes.
+      allow list: if false;
+
+      // Authenticated exact lookup by code.
+      allow get: if isValidInviteCode(inviteCode) && isAuthenticated();
+
+      // Campaign GM creates invite (supports sequential or atomic batch creation).
+      allow create: if isValidInviteCode(inviteCode) &&
+                       isAuthenticated() &&
+                       isValidInvite(request.resource.data) &&
+                       request.resource.data.gmUid == request.auth.uid &&
+                       isCampaignGmAfter(request.resource.data.campaignId);
+
+      // Campaign GM updates invite metadata; campaignId, gmUid, createdAt immutable.
+      allow update: if isValidInviteCode(inviteCode) &&
+                       isAuthenticated() &&
+                       isValidInvite(request.resource.data) &&
+                       request.resource.data.campaignId == resource.data.campaignId &&
+                       request.resource.data.gmUid == resource.data.gmUid &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       isCampaignGm(resource.data.campaignId);
+
+      // Campaign GM deletes invite (also allows original gmUid to clean up
+      // orphaned invite if parent campaign was deleted first).
+      allow delete: if isValidInviteCode(inviteCode) &&
+                       isAuthenticated() &&
+                       (isCampaignGm(resource.data.campaignId) ||
+                        (!campaignExists(resource.data.campaignId) &&
+                         request.auth.uid == resource.data.gmUid));
     }
   }
 }

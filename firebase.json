@@ -3,5 +3,22 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json",
     "location": "eur3"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "WFRP Companion",
+        "supportEmail": "dekiel666@gmail.com",
+        "authorizedRedirectUris": [
+          "https://char-dkl22-vault.firebaseapp.com/__/auth/handler",
+          "https://dekiel666.github.io/char_dkl22/",
+          "https://dekiel666.github.io/char_dkl22/index.html",
+          "http://localhost:8080/",
+          "http://localhost:8080/Character_Creator.html",
+          "http://localhost:4000/"
+        ]
+      }
+    }
   }
 }

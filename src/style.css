@@ -784,6 +784,26 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .dev-store-body { margin-top: 6px; }
 .dev-store-actions { display: flex; gap: 6px; margin-bottom: 6px; }
 .dev-pre { margin: 0; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+
+/* ---------- Firebase Auth & Campaign Invites ---------- */
+.auth-card { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.google-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; background: #fff; color: #2a211b; border: 1.5px solid var(--line); font-weight: 600; padding: 8px 12px; }
+.google-btn:hover:not([disabled]) { background: #f8f4ee; border-color: var(--accent2); }
+.g-mark { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #4285f4; color: #fff; font-weight: 800; font-size: 13px; font-family: system-ui, sans-serif; flex-shrink: 0; }
+.auth-sep { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin: 4px 0; }
+.auth-sep::before, .auth-sep::after { content: ""; flex: 1 1 0; height: 1px; background: var(--line); }
+.auth-tabs { display: flex; gap: 6px; }
+.auth-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.auth-signed-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; text-align: left; }
+.auth-signed-mini { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.auth-gate-box { text-align: left; max-width: 480px; margin: 12px auto; }
+.auth-gate-head { margin-bottom: 8px; }
+.joined-cmp-row { background: #fffaf0; border: 1px solid #e4dac5; border-radius: 5px; padding: 7px 9px; margin-top: 6px; display: flex; flex-direction: column; gap: 5px; }
+.joined-cmp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
+.joined-cmp-row select { width: 100%; }
+.invite-code-big { font-size: 16px; font-weight: 700; letter-spacing: 0.8px; padding: 5px 12px; }
+.legacy-import-box { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.legacy-import-box summary { cursor: pointer; }
 @media screen and (max-width: 700px) {
   .role-cards { grid-template-columns: minmax(0, 1fr); }
   body[data-role="pick"] main,
@@ -963,7 +983,10 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   html[data-theme="dark"] .role-card b { color: #e4a373; }
   html[data-theme="dark"] .gm-vault-row,
   html[data-theme="dark"] .dev-store-item,
+  html[data-theme="dark"] .joined-cmp-row,
   html[data-theme="dark"] .gm-tal-hidden-box { background: #2a241e; border-color: #42382e; }
+  html[data-theme="dark"] .google-btn { background: #2a241e; color: var(--ink); border-color: #54473b; }
+  html[data-theme="dark"] .google-btn:hover:not([disabled]) { background: #362f28; border-color: var(--accent2); }
   html[data-theme="dark"] .dev-pre { background: #16120f; border-color: #3e352c; color: var(--ink); }
   html[data-theme="dark"] .gm-combat-card.has-secret { border-color: #b47be0; }
   html[data-theme="dark"] .gm-stat-box,
