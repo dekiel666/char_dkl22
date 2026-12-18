@@ -3803,6 +3803,10 @@ function talentTip(name) {
   const t = findTalent(name);
   return t ? `${t.desc} (p.${t.page})` : "";
 }
+function talentDisplayDesc(name, st = S) {
+  if (skillBase(name) === "Doomed" && st?.dooming?.text) return `“${st.dooming.text}”`;
+  return findTalent(name)?.desc || "";
+}
 function talentLabel(name) {
   return `<span class="tip" title="${esc(talentTip(name))}">${esc(name)}</span>`;
 }
@@ -4125,7 +4129,8 @@ function viewTalents() {
   const c = findCareer(S.career);
   const talentDescHtml = (name) => {
     const info = findTalent(name);
-    return info?.desc ? `<div class="tal-card-desc small muted">${esc(info.desc)}${info.page ? ` ${pg(info.page)}` : ""}</div>` : "";
+    const desc = talentDisplayDesc(name, S);
+    return desc ? `<div class="tal-card-desc small muted">${esc(desc)}${info?.page ? ` ${pg(info.page)}` : ""}</div>` : "";
   };
   const spTal = sp.talents.map((t, i) => {
     const ch = parseChoice(t);
@@ -4797,8 +4802,9 @@ function talentsSheetBlock(talents) {
   if (!talents.length) return `<p class="small muted">—</p>`;
   return `<div class="sheet-talents-desc">${talents.map((t) => {
     const info = findTalent(t.name);
+    const desc = talentDisplayDesc(t.name, S);
     return `<div class="talent-card"><div class="talent-head"><b>${esc(t.name)}</b>${info?.page ? `<span class="talent-pg">${info.page}</span>` : ""}</div>
-      ${info?.desc ? `<p class="talent-desc small">${esc(info.desc)}</p>` : ""}</div>`;
+      ${desc ? `<p class="talent-desc small">${esc(desc)}</p>` : ""}</div>`;
   }).join("")}</div>`;
 }
 function readonlyLivePlaySummary(D) {
@@ -4860,7 +4866,8 @@ function sheetMobile(D, { readonly = false } = {}) {
     ${basic.map(skRow).join("")}${advanced.length ? `<div class="m-sub">Advanced</div>${advanced.map(skRow).join("")}` : ""}`;
   const talents = D.talents.length ? D.talents.map((t) => {
     const info = findTalent(t.name);
-    return `<details class="m-tal"><summary><b>${esc(t.name)}</b>${pg(info?.page)}</summary>${info?.desc ? `<p class="small">${esc(info.desc)}</p>` : ""}</details>`;
+    const desc = talentDisplayDesc(t.name, S);
+    return `<details class="m-tal"><summary><b>${esc(t.name)}</b>${pg(info?.page)}</summary>${desc ? `<p class="small">${esc(desc)}</p>` : ""}</details>`;
   }).join("") : `<p class="small muted">No talents yet.</p>`;
   const weapons = sheetWeapons(D);
   const weaponHtml = weapons.length ? weapons.map(({ g, total: t, skill, quals, note }) => `<div class="m-card"><div class="m-card-top"><b>${esc(g.name)}</b><span class="m-dmg">${g.damage ? `${esc(g.damage)} · ${esc(t)}` : "—"}</span></div>
@@ -5544,13 +5551,14 @@ function renderGmOverviewCard(p) {
   const hiddenTals = talents.filter((t) => hiddenSet.has(t.name));
   const renderTalItem = (t, isHidden) => {
     const info = findTalent(t.name);
+    const desc = talentDisplayDesc(t.name, st);
     const rank = t.count > 1 ? ` <b>×${t.count}</b>` : "";
     const arg = `${encodeURIComponent(secretKey)}|${encodeURIComponent(t.name)}`;
     const togBtn = `<button type="button" class="btn sm gm-tal-hide-btn" data-act="gmToggleHideTalent" data-arg="${arg}" title="${isHidden ? "Show in main Talents list" : "Hide from main Talents list"}">${isHidden ? "Show" : "Hide"}</button>`;
-    if (!info?.desc) return `<div class="gm-tal-item gm-tal-plain"><span class="gm-tal-name">${esc(t.name)}${rank}</span>${togBtn}</div>`;
+    if (!desc) return `<div class="gm-tal-item gm-tal-plain"><span class="gm-tal-name">${esc(t.name)}${rank}</span>${togBtn}</div>`;
     return `<details class="gm-tal-item">
-      <summary><span class="gm-tal-name">${esc(t.name)}${rank}</span>${info.page ? `<span class="gm-tal-pg">p.${info.page}</span>` : ""}${togBtn}</summary>
-      <p class="gm-tal-desc small muted">${esc(info.desc)}</p>
+      <summary><span class="gm-tal-name">${esc(t.name)}${rank}</span>${info?.page ? `<span class="gm-tal-pg">p.${info.page}</span>` : ""}${togBtn}</summary>
+      <p class="gm-tal-desc small muted">${esc(desc)}</p>
     </details>`;
   };
   const talItems = visibleTals.map((t) => renderTalItem(t, false)).join("");
