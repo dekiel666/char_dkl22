@@ -8,14 +8,17 @@
 </head>
 <body>
 <header class="no-print">
-  <div class="brand"><span class="sigil">☩</span> Character <small>Creator</small></div>
+  <div class="brand"><span class="sigil">☩</span> <span id="brandTitle">Character <small>Creator</small></span></div>
   <div class="header-right">
-    <button type="button" id="sheetJumpBtn" class="btn sheet-jump-btn" data-act="go" data-arg="sheet" title="Go to Character Sheet">📋 Sheet</button>
+    <button type="button" id="sheetJumpBtn" class="btn sheet-jump-btn player-only" data-act="go" data-arg="sheet" title="Go to Character Sheet">📋 Sheet</button>
     <button type="button" id="themeToggleBtn" class="btn theme-btn" data-act="toggleTheme" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">🌙</button>
-    <button type="button" id="vaultToggleBtn" class="btn vault-btn" data-act="toggleVault">☁ Characters</button>
-    <button class="btn menu-toggle" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">☰</button>
+    <button type="button" id="vaultToggleBtn" class="btn vault-btn player-only" data-act="toggleVault">☁ Characters</button>
+    <button type="button" id="gmLockBtn" class="btn gm-only" data-act="gmLock" title="Lock GM View">🔒 Lock</button>
+    <button type="button" id="devLockBtn" class="btn dev-only" data-act="devLock" title="Lock Developer View">🔒 Lock Dev</button>
+    <button type="button" id="switchRoleBtn" class="btn role-btn not-pick" data-act="switchRole" title="Switch Player / GM Role">⇄ Role</button>
+    <button class="btn menu-toggle player-only" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">☰</button>
   </div>
-  <div class="actions">
+  <div class="actions player-only">
     <button class="btn" data-act="newChar">New</button>
     <button class="btn" data-act="saveJson">Save JSON</button>
     <button class="btn" data-act="loadJson">Load JSON</button>
@@ -31,6 +34,8 @@
   <main id="main"></main>
 </div>
 <footer class="no-print">For personal use. Page numbers refer to the rulebook. Your character is autosaved in this browser.</footer>
+<div id="appModal" class="no-print"></div>
+<div id="toastHost" class="no-print" aria-live="polite"></div>
 <script src="lib/exceljs.min.js"></script>
 <script>const DATA = /*__DATA__*/;</script>
 <script>/*__JS__*/</script>
