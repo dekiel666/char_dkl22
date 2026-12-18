@@ -5502,7 +5502,7 @@ function renderGmInspectSheet(p) {
   </div>`;
 }
 function renderGmOverviewCard(p) {
-  const { slotId, slot, secretKey, st, D, topSkills, languages, talents, totalXp, availXp, spentXp, xpMismatch } = p;
+  const { slotId, slot, secretKey, st, D, topSkills, languages, talents, totalXp, availXp } = p;
   if (!st || !D) {
     return `<article class="gm-card">
       <div class="gm-card-head">
@@ -5511,7 +5511,7 @@ function renderGmOverviewCard(p) {
           <div class="small muted">Vault ${esc(maskVaultCode(slot.code))} · No characters found yet</div>
         </div>
       </div>
-      <p class="small muted">Ask this player to sync their character to their Cloud Vault, then click <b>↻ Sync Party</b>.</p>
+      <p class="small muted">Ask this player to sync their character to their Cloud Vault, then click <b>↻ Sync All Vaults</b>.</p>
     </article>`;
   }
   const spShort = D.sp ? D.sp.short : (st.species || "—");
@@ -5547,28 +5547,6 @@ function renderGmOverviewCard(p) {
   const hiddenTalentsHtml = hiddenTals.length
     ? `<details class="gm-tal-hidden-box"><summary class="small">Talents (Hidden) (${hiddenTals.length})</summary><div class="gm-tal-list">${hiddenTals.map((t) => renderTalItem(t, true)).join("")}</div></details>`
     : "";
-  const logIndexed = (st.xp?.log || []).map((e, idx) => ({ e, idx })).reverse();
-  const isEditingCard = gmUi.editXp && gmUi.editXp.slotId === slotId;
-  const logRows = logIndexed.length
-    ? logIndexed.map(({ e, idx }) => {
-      const isAward = e.award > 0;
-      if (isAward && isEditingCard && gmUi.editXp.idx === idx) {
-        return `<tr><td colspan="3"><div class="xp-edit-row">
-          <input type="text" data-gm-edit-xp="label" value="${esc(gmUi.editXp.label)}" placeholder="Reason">
-          <input type="number" class="num" min="1" data-gm-edit-xp="amt" value="${esc(gmUi.editXp.amt)}" placeholder="XP">
-          ${btn("gmEditXpSave", "Save", "", "sm primary")}
-          ${btn("gmEditXpCancel", "Cancel", "", "sm")}
-        </div></td></tr>`;
-      }
-      const srcTag = e.source === "gm" ? `<span class="tag gm-src-tag">GM</span> ` : "";
-      const when = e.ts ? ` <span class="muted">${esc(fmtShortTime(e.ts))}</span>` : "";
-      const act = isAward
-        ? `<span class="xp-row-ctl">${btn("gmEditXpStart", "✎", `${slotId}|${idx}`, "sm")} ${btn("gmDeleteXpAward", "×", `${slotId}|${idx}`, "sm")}</span>`
-        : "";
-      return `<tr><td>${srcTag}${esc(e.label || "")}${when}</td><td class="${isAward ? "xp-gain" : "xp-spend"} tabular-nums">${isAward ? `+${e.award}` : `−${e.cost}`}</td><td class="xp-act-cell">${act}</td></tr>`;
-    }).join("")
-    : `<tr><td colspan="3" class="muted">No XP activity yet.</td></tr>`;
-  const single = gmUi.singleXpInputs[slotId] || { amt: "", note: "" };
   const multiCharPick = (slot.chars || []).length > 1
     ? `<div class="gm-vault-pick small"><span class="muted">Vault char:</span> <select data-act-change="gmPickVaultChar" data-arg="${esc(slotId)}">${slot.chars.map((c) => opt(c.id, `${c.name || "(Unnamed)"}${c.career ? ` — ${c.career}` : ""}`, c.id === p.charId)).join("")}</select></div>`
     : "";
@@ -5606,16 +5584,55 @@ function renderGmOverviewCard(p) {
       ${talentsHtml}
       ${hiddenTalentsHtml}
     </div>
-    <div class="gm-section gm-xp-section">
-      <div class="gm-sec-lbl">XP Audit &amp; Quick Award <span class="muted">(${spentXp} spent${xpMismatch ? ` · <span class="warn">unlogged XP edit</span>` : ""})</span></div>
+  </article>`;
+}
+function renderGmXpCard(p) {
+  const { slotId, slot, st, D, totalXp, availXp, spentXp, xpMismatch } = p;
+  const logIndexed = (st.xp?.log || []).map((e, idx) => ({ e, idx })).reverse();
+  const isEditingCard = gmUi.editXp && gmUi.editXp.slotId === slotId;
+  const logRows = logIndexed.length
+    ? logIndexed.map(({ e, idx }) => {
+      const isAward = e.award > 0;
+      if (isAward && isEditingCard && gmUi.editXp.idx === idx) {
+        return `<tr><td colspan="3"><div class="xp-edit-row">
+          <input type="text" data-gm-edit-xp="label" value="${esc(gmUi.editXp.label)}" placeholder="Reason">
+          <input type="number" class="num" min="1" data-gm-edit-xp="amt" value="${esc(gmUi.editXp.amt)}" placeholder="XP">
+          ${btn("gmEditXpSave", "Save", "", "sm primary")}
+          ${btn("gmEditXpCancel", "Cancel", "", "sm")}
+        </div></td></tr>`;
+      }
+      const srcTag = e.source === "gm" ? `<span class="tag gm-src-tag">GM</span> ` : "";
+      const when = e.ts ? ` <span class="muted">${esc(fmtShortTime(e.ts))}</span>` : "";
+      const act = isAward
+        ? `<span class="xp-row-ctl">${btn("gmEditXpStart", "✎", `${slotId}|${idx}`, "sm")} ${btn("gmDeleteXpAward", "×", `${slotId}|${idx}`, "sm")}</span>`
+        : "";
+      return `<tr><td>${srcTag}${esc(e.label || "")}${when}</td><td class="${isAward ? "xp-gain" : "xp-spend"} tabular-nums">${isAward ? `+${e.award}` : `−${e.cost}`}</td><td class="xp-act-cell">${act}</td></tr>`;
+    }).join("")
+    : `<tr><td colspan="3" class="muted">No XP activity yet.</td></tr>`;
+  const single = gmUi.singleXpInputs[slotId] || { amt: "", note: "" };
+  return `<article class="gm-card">
+    <div class="gm-card-head">
+      <div class="gm-card-title">
+        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
+        <div class="small muted">${esc(D.career ? D.career.name : "No career")}${xpMismatch ? ` · <span class="warn">unlogged XP edit</span>` : ""}</div>
+      </div>
+    </div>
+    <div class="gm-stat-strip">
+      <div class="gm-stat-box"><span class="lbl">Unspent XP</span><b class="tabular-nums">${availXp}</b></div>
+      <div class="gm-stat-box"><span class="lbl">Spent XP</span><b class="tabular-nums">${spentXp}</b></div>
+      <div class="gm-stat-box"><span class="lbl">Total XP</span><b class="tabular-nums">${totalXp}</b></div>
+    </div>
+    <div class="gm-section">
+      <div class="gm-sec-lbl">Quick Award</div>
       <div class="gm-inline-xp">
         <input type="number" class="num" min="1" data-gm-xp-amt="${esc(slotId)}" value="${esc(single.amt)}" placeholder="XP">
         <input type="text" data-gm-xp-note="${esc(slotId)}" value="${esc(single.note)}" placeholder="Reason (optional)">
         ${btn("gmAwardSingleXp", "+ Give", slotId, "sm primary")}
       </div>
-      <details class="gm-xp-log"${isEditingCard ? " open" : ""}><summary class="small">XP History (${logIndexed.length})</summary>
-        <div class="gm-xp-log-wrap"><table class="grid small"><tr><th>Event</th><th>XP</th><th></th></tr>${logRows}</table></div>
-      </details>
+    </div>
+    <div class="gm-section">
+      <div class="gm-sec-lbl">XP Audit Log (${logIndexed.length})</div>
+      <div class="gm-xp-log-wrap"><table class="grid small"><tr><th>Event</th><th>XP</th><th></th></tr>${logRows}</table></div>
     </div>
   </article>`;
 }
@@ -5730,6 +5747,7 @@ function viewGmApp() {
   const topBar = `<div class="gm-topbar box">
     <div class="gm-subtabs">
       <button type="button" class="chip-btn${gmUi.tab === "overview" ? " active" : ""}" data-act="gmTab" data-arg="overview">Party Overview (${activeParty.length})</button>
+      <button type="button" class="chip-btn${gmUi.tab === "xp" ? " active" : ""}" data-act="gmTab" data-arg="xp">★ XP &amp; Audit</button>
       <button type="button" class="chip-btn${gmUi.tab === "combat" ? " active" : ""}" data-act="gmTab" data-arg="combat">⚔ Combat &amp; Secret HP</button>
       <button type="button" class="chip-btn${gmUi.tab === "vaults" ? " active" : ""}" data-act="gmTab" data-arg="vaults">🔗 Player Vaults (${party.length})</button>
     </div>
@@ -5754,18 +5772,22 @@ function viewGmApp() {
       <p class="small muted">Sorted by Initiative. Secret damage is stored privately in GM mode — players' Firebase vaults stay untouched until you click <b>Reveal / Sync to Player</b>.</p>
       ${sorted.length ? `<div class="gm-combat-grid">${sorted.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from linked vaults yet. Click <b>↻ Sync All Vaults</b>.</p></div>`}`;
   }
-  const targetOpts = `<option value="all"${gmUi.xpTarget === "all" ? " selected" : ""}>All Party (${activeParty.length})</option>`
-    + activeParty.map((p) => `<option value="${esc(p.slotId)}"${gmUi.xpTarget === p.slotId ? " selected" : ""}>${esc(p.st.name || "Unnamed")}${p.slot.playerLabel ? ` (${esc(p.slot.playerLabel)})` : ""}</option>`).join("");
-  const xpAwardBar = activeParty.length ? `<div class="box gm-xp-award-bar">
-    <div class="gm-xp-award-head"><b>Award Experience Points (XP)</b> <span class="small muted">Immediately pushes to each player's Firebase vault &amp; audit log.</span></div>
-    <div class="row">
-      <label>Recipient <select data-gm="xpTarget">${targetOpts}</select></label>
-      <label>XP <input type="number" class="num" min="1" step="5" data-gm="xpAmount" value="${esc(gmUi.xpAmount)}"></label>
-      <label class="grow">Reason / Note <input type="text" data-gm="xpNote" value="${esc(gmUi.xpNote)}" placeholder="e.g. Session 4 — Jungle Ambush"></label>
-      ${btn("gmAwardXp", "+ Award XP", "", "primary")}
-    </div>
-  </div>` : "";
-  return `<h1>GM View — Party Overview</h1>${topBar}${xpAwardBar}
+  if (gmUi.tab === "xp") {
+    const targetOpts = `<option value="all"${gmUi.xpTarget === "all" ? " selected" : ""}>All Party (${activeParty.length})</option>`
+      + activeParty.map((p) => `<option value="${esc(p.slotId)}"${gmUi.xpTarget === p.slotId ? " selected" : ""}>${esc(p.st.name || "Unnamed")}${p.slot.playerLabel ? ` (${esc(p.slot.playerLabel)})` : ""}</option>`).join("");
+    const xpAwardBar = activeParty.length ? `<div class="box gm-xp-award-bar">
+      <div class="gm-xp-award-head"><b>Award Experience Points (XP)</b> <span class="small muted">Immediately pushes to each player's Firebase vault &amp; audit log.</span></div>
+      <div class="row">
+        <label>Recipient <select data-gm="xpTarget">${targetOpts}</select></label>
+        <label>XP <input type="number" class="num" min="1" step="5" data-gm="xpAmount" value="${esc(gmUi.xpAmount)}"></label>
+        <label class="grow">Reason / Note <input type="text" data-gm="xpNote" value="${esc(gmUi.xpNote)}" placeholder="e.g. Session 4 — Jungle Ambush"></label>
+        ${btn("gmAwardXp", "+ Award XP", "", "primary")}
+      </div>
+    </div>` : "";
+    return `<h1>GM View — XP &amp; Audit</h1>${topBar}${xpAwardBar}
+      ${activeParty.length ? `<div class="gm-grid">${activeParty.map(renderGmXpCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from linked vaults yet. Click <b>↻ Sync All Vaults</b>.</p></div>`}`;
+  }
+  return `<h1>GM View — Party Overview</h1>${topBar}
     <div class="gm-grid">${party.map(renderGmOverviewCard).join("")}</div>`;
 }
 
@@ -7032,7 +7054,7 @@ const ACTIONS = {
     }).catch((err) => showToast(err.message || String(err), "error"));
   },
   gmTab: (tab) => {
-    gmUi.tab = ["overview", "combat", "vaults"].includes(tab) ? tab : "overview";
+    gmUi.tab = ["overview", "xp", "combat", "vaults"].includes(tab) ? tab : "overview";
     gmUi.inspectSlotId = null;
   },
   gmAddVault: () => {
