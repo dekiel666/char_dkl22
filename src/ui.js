@@ -7,7 +7,7 @@
    isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
    ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
-   TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems,
+   TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
    spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64,
    syncState, generateVaultCode, loadVaultMeta, ensureRosterInitialized, rosterEntries, rosterActiveId,
@@ -1290,7 +1290,7 @@ function sheetMobile(D, { readonly = false } = {}) {
     <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
     <div><span class="lbl">Class</span>${esc(c.class)}</div>
     <div><span class="lbl">Career</span>${esc(c.name)} (${esc(lv.title)})</div>
-    <div><span class="lbl">Status</span>${esc(D.status)}</div>
+    <div><span class="lbl">Status</span>${esc(D.status)}${D.statusMod && D.baseStatus && D.status !== D.baseStatus ? ` <span class="small muted">(base ${esc(D.baseStatus)})</span>` : ""}</div>
     ${[S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].some(Boolean)
       ? `<div class="w"><span class="lbl">Appearance</span>${esc([S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].filter(Boolean).join(", "))}</div>` : ""}
   </div>`;
@@ -1447,7 +1447,7 @@ function viewSheet({ readonly = false } = {}) {
       <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
       <div><span class="lbl">Class</span>${esc(c.class)}</div>
       <div><span class="lbl">Career</span>${esc(c.name)} (${esc(lv.title)})</div>
-      <div><span class="lbl">Status</span>${esc(D.status)}</div>
+      <div><span class="lbl">Status</span>${esc(D.status)}${D.statusMod && D.baseStatus && D.status !== D.baseStatus ? ` <span class="small muted">(base ${esc(D.baseStatus)})</span>` : ""}</div>
       <div class="wide"><span class="lbl">Appearance</span>${esc([S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].filter(Boolean).join(", "))}</div>
     </div>
     ${charTilesHtml}
@@ -2037,7 +2037,15 @@ function renderGmOverviewCard(p) {
     </div>
     <div class="gm-stat-strip">
       <div class="gm-stat-box"><span class="lbl">Initiative</span><b class="tabular-nums">${p.init ?? "–"}</b></div>
-      <div class="gm-stat-box"><span class="lbl">Status</span><b>${esc(D.status || "—")}</b></div>
+      <div class="gm-stat-box gm-status-box">
+        <span class="lbl">Status</span>
+        <div class="gm-status-ctl">
+          ${btn("gmAdjStatus", "−", `${slotId}|-1`, "sm", !D.baseStatus || D.status === "Brass 0")}
+          <b>${esc(D.status || "—")}</b>
+          ${btn("gmAdjStatus", "+", `${slotId}|1`, "sm", !D.baseStatus || D.status === "Gold 10")}
+        </div>
+        ${D.statusMod && D.baseStatus && D.status !== D.baseStatus ? `<div class="gm-status-base small muted">Base: ${esc(D.baseStatus)} ${btn("gmAdjStatus", "↺", `${slotId}|0`, "sm")}</div>` : ""}
+      </div>
       <div class="gm-stat-box"><span class="lbl">XP (Avail / Total)</span><b class="tabular-nums"><span class="${availXp < 0 ? "xp-neg" : ""}">${availXp}</span> / ${totalXp}</b></div>
     </div>
     <div class="gm-section">
@@ -3563,6 +3571,31 @@ const ACTIONS = {
   gmToggleHideTalent: (arg) => {
     const [encKey, encName] = arg.split("|");
     toggleGmHiddenTalent(decodeURIComponent(encKey), decodeURIComponent(encName));
+  },
+  gmAdjStatus: (arg) => {
+    const [slotId, deltaStr] = arg.split("|");
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.charId || !row.D?.baseStatus) return;
+    const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
+    migrateState(st);
+    const delta = +deltaStr;
+    if (delta === 0) {
+      st.statusMod = 0;
+    } else {
+      const baseIdx = STATUS_LADDER.indexOf(row.D.baseStatus);
+      if (baseIdx < 0) return;
+      const curIdx = Math.max(0, Math.min(STATUS_LADDER.length - 1, baseIdx + (st.statusMod || 0)));
+      const nextIdx = Math.max(0, Math.min(STATUS_LADDER.length - 1, curIdx + delta));
+      st.statusMod = nextIdx - baseIdx;
+    }
+    const nextD = derive(st);
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      showToast(`${st.name || "Character"} Status → ${nextD.status}${nextD.statusMod ? ` (base ${nextD.baseStatus})` : ""}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to update Status: ${err.message || err}`, "error");
+      render();
+    });
   },
   gmSyncNow: () => {
     syncGmCampaignsFromCloud().then(() => gmSyncAllVaults()).then(() => {

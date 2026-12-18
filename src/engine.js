@@ -20,7 +20,7 @@ function newState() {
     lore: null, deity: null, spells: [], miracles: [],
     ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
     xp: { total: 0, log: [] }, adv: { chars: {}, skills: {} }, boughtTalents: [],
-    careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false,
+    careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false, statusMod: 0,
     curWounds: null, fortuneSpent: 0, corruption: 0, conditions: {}, critWounds: [],
   };
 }
@@ -253,6 +253,17 @@ function isCareerSkill(st, name, level = st.careerLevel) {
 }
 
 /* ---------- derived ---------- */
+const STATUS_LADDER = [
+  "Brass 0", "Brass 1", "Brass 2", "Brass 3", "Brass 4", "Brass 5",
+  "Silver 1", "Silver 2", "Silver 3", "Silver 4", "Silver 5",
+  "Gold 1", "Gold 2", "Gold 3", "Gold 4", "Gold 5", "Gold 6", "Gold 7", "Gold 8", "Gold 9", "Gold 10",
+];
+function shiftStatus(baseStatus, delta) {
+  const d = Math.trunc(+delta || 0);
+  const idx = STATUS_LADDER.indexOf(String(baseStatus || "").trim());
+  if (idx < 0) return baseStatus || "";
+  return STATUS_LADDER[Math.max(0, Math.min(STATUS_LADDER.length - 1, idx + d))];
+}
 function derive(st) {
   const sp = SPECIES[st.species];
   const career = findCareer(st.career);
@@ -299,9 +310,12 @@ function derive(st) {
   const fate = sp ? Math.max(0, sp.fate + (firstKept ? 1 : 0) + logSum("fate")) : null;
   const fortune = sp ? Math.max(0, sp.fortune + (st.speciesMode === "first" ? 1 : 0) + Math.min(3, talentCount(st, "Luck")) + logSum("fortune")) : null;
   const level = career ? career.levels[st.careerLevel - 1] : null;
+  const baseStatus = level ? `${level.status} ${level.standing}` : "";
+  const statusMod = Math.trunc(+st.statusMod || 0);
+  const status = statusMod && baseStatus ? shiftStatus(baseStatus, statusMod) : baseStatus;
   return {
     sp, career, level, chars, skills: skillRows, talents, wounds, enc, move, walk: move * 2, run: move * 4,
-    fate, fortune, firstKept, status: level ? `${level.status} ${level.standing}` : "",
+    fate, fortune, firstKept, baseStatus, status, statusMod,
   };
 }
 
@@ -748,6 +762,7 @@ function migrateState(st) {
   if (!st.discardedLog) st.discardedLog = [];
   if (st.manualChars == null) st.manualChars = false;
   if (st.longAmbition && !st.ambition) st.ambition = st.longAmbition;
+  st.statusMod = Math.trunc(+st.statusMod || 0);
   if (st.curWounds != null) st.curWounds = Math.max(0, Math.trunc(+st.curWounds || 0));
   st.fortuneSpent = Math.max(0, Math.trunc(+st.fortuneSpent || 0));
   st.corruption = Math.max(0, Math.trunc(+st.corruption || 0));

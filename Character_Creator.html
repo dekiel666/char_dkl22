@@ -652,6 +652,11 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .gm-stat-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .gm-stat-box { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 5px 7px; text-align: center; }
 .gm-stat-box b { display: block; font-size: 15px; }
+.gm-status-ctl { display: inline-flex; align-items: center; justify-content: center; gap: 4px; margin-top: 2px; }
+.gm-status-ctl b { display: inline; font-size: 14px; white-space: nowrap; }
+.gm-status-ctl .btn.sm { padding: 0 5px; min-height: 22px; min-width: 22px; line-height: 1.1; }
+.gm-status-base { font-size: 11px; margin-top: 2px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.gm-status-base .btn.sm { padding: 0 4px; min-height: 18px; font-size: 11px; }
 .gm-section { border-top: 1px solid #ece3d0; padding-top: 8px; }
 .gm-sec-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; font-weight: 700; color: #5b1414; margin-bottom: 4px; }
 .gm-amb-line { margin: 2px 0; line-height: 1.35; }
@@ -1293,7 +1298,7 @@ function newState() {
     lore: null, deity: null, spells: [], miracles: [],
     ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
     xp: { total: 0, log: [] }, adv: { chars: {}, skills: {} }, boughtTalents: [],
-    careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false,
+    careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false, statusMod: 0,
     curWounds: null, fortuneSpent: 0, corruption: 0, conditions: {}, critWounds: [],
   };
 }
@@ -1526,6 +1531,17 @@ function isCareerSkill(st, name, level = st.careerLevel) {
 }
 
 /* ---------- derived ---------- */
+const STATUS_LADDER = [
+  "Brass 0", "Brass 1", "Brass 2", "Brass 3", "Brass 4", "Brass 5",
+  "Silver 1", "Silver 2", "Silver 3", "Silver 4", "Silver 5",
+  "Gold 1", "Gold 2", "Gold 3", "Gold 4", "Gold 5", "Gold 6", "Gold 7", "Gold 8", "Gold 9", "Gold 10",
+];
+function shiftStatus(baseStatus, delta) {
+  const d = Math.trunc(+delta || 0);
+  const idx = STATUS_LADDER.indexOf(String(baseStatus || "").trim());
+  if (idx < 0) return baseStatus || "";
+  return STATUS_LADDER[Math.max(0, Math.min(STATUS_LADDER.length - 1, idx + d))];
+}
 function derive(st) {
   const sp = SPECIES[st.species];
   const career = findCareer(st.career);
@@ -1572,9 +1588,12 @@ function derive(st) {
   const fate = sp ? Math.max(0, sp.fate + (firstKept ? 1 : 0) + logSum("fate")) : null;
   const fortune = sp ? Math.max(0, sp.fortune + (st.speciesMode === "first" ? 1 : 0) + Math.min(3, talentCount(st, "Luck")) + logSum("fortune")) : null;
   const level = career ? career.levels[st.careerLevel - 1] : null;
+  const baseStatus = level ? `${level.status} ${level.standing}` : "";
+  const statusMod = Math.trunc(+st.statusMod || 0);
+  const status = statusMod && baseStatus ? shiftStatus(baseStatus, statusMod) : baseStatus;
   return {
     sp, career, level, chars, skills: skillRows, talents, wounds, enc, move, walk: move * 2, run: move * 4,
-    fate, fortune, firstKept, status: level ? `${level.status} ${level.standing}` : "",
+    fate, fortune, firstKept, baseStatus, status, statusMod,
   };
 }
 
@@ -2021,6 +2040,7 @@ function migrateState(st) {
   if (!st.discardedLog) st.discardedLog = [];
   if (st.manualChars == null) st.manualChars = false;
   if (st.longAmbition && !st.ambition) st.ambition = st.longAmbition;
+  st.statusMod = Math.trunc(+st.statusMod || 0);
   if (st.curWounds != null) st.curWounds = Math.max(0, Math.trunc(+st.curWounds || 0));
   st.fortuneSpent = Math.max(0, Math.trunc(+st.fortuneSpent || 0));
   st.corruption = Math.max(0, Math.trunc(+st.corruption || 0));
@@ -3556,7 +3576,7 @@ function updateSyncUiOnly() {
    isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
    ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
-   TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems,
+   TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
    spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64,
    syncState, generateVaultCode, loadVaultMeta, ensureRosterInitialized, rosterEntries, rosterActiveId,
@@ -4839,7 +4859,7 @@ function sheetMobile(D, { readonly = false } = {}) {
     <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
     <div><span class="lbl">Class</span>${esc(c.class)}</div>
     <div><span class="lbl">Career</span>${esc(c.name)} (${esc(lv.title)})</div>
-    <div><span class="lbl">Status</span>${esc(D.status)}</div>
+    <div><span class="lbl">Status</span>${esc(D.status)}${D.statusMod && D.baseStatus && D.status !== D.baseStatus ? ` <span class="small muted">(base ${esc(D.baseStatus)})</span>` : ""}</div>
     ${[S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].some(Boolean)
       ? `<div class="w"><span class="lbl">Appearance</span>${esc([S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].filter(Boolean).join(", "))}</div>` : ""}
   </div>`;
@@ -4996,7 +5016,7 @@ function viewSheet({ readonly = false } = {}) {
       <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
       <div><span class="lbl">Class</span>${esc(c.class)}</div>
       <div><span class="lbl">Career</span>${esc(c.name)} (${esc(lv.title)})</div>
-      <div><span class="lbl">Status</span>${esc(D.status)}</div>
+      <div><span class="lbl">Status</span>${esc(D.status)}${D.statusMod && D.baseStatus && D.status !== D.baseStatus ? ` <span class="small muted">(base ${esc(D.baseStatus)})</span>` : ""}</div>
       <div class="wide"><span class="lbl">Appearance</span>${esc([S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].filter(Boolean).join(", "))}</div>
     </div>
     ${charTilesHtml}
@@ -5586,7 +5606,15 @@ function renderGmOverviewCard(p) {
     </div>
     <div class="gm-stat-strip">
       <div class="gm-stat-box"><span class="lbl">Initiative</span><b class="tabular-nums">${p.init ?? "–"}</b></div>
-      <div class="gm-stat-box"><span class="lbl">Status</span><b>${esc(D.status || "—")}</b></div>
+      <div class="gm-stat-box gm-status-box">
+        <span class="lbl">Status</span>
+        <div class="gm-status-ctl">
+          ${btn("gmAdjStatus", "−", `${slotId}|-1`, "sm", !D.baseStatus || D.status === "Brass 0")}
+          <b>${esc(D.status || "—")}</b>
+          ${btn("gmAdjStatus", "+", `${slotId}|1`, "sm", !D.baseStatus || D.status === "Gold 10")}
+        </div>
+        ${D.statusMod && D.baseStatus && D.status !== D.baseStatus ? `<div class="gm-status-base small muted">Base: ${esc(D.baseStatus)} ${btn("gmAdjStatus", "↺", `${slotId}|0`, "sm")}</div>` : ""}
+      </div>
       <div class="gm-stat-box"><span class="lbl">XP (Avail / Total)</span><b class="tabular-nums"><span class="${availXp < 0 ? "xp-neg" : ""}">${availXp}</span> / ${totalXp}</b></div>
     </div>
     <div class="gm-section">
@@ -7112,6 +7140,31 @@ const ACTIONS = {
   gmToggleHideTalent: (arg) => {
     const [encKey, encName] = arg.split("|");
     toggleGmHiddenTalent(decodeURIComponent(encKey), decodeURIComponent(encName));
+  },
+  gmAdjStatus: (arg) => {
+    const [slotId, deltaStr] = arg.split("|");
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.charId || !row.D?.baseStatus) return;
+    const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
+    migrateState(st);
+    const delta = +deltaStr;
+    if (delta === 0) {
+      st.statusMod = 0;
+    } else {
+      const baseIdx = STATUS_LADDER.indexOf(row.D.baseStatus);
+      if (baseIdx < 0) return;
+      const curIdx = Math.max(0, Math.min(STATUS_LADDER.length - 1, baseIdx + (st.statusMod || 0)));
+      const nextIdx = Math.max(0, Math.min(STATUS_LADDER.length - 1, curIdx + delta));
+      st.statusMod = nextIdx - baseIdx;
+    }
+    const nextD = derive(st);
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      showToast(`${st.name || "Character"} Status → ${nextD.status}${nextD.statusMod ? ` (base ${nextD.baseStatus})` : ""}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to update Status: ${err.message || err}`, "error");
+      render();
+    });
   },
   gmSyncNow: () => {
     syncGmCampaignsFromCloud().then(() => gmSyncAllVaults()).then(() => {

@@ -646,6 +646,11 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .gm-stat-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .gm-stat-box { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 5px 7px; text-align: center; }
 .gm-stat-box b { display: block; font-size: 15px; }
+.gm-status-ctl { display: inline-flex; align-items: center; justify-content: center; gap: 4px; margin-top: 2px; }
+.gm-status-ctl b { display: inline; font-size: 14px; white-space: nowrap; }
+.gm-status-ctl .btn.sm { padding: 0 5px; min-height: 22px; min-width: 22px; line-height: 1.1; }
+.gm-status-base { font-size: 11px; margin-top: 2px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.gm-status-base .btn.sm { padding: 0 4px; min-height: 18px; font-size: 11px; }
 .gm-section { border-top: 1px solid #ece3d0; padding-top: 8px; }
 .gm-sec-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; font-weight: 700; color: #5b1414; margin-bottom: 4px; }
 .gm-amb-line { margin: 2px 0; line-height: 1.35; }
