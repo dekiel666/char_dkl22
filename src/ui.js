@@ -1302,7 +1302,7 @@ function sheetMobile(D, { readonly = false } = {}) {
     <div><span class="lbl">Fortune</span><b>${D.fortune}</b></div>
     <div><span class="lbl">Move</span><b>${D.move}</b><small>Walk ${D.walk} · Run ${D.run}</small></div>
     <div><span class="lbl">Enc</span><b class="${total > D.enc ? "warn" : ""}">${total}/${D.enc}</b></div>
-    <div><span class="lbl">XP</span><b>${S.xp.total - xpSpent(S)}</b><small>${xpSpent(S)} spent · ${S.xp.total} total</small></div>
+    <div><span class="lbl">XP</span><b class="${S.xp.total - xpSpent(S) < 0 ? "xp-neg" : ""}">${S.xp.total - xpSpent(S)}</b><small>${xpSpent(S)} spent · ${S.xp.total} total</small></div>
   </div>`;
   const skRow = (s) => `<div class="m-sk${s.career ? " car" : ""}"><span>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</span><span class="n">${s.char}</span><span class="n">${s.adv || ""}</span><span class="t">${s.value ?? ""}</span></div>`;
   const basic = D.skills.filter((s) => !s.advanced);
@@ -1450,7 +1450,7 @@ function viewSheet({ readonly = false } = {}) {
       <div><span class="lbl">Fortune</span><b class="big">${D.fortune}</b></div>
       <div><span class="lbl">Move</span><b class="big">${D.move}</b><span class="small">Walk ${D.walk} · Run ${D.run}</span></div>
       <div><span class="lbl">Enc</span><b class="big ${total > D.enc ? "warn" : ""}">${total}/${D.enc}</b></div>
-      <div><span class="lbl">XP</span><span class="xp-line">${S.xp.total - xpSpent(S)} avail · ${xpSpent(S)} spent · ${S.xp.total} total</span></div>
+      <div><span class="lbl">XP</span><span class="xp-line"><span class="${S.xp.total - xpSpent(S) < 0 ? "xp-neg" : ""}">${S.xp.total - xpSpent(S)} avail</span> · ${xpSpent(S)} spent · ${S.xp.total} total</span></div>
     </div>
     ${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
     <h3>Skills <span class="sheet-hint small muted">(★ bold = career skill)</span></h3>
@@ -1533,15 +1533,26 @@ function viewAdvance() {
     ${btn("buyNonCareerSkill", "Buy (×2 cost)", "", "sm")}</p>
     <p>Non-career Talent: <input list="dl-alltalents" data-bind="_ncTalent" value="${esc(S._ncTalent || "")}">
     <datalist id="dl-alltalents">${DATA.talents.map((t) => opt(t.name)).join("")}</datalist> ${btn("buyNonCareerTalent", `Buy (${TALENT_XP})`, "", "sm")}</p>` : "";
-  const talentRows = careerTalentEntries(S).map((e, i) => {
+  const talentCards = careerTalentEntries(S).map((e, i) => {
     const ch = parseChoice(e.entry);
     const key = `t${i}`;
     const name = ch.fixed || getPath(S, `_advChoice.${key}`);
     const count = name ? talentCount(S, skillBase(name)) : 0;
-    const info = findTalent(e.entry);
+    const info = findTalent(name || e.entry);
     const blocked = name && talentCount(S, skillBase(name)) >= talentStackLimit(name);
-    return `<tr><td>${e.level}</td><td>${ch.fixed ? talentLabel(e.entry) : choiceWidget(e.entry, `_advChoice.${key}`)}</td><td>${count || ""}</td>
-      <td>${btn("buyTalent", `Buy (${TALENT_XP})`, name || "", "sm", !name || !isResolved(name) || blocked || TALENT_XP > avail)}</td></tr>`;
+    const titleEl = ch.fixed ? `<b>${esc(e.entry)}</b>` : choiceWidget(e.entry, `_advChoice.${key}`);
+    return `<li class="tal-card-li adv-tal-card">
+      <div class="adv-tal-head">
+        <div class="adv-tal-title">
+          <span class="tag">L${e.level}</span>
+          ${titleEl}
+          ${count ? `<span class="tag owned">Owned ×${count}</span>` : ""}
+          ${info?.page ? pg(info.page) : ""}
+        </div>
+        ${btn("buyTalent", `Buy (${TALENT_XP})`, name || "", "sm", !name || !isResolved(name) || blocked || TALENT_XP > avail)}
+      </div>
+      ${info?.desc ? `<div class="tal-card-desc small muted">${esc(info.desc)}</div>` : ""}
+    </li>`;
   }).join("");
   const M = magicProfile(S, D);
   let magic = "";
@@ -1566,7 +1577,7 @@ function viewAdvance() {
   return `<h1>Advancement (XP) ${pg(191)}</h1>
     <div class="box xpbar">
       <div class="xp-now-wrap">
-        <span class="xp-now"><b>XP:</b> current <b class="big">${avail}</b> · spent ${spent} · total ${S.xp.total}</span>
+        <span class="xp-now"><b>XP:</b> current <b class="big${avail < 0 ? " xp-neg" : ""}">${avail}</b> · spent ${spent} · total ${S.xp.total}</span>
         <div class="trap-enc-bar xp-bar"><div class="trap-enc-fill${avail < 0 ? " over" : ""}" style="width:${xpPct}%"></div></div>
       </div>
       <span class="right"><input type="number" class="num" id="xpAdd" placeholder="XP"> <input id="xpNote" placeholder="reason"> ${btn("addXp", "Award XP", "", "primary")}</span>
@@ -1587,7 +1598,7 @@ function viewAdvance() {
       ${section("adv.skills", `Career Skills (levels 1–${S.careerLevel})`, `<table class="grid adv-table adv-skills"><tr><th>Lvl</th><th>Skill</th><th>Adv</th><th>Value</th><th>Cost</th><th></th></tr>${skillRows}${talentSkillRows}</table>${nonCareer}`, { mobileOpen: false })}
     </div>
     <div class="cols">
-      ${section("adv.talents", "Career Talents", `<table class="grid adv-table"><tr><th>Lvl</th><th>Talent</th><th>Owned</th><th></th></tr>${talentRows}</table>`, { mobileOpen: false })}
+      ${section("adv.talents", "Career Talents", `<ul class="tal-card-list adv-tal-list">${talentCards}</ul>`, { count: `${careerTalentEntries(S).length} available`, mobileOpen: false })}
       ${magic}
     </div>
     ${section("adv.log", "XP log", `<p>${btn("undo", "Undo last", "", "sm", !undoStack.length)}</p>${xpLogTables()}`, { count: `${S.xp.log.length} entries`, mobileOpen: false })}`;
@@ -2019,7 +2030,7 @@ function renderGmOverviewCard(p) {
     <div class="gm-stat-strip">
       <div class="gm-stat-box"><span class="lbl">Initiative</span><b class="tabular-nums">${p.init ?? "–"}</b></div>
       <div class="gm-stat-box"><span class="lbl">Status</span><b>${esc(D.status || "—")}</b></div>
-      <div class="gm-stat-box"><span class="lbl">XP (Avail / Total)</span><b class="tabular-nums">${availXp} / ${totalXp}</b></div>
+      <div class="gm-stat-box"><span class="lbl">XP (Avail / Total)</span><b class="tabular-nums"><span class="${availXp < 0 ? "xp-neg" : ""}">${availXp}</span> / ${totalXp}</b></div>
     </div>
     <div class="gm-section">
       <div class="gm-sec-lbl">Ambitions</div>
@@ -2073,7 +2084,7 @@ function renderGmXpCard(p) {
       </div>
     </div>
     <div class="gm-stat-strip">
-      <div class="gm-stat-box"><span class="lbl">Unspent XP</span><b class="tabular-nums">${availXp}</b></div>
+      <div class="gm-stat-box"><span class="lbl">Unspent XP</span><b class="tabular-nums${availXp < 0 ? " xp-neg" : ""}">${availXp}</b></div>
       <div class="gm-stat-box"><span class="lbl">Spent XP</span><b class="tabular-nums">${spentXp}</b></div>
       <div class="gm-stat-box"><span class="lbl">Total XP</span><b class="tabular-nums">${totalXp}</b></div>
     </div>

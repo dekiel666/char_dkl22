@@ -224,6 +224,9 @@ td.lv4 { background: var(--lv4); }
 .tal-card-list { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .tal-card-li { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 6px 8px; }
 .tal-card-desc { margin-top: 2px; line-height: 1.3; }
+.adv-tal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.adv-tal-title { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.adv-tal-head .btn.sm { flex-shrink: 0; white-space: nowrap; }
 .dooming-banner { background: #f8f4ee; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 5px; padding: 8px 10px; margin: 6px 0; }
 .dooming-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--accent); }
 .dooming-text { margin: 4px 0 0; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 14px; }
@@ -295,6 +298,7 @@ ul.req { list-style: none; padding-left: 4px; }
 .xp-log-cols h4 { margin: 0 0 4px; font-size: 13px; color: #5b1414; }
 .xp-gain { color: #1a6b1a; font-weight: 700; text-align: right; }
 .xp-spend { color: #8b2e2e; font-weight: 700; text-align: right; }
+.xp-neg { color: #e01e1e !important; font-weight: 800; }
 .xpbar .right { margin-left: auto; }
 .big { font-size: 22px; }
 footer { color: #8a7a66; text-align: center; font-size: 12px; padding: 10px; }
@@ -900,6 +904,7 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   html[data-theme="dark"] .armour-figure .ap-label { fill: #f2e7d0; }
   html[data-theme="dark"] .xp-gain { color: #7ad67a; }
   html[data-theme="dark"] .xp-spend { color: #f08375; }
+  html[data-theme="dark"] .xp-neg { color: #ff4d4d !important; }
   html[data-theme="dark"] .modal-card,
   html[data-theme="dark"] .role-card,
   html[data-theme="dark"] .gm-cmp-card,
