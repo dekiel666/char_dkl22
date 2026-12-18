@@ -662,7 +662,7 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .gm-skills-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
 .gm-skill-pill { display: flex; justify-content: space-between; align-items: center; gap: 6px; background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 4px; padding: 4px 8px; font-size: 12.5px; }
 .gm-skill-pill b { color: var(--accent); flex-shrink: 0; }
-.gm-lang-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.gm-lang-list, .gm-adv-holders { display: flex; flex-wrap: wrap; gap: 5px; }
 .gm-lang-pill { display: inline-flex; align-items: center; gap: 4px; background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 99px; padding: 2px 9px; font-size: 12px; }
 .gm-lang-pill b { color: var(--accent); }
 .gm-tal-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }

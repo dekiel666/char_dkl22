@@ -2062,10 +2062,20 @@ function renderGmOverviewCard(p) {
 }
 function gmPartySkillStats(activeParty) {
   const bySkill = new Map();
+  const byAdv = new Map();
   activeParty.forEach((p) => {
     const charName = p.st.name || "Unnamed";
     (p.D.skills || []).forEach((s) => {
-      if (s.value == null || skillBase(s.name) === "Language") return;
+      if (s.value == null) return;
+      if (s.advanced && s.adv > 0 && (skillBase(s.name) !== "Language" || s.name === "Language (Magick)")) {
+        let arec = byAdv.get(s.name);
+        if (!arec) {
+          arec = { name: s.name, holders: [] };
+          byAdv.set(s.name, arec);
+        }
+        arec.holders.push({ name: charName, value: s.value, adv: s.adv });
+      }
+      if (skillBase(s.name) === "Language") return;
       let rec = bySkill.get(s.name);
       if (!rec) {
         rec = { name: s.name, advanced: !!s.advanced, entries: [] };
@@ -2090,10 +2100,16 @@ function gmPartySkillStats(activeParty) {
     .slice()
     .sort((a, b) => (a.best.value - b.best.value) || (a.avg - b.avg) || a.name.localeCompare(b.name))
     .slice(0, 10);
-  return { top10, lowest10 };
+  const advancedSkills = [...byAdv.values()]
+    .map((rec) => {
+      rec.holders.sort((a, b) => (b.value - a.value) || a.name.localeCompare(b.name));
+      return { name: rec.name, holders: rec.holders, best: rec.holders[0] };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { top10, lowest10, advancedSkills };
 }
 function renderGmPartyOverviewTab(activeParty) {
-  const { top10, lowest10 } = gmPartySkillStats(activeParty);
+  const { top10, lowest10, advancedSkills } = gmPartySkillStats(activeParty);
   if (!top10.length) {
     return `<div class="box"><p class="muted">No character characteristics/skills available yet. Ensure players have completed Characteristics and click <b>↻ Sync All Vaults</b>.</p></div>`;
   }
@@ -2104,6 +2120,13 @@ function renderGmPartyOverviewTab(activeParty) {
     ${showWorst ? `<td class="tabular-nums">${s.worst.value}% <span class="small muted">(${esc(s.worst.name)})</span></td>` : ""}
     <td class="tabular-nums muted">${s.avg}%</td>
   </tr>`).join("");
+  const advRows = advancedSkills.length
+    ? advancedSkills.map((s) => `<tr>
+        <td><b>${esc(s.name)}</b></td>
+        <td><div class="gm-adv-holders">${s.holders.map((h) => `<span class="gm-lang-pill"><span>${esc(h.name)}</span> <b class="tabular-nums">${h.value}%</b></span>`).join("")}</div></td>
+        <td class="tabular-nums"><b class="ok">${s.best.value}%</b></td>
+      </tr>`).join("")
+    : `<tr><td colspan="3" class="muted">No players have advances in Advanced skills yet.</td></tr>`;
   return `<div class="cols gm-party-ov-cols">
     <div class="box">
       <h3>Top 10 Skills Overall</h3>
@@ -2121,6 +2144,14 @@ function renderGmPartyOverviewTab(activeParty) {
         ${renderRows(lowest10, true)}
       </table>
     </div>
+  </div>
+  <div class="box" style="margin-top:12px">
+    <h3>Advanced Skills Possessed by Party (${advancedSkills.length})</h3>
+    <p class="small muted">All Advanced skills trained by at least one party member (alphabetical, excluding spoken Languages).</p>
+    <table class="grid compact">
+      <tr><th>Advanced Skill</th><th>Possessed By</th><th>Best</th></tr>
+      ${advRows}
+    </table>
   </div>`;
 }
 function renderGmXpCard(p) {
