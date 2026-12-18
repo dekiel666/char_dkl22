@@ -45,6 +45,7 @@ let gmUi = {
   secretInputs: {},
   corrInputs: {},
   singleXpInputs: {},
+  fateNotes: {},
   inspectSlotId: null,
   newVaultCode: "",
   newVaultLabel: "",
@@ -2025,6 +2026,8 @@ function renderGmOverviewCard(p) {
   const multiCharPick = (slot.chars || []).length > 1
     ? `<div class="gm-vault-pick small"><span class="muted">Vault char:</span> <select data-act-change="gmPickVaultChar" data-arg="${esc(slotId)}">${slot.chars.map((c) => opt(c.id, `${c.name || "(Unnamed)"}${c.career ? ` — ${c.career}` : ""}`, c.id === p.charId)).join("")}</select></div>`
     : "";
+  const maxF = D.fortune ?? 0;
+  const availF = Math.max(0, maxF - (st.fortuneSpent || 0));
   return `<article class="gm-card">
     <div class="gm-card-head">
       <div class="gm-card-title">
@@ -2036,7 +2039,7 @@ function renderGmOverviewCard(p) {
         ${btn("gmInspectSlot", "View Sheet", slotId, "sm")}
       </div>
     </div>
-    <div class="gm-stat-strip">
+    <div class="gm-stat-strip gm-stat-strip-4">
       <div class="gm-stat-box"><span class="lbl">Initiative</span><b class="tabular-nums">${p.init ?? "–"}</b></div>
       <div class="gm-stat-box gm-status-box">
         <span class="lbl">Status</span>
@@ -2047,6 +2050,7 @@ function renderGmOverviewCard(p) {
         </div>
         ${D.statusMod && D.baseStatus && D.status !== D.baseStatus ? `<div class="gm-status-base small muted">Base: ${esc(D.baseStatus)} ${btn("gmAdjStatus", "↺", `${slotId}|0`, "sm")}</div>` : ""}
       </div>
+      <div class="gm-stat-box"><span class="lbl">Fate / Fortune</span><b class="tabular-nums">${D.fate ?? "–"} / ${availF}<span class="muted small">/${maxF}</span></b></div>
       <div class="gm-stat-box"><span class="lbl">XP (Avail / Total)</span><b class="tabular-nums"><span class="${availXp < 0 ? "xp-neg" : ""}">${availXp}</span> / ${totalXp}</b></div>
     </div>
     <div class="gm-section">
@@ -2156,6 +2160,9 @@ function renderGmXpCard(p) {
     }).join("")
     : `<tr><td colspan="3" class="muted">No XP activity yet.</td></tr>`;
   const single = gmUi.singleXpInputs[slotId] || { amt: "", note: "" };
+  const fateNote = gmUi.fateNotes[slotId] || "";
+  const maxF = D.fortune ?? 0;
+  const availF = Math.max(0, maxF - (st.fortuneSpent || 0));
   return `<article class="gm-card">
     <div class="gm-card-head">
       <div class="gm-card-title">
@@ -2167,6 +2174,31 @@ function renderGmXpCard(p) {
       <div class="gm-stat-box"><span class="lbl">Unspent XP</span><b class="tabular-nums${availXp < 0 ? " xp-neg" : ""}">${availXp}</b></div>
       <div class="gm-stat-box"><span class="lbl">Spent XP</span><b class="tabular-nums">${spentXp}</b></div>
       <div class="gm-stat-box"><span class="lbl">Total XP</span><b class="tabular-nums">${totalXp}</b></div>
+    </div>
+    <div class="gm-section">
+      <div class="gm-sec-lbl">Fate &amp; Fortune <span class="muted">(syncs directly to player)</span></div>
+      <div class="gm-fate-ctl-grid">
+        <div class="gm-fate-box">
+          <span class="small muted">Fate</span>
+          <div class="gm-status-ctl">
+            ${btn("gmAdjFate", "−1", `${slotId}|fate|-1`, "sm", (D.fate ?? 0) <= 0)}
+            <b class="tabular-nums">${D.fate ?? "–"}</b>
+            ${btn("gmAdjFate", "+1", `${slotId}|fate|1`, "sm")}
+          </div>
+        </div>
+        <div class="gm-fate-box">
+          <span class="small muted">Fortune (${availF}/${maxF})</span>
+          <div class="gm-status-ctl">
+            ${btn("gmAdjFate", "−1", `${slotId}|fortune|-1`, "sm", maxF <= 0)}
+            <b class="tabular-nums">${maxF}</b>
+            ${btn("gmAdjFate", "+1", `${slotId}|fortune|1`, "sm")}
+            ${(st.fortuneSpent || 0) > 0 ? btn("gmRestoreFortune", "Refill", slotId, "sm") : ""}
+          </div>
+        </div>
+      </div>
+      <div class="gm-fate-note-row">
+        <input type="text" data-gm-fate-note="${esc(slotId)}" value="${esc(fateNote)}" placeholder="Reason for Fate/Fortune change (optional)">
+      </div>
     </div>
     <div class="gm-section">
       <div class="gm-sec-lbl">Quick Award</div>
@@ -3782,6 +3814,41 @@ const ACTIONS = {
     gmUi.singleXpInputs[slotId] = { amt: "", note: "" };
     awardXpToGmSlots([slotId], box.amt, box.note);
   },
+  gmAdjFate: (arg) => {
+    const [slotId, stat, deltaStr] = arg.split("|");
+    const delta = Math.trunc(+deltaStr || 0);
+    if (!delta || (stat !== "fate" && stat !== "fortune")) return;
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.charId) return;
+    const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
+    migrateState(st);
+    const note = String(gmUi.fateNotes[slotId] || "").trim() || "GM adjustment";
+    st.fateLog = st.fateLog || [];
+    st.fateLog.push({ stat, delta, note });
+    gmUi.fateNotes[slotId] = "";
+    const nextD = derive(st);
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      showToast(`${st.name || "Character"} ${stat === "fate" ? `Fate → ${nextD.fate}` : `Fortune → ${nextD.fortune}`}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to update ${stat}: ${err.message || err}`, "error");
+      render();
+    });
+  },
+  gmRestoreFortune: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.charId) return;
+    const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
+    migrateState(st);
+    st.fortuneSpent = 0;
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      showToast(`Restored ${st.name || "Character"}'s Fortune to full.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to restore Fortune: ${err.message || err}`, "error");
+      render();
+    });
+  },
   gmEditXpStart: (arg) => {
     const [slotId, idxStr] = arg.split("|");
     const idx = +idxStr;
@@ -4124,6 +4191,10 @@ document.addEventListener("input", (ev) => {
   if (el.dataset.gmXpNote) {
     const id = el.dataset.gmXpNote;
     gmUi.singleXpInputs[id] = Object.assign({ amt: "", note: "" }, gmUi.singleXpInputs[id], { note: el.value });
+    return;
+  }
+  if (el.dataset.gmFateNote) {
+    gmUi.fateNotes[el.dataset.gmFateNote] = el.value;
     return;
   }
   if (el.dataset.gmEditXp && gmUi.editXp) {

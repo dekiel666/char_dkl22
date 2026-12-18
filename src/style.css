@@ -615,6 +615,7 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   .m-path li.cur .m-dot { background: var(--accent); border-color: var(--accent); }
   .gm-grid, .gm-combat-grid { grid-template-columns: 1fr; }
   .gm-stat-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gm-stat-strip-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gm-skills-grid { grid-template-columns: 1fr; }
   .gm-secret-quick { width: 100%; }
   .gm-secret-reveal { width: 100%; }
@@ -644,6 +645,10 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .gm-card-title { min-width: 0; }
 .gm-card-title h3 { margin: 0; font-size: 17px; }
 .gm-stat-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.gm-stat-strip-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gm-fate-ctl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 5px; }
+.gm-fate-box { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 4px 6px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.gm-fate-note-row input[type="text"] { width: 100%; font-size: 12px; padding: 3px 6px; }
 .gm-stat-box { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 5px 7px; text-align: center; }
 .gm-stat-box b { display: block; font-size: 15px; }
 .gm-status-ctl { display: inline-flex; align-items: center; justify-content: center; gap: 4px; margin-top: 2px; }
@@ -936,6 +941,7 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   html[data-theme="dark"] .dev-pre { background: #16120f; border-color: #3e352c; color: var(--ink); }
   html[data-theme="dark"] .gm-combat-card.has-secret { border-color: #b47be0; }
   html[data-theme="dark"] .gm-stat-box,
+  html[data-theme="dark"] .gm-fate-box,
   html[data-theme="dark"] .gm-skill-pill,
   html[data-theme="dark"] .gm-lang-pill,
   html[data-theme="dark"] .gm-tal-item,
