@@ -9,7 +9,7 @@
    ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
-   spellsOfLore, findSpell, findMiracle, skillMatchesEntry, exportToExcel, bytesToBase64,
+   spellsOfLore, findSpell, findMiracle, skillMatchesEntry,
    syncState, generateVaultCode, loadVaultMeta, ensureRosterInitialized, rosterEntries, rosterActiveId,
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
    rosterCreateNew, rosterDuplicateById, rosterDeleteById,
@@ -881,7 +881,7 @@ function viewBackground() {
 function charOtherEditor() {
   const used = CHARS.filter((ch) => S.charOther?.[ch]);
   return section("mods.charOther", "Other characteristic modifiers", `
-    <p class="small">Point changes from mutations, amputations, deformities, or GM rulings (negative values allowed). Matches the Excel <i>Other modifier</i> row.</p>
+    <p class="small">Point changes from mutations, amputations, deformities, or GM rulings (negative values allowed).</p>
     ${charInputTiles((ch) => `<input type="number" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0">`)}`,
     { count: used.length ? used.map((ch) => `${ch} ${S.charOther[ch] > 0 ? "+" : ""}${S.charOther[ch]}`).join(", ") : "", mobileOpen: used.length > 0 });
 }
@@ -908,7 +908,7 @@ function characterNotesEditor() {
 function viewModifiers() {
   if (!baseChars(S)) return `<h1>Modifiers & Notes</h1><p class="warn">Finish character creation first.</p>`;
   return `<h1>Modifiers & Notes</h1>
-    <p class="small">Track mutations, injuries, and other changes after creation. Values here update your Character Sheet and Excel export.</p>
+    <p class="small">Track mutations, injuries, and other changes after creation. Values here update your Character Sheet automatically.</p>
     ${fateEditor()}
     ${charOtherEditor()}
     ${characterNotesEditor()}`;
@@ -4051,15 +4051,15 @@ const ACTIONS = {
       render();
     });
   },
-  exportExcel: async () => {
-    if (!baseChars(S)) { alert("Complete Species, Career and Characteristics before exporting."); return; }
-    try {
-      await exportToExcel(S);
-    } catch (err) {
-      alert(`Excel export failed: ${err.message || err}`);
-    }
-  },
 };
+function bytesToBase64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
 function clampCareerAdv() {
   Object.keys(S.careerAdv).forEach((n) => {
     const cap = 3 - S.speciesSkills.filter((s) => s.name === n).length;
