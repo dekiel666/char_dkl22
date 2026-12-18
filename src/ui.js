@@ -2176,7 +2176,7 @@ function renderGmXpCard(p) {
       <div class="gm-stat-box"><span class="lbl">Total XP</span><b class="tabular-nums">${totalXp}</b></div>
     </div>
     <div class="gm-section">
-      <div class="gm-sec-lbl">Fate &amp; Fortune <span class="muted">(syncs directly to player)</span></div>
+      <div class="gm-sec-lbl">Fate &amp; Fortune <span class="muted">(syncs to player · reason required)</span></div>
       <div class="gm-fate-ctl-grid">
         <div class="gm-fate-box">
           <span class="small muted">Fate</span>
@@ -2197,7 +2197,7 @@ function renderGmXpCard(p) {
         </div>
       </div>
       <div class="gm-fate-note-row">
-        <input type="text" data-gm-fate-note="${esc(slotId)}" value="${esc(fateNote)}" placeholder="Reason for Fate/Fortune change (optional)">
+        <input type="text" data-gm-fate-note="${esc(slotId)}" value="${esc(fateNote)}" placeholder="Reason for Fate/Fortune change (required)">
       </div>
     </div>
     <div class="gm-section">
@@ -3822,7 +3822,8 @@ const ACTIONS = {
     if (!row || !row.st || !row.charId) return;
     const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
     migrateState(st);
-    const note = String(gmUi.fateNotes[slotId] || "").trim() || "GM adjustment";
+    const note = String(gmUi.fateNotes[slotId] || "").trim();
+    if (!note) { showToast("Enter a reason before modifying Fate or Fortune.", "error"); return; }
     st.fateLog = st.fateLog || [];
     st.fateLog.push({ stat, delta, note });
     gmUi.fateNotes[slotId] = "";
