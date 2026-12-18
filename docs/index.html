@@ -703,6 +703,14 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .xp-edit-row input.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .gm-src-tag { background: #dff2df; color: #1d5b1d; font-weight: 700; }
 .gm-combat-badges { display: flex; gap: 5px; flex-shrink: 0; }
+.gm-init-order { padding: 10px 12px; margin-bottom: 10px; }
+.gm-init-order-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; }
+.gm-init-seq { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gm-init-chip { display: inline-flex; align-items: center; gap: 6px; background: #f8f4ee; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; font-size: 13px; }
+.gm-init-rank { font-size: 11px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gm-init-name { font-weight: 600; }
+.gm-init-val { color: var(--accent); font-size: 13px; }
+.gm-init-arrow { color: var(--muted); font-weight: 700; user-select: none; }
 .gm-tb-pill, .gm-init-pill { background: #f8f4ee; border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .gm-combat-hp { display: flex; flex-direction: column; gap: 4px; }
 .gm-hp-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -712,6 +720,10 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .gm-ap-pill { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 4px; padding: 2px 7px; font-variant-numeric: tabular-nums; }
 .gm-ap-pill.shield { background: #f6e7b8; border-color: var(--accent2); }
 .gm-combat-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.gm-weapon-list { display: flex; flex-direction: column; gap: 5px; }
+.gm-weapon-row { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 5px 8px; font-size: 12.5px; }
+.gm-weapon-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.gm-weapon-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 2px; }
 .gm-cond-tag { background: #fbf1d6; border: 1px solid #c99c4e; }
 .gm-secret-ctl { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #ece3d0; padding-top: 8px; }
 .gm-secret-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
@@ -952,9 +964,12 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   html[data-theme="dark"] .gm-lang-pill,
   html[data-theme="dark"] .gm-tal-item,
   html[data-theme="dark"] .gm-mut-row,
+  html[data-theme="dark"] .gm-weapon-row,
+  html[data-theme="dark"] .gm-init-chip,
   html[data-theme="dark"] .gm-tb-pill,
   html[data-theme="dark"] .gm-init-pill,
   html[data-theme="dark"] .gm-ap-pill { background: #2a241e; border-color: #42382e; }
+  html[data-theme="dark"] .gm-init-val { color: #f27c6d; }
   html[data-theme="dark"] .gm-mut-phys { background: #421f1c; color: #f6b2a6; }
   html[data-theme="dark"] .gm-mut-mental { background: #362049; color: #e6c8ff; }
   html[data-theme="dark"] .gm-ap-pill.shield { background: #3b2f1c; border-color: var(--accent2); color: #f6e7c4; }
@@ -4257,15 +4272,15 @@ function weaponQualityTags(qualities) {
   if (!qualities || qualities === "–" || qualities === "-") return [];
   return String(qualities).split(/,\s*/).map((s) => s.trim()).filter(Boolean);
 }
-function sheetWeapons(D) {
+function sheetWeapons(D, st = S) {
   const sb = D.chars.S.bonus || 0;
-  return inventoryItems(S).map((it) => {
-    const g = gearForInventoryItem(S, it);
+  return inventoryItems(st).map((it) => {
+    const g = gearForInventoryItem(st, it);
     if (!g || !/WEAPON|AMMUNITION/i.test(g.table)) return null;
     if (!g.damage && it.kind !== "custom") return null;
     const dmg = (g.damage || "").replace(/\+?SB/i, "").replace(/\s+/g, "");
     const total = g.damage && /SB/i.test(g.damage) ? sb + (parseInt(dmg, 10) || 0) : (g.damage || "—");
-    return { g, total, skill: weaponSkillInfo(D, g), quals: weaponQualityTags(g.qualities), note: itemNoteOf(S, it.key).trim() };
+    return { g, total, skill: weaponSkillInfo(D, g), quals: weaponQualityTags(g.qualities), note: itemNoteOf(st, it.key).trim() };
   }).filter(Boolean);
 }
 function weaponRows(D) {
@@ -5568,12 +5583,27 @@ function renderGmCombatCard(p) {
     .map(([n, c]) => `<span class="tag gm-cond-tag">${esc(n)}${c > 1 ? ` ×${c}` : ""}</span>`).join(" ");
   const crits = (st.critWounds || [])
     .map((c) => `<span class="crit-pill"><b>${esc(c.loc)}:</b> ${esc(c.text)}</span>`).join(" ");
+  const weapons = sheetWeapons(D, st);
+  const weaponsHtml = weapons.length
+    ? `<div class="gm-weapon-list">${weapons.map(({ g, total: t, skill, quals, note }) => `<div class="gm-weapon-row">
+        <div class="gm-weapon-top">
+          <b>${esc(g.name)}</b>
+          <span class="m-dmg tabular-nums">${g.damage ? `${esc(g.damage)} (${esc(t)})` : "—"}</span>
+        </div>
+        <div class="gm-weapon-meta small">
+          ${skill ? `<span class="tag${skill.trained ? " skill-tag" : ""}">${esc(skill.skill)}: ${skill.value}%</span>` : ""}
+          ${g.group || g.reach || g.range ? `<span class="muted">${esc([g.group, g.reach || g.range].filter(Boolean).join(" · "))}</span>` : ""}
+          ${quals.map((q) => `<span class="tag">${esc(q)}</span>`).join(" ")}
+        </div>
+        ${note ? `<div class="item-note-text small muted">${esc(note)}</div>` : ""}
+      </div>`).join("")}</div>`
+    : `<p class="small muted" style="margin:2px 0">No weapons.</p>`;
   const secVal = gmUi.secretInputs[slotId] ?? "";
   return `<article class="gm-combat-card${secretDmg !== 0 ? " has-secret" : ""}">
     <div class="gm-card-head">
       <div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
-        <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Init <b>${init ?? "–"}</b> · TB <b>${tb ?? "–"}</b></div>
+        <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
       </div>
       <div class="gm-combat-badges">
         <span class="gm-tb-pill">TB <b>${tb ?? "–"}</b></span>
@@ -5612,6 +5642,10 @@ function renderGmCombatCard(p) {
         ${btn("gmRevealSecret", "Reveal / Sync to Player", slotId, "sm primary", secretDmg === 0)}
         ${secretDmg !== 0 ? btn("gmClearSecret", "Discard", encodeURIComponent(secretKey), "sm") : ""}
       </div>
+    </div>
+    <div class="gm-section">
+      <div class="gm-sec-lbl">Weapons (${weapons.length})</div>
+      ${weaponsHtml}
     </div>
   </article>`;
 }
@@ -5786,7 +5820,18 @@ function viewGmApp() {
     return `<h1>GM View — Party Overview</h1>${topBar}${renderGmPartyOverviewTab(activeParty)}`;
   }
   if (gmUi.tab === "combat") {
-    return `<h1>GM View — Combat</h1>${topBar}
+    const initOrder = activeParty.slice().sort((a, b) =>
+      (b.init ?? -1) - (a.init ?? -1)
+      || (b.D?.chars?.Ag?.current ?? -1) - (a.D?.chars?.Ag?.current ?? -1)
+      || (a.st.name || "").localeCompare(b.st.name || "")
+    );
+    const initBar = initOrder.length ? `<div class="box gm-init-order">
+      <div class="gm-init-order-head"><b>Initiative Sequence (I)</b> <span class="small muted">Highest to lowest (ties broken by Ag)</span></div>
+      <div class="gm-init-seq">${initOrder.map((p, idx) =>
+        `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip"><span class="gm-init-rank">#${idx + 1}</span><span class="gm-init-name">${esc(p.st.name || "Unnamed")}</span><b class="gm-init-val tabular-nums">I ${p.init ?? "—"}</b></span>`
+      ).join("")}</div>
+    </div>` : "";
+    return `<h1>GM View — Combat</h1>${topBar}${initBar}
       <p class="small muted">Secret damage is stored privately in GM mode — players' Firebase vaults stay untouched until you click <b>Reveal / Sync to Player</b>.</p>
       ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from linked vaults yet. Click <b>↻ Sync All Vaults</b>.</p></div>`}`;
   }

@@ -933,15 +933,15 @@ function weaponQualityTags(qualities) {
   if (!qualities || qualities === "–" || qualities === "-") return [];
   return String(qualities).split(/,\s*/).map((s) => s.trim()).filter(Boolean);
 }
-function sheetWeapons(D) {
+function sheetWeapons(D, st = S) {
   const sb = D.chars.S.bonus || 0;
-  return inventoryItems(S).map((it) => {
-    const g = gearForInventoryItem(S, it);
+  return inventoryItems(st).map((it) => {
+    const g = gearForInventoryItem(st, it);
     if (!g || !/WEAPON|AMMUNITION/i.test(g.table)) return null;
     if (!g.damage && it.kind !== "custom") return null;
     const dmg = (g.damage || "").replace(/\+?SB/i, "").replace(/\s+/g, "");
     const total = g.damage && /SB/i.test(g.damage) ? sb + (parseInt(dmg, 10) || 0) : (g.damage || "—");
-    return { g, total, skill: weaponSkillInfo(D, g), quals: weaponQualityTags(g.qualities), note: itemNoteOf(S, it.key).trim() };
+    return { g, total, skill: weaponSkillInfo(D, g), quals: weaponQualityTags(g.qualities), note: itemNoteOf(st, it.key).trim() };
   }).filter(Boolean);
 }
 function weaponRows(D) {
@@ -2244,12 +2244,27 @@ function renderGmCombatCard(p) {
     .map(([n, c]) => `<span class="tag gm-cond-tag">${esc(n)}${c > 1 ? ` ×${c}` : ""}</span>`).join(" ");
   const crits = (st.critWounds || [])
     .map((c) => `<span class="crit-pill"><b>${esc(c.loc)}:</b> ${esc(c.text)}</span>`).join(" ");
+  const weapons = sheetWeapons(D, st);
+  const weaponsHtml = weapons.length
+    ? `<div class="gm-weapon-list">${weapons.map(({ g, total: t, skill, quals, note }) => `<div class="gm-weapon-row">
+        <div class="gm-weapon-top">
+          <b>${esc(g.name)}</b>
+          <span class="m-dmg tabular-nums">${g.damage ? `${esc(g.damage)} (${esc(t)})` : "—"}</span>
+        </div>
+        <div class="gm-weapon-meta small">
+          ${skill ? `<span class="tag${skill.trained ? " skill-tag" : ""}">${esc(skill.skill)}: ${skill.value}%</span>` : ""}
+          ${g.group || g.reach || g.range ? `<span class="muted">${esc([g.group, g.reach || g.range].filter(Boolean).join(" · "))}</span>` : ""}
+          ${quals.map((q) => `<span class="tag">${esc(q)}</span>`).join(" ")}
+        </div>
+        ${note ? `<div class="item-note-text small muted">${esc(note)}</div>` : ""}
+      </div>`).join("")}</div>`
+    : `<p class="small muted" style="margin:2px 0">No weapons.</p>`;
   const secVal = gmUi.secretInputs[slotId] ?? "";
   return `<article class="gm-combat-card${secretDmg !== 0 ? " has-secret" : ""}">
     <div class="gm-card-head">
       <div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
-        <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Init <b>${init ?? "–"}</b> · TB <b>${tb ?? "–"}</b></div>
+        <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
       </div>
       <div class="gm-combat-badges">
         <span class="gm-tb-pill">TB <b>${tb ?? "–"}</b></span>
@@ -2288,6 +2303,10 @@ function renderGmCombatCard(p) {
         ${btn("gmRevealSecret", "Reveal / Sync to Player", slotId, "sm primary", secretDmg === 0)}
         ${secretDmg !== 0 ? btn("gmClearSecret", "Discard", encodeURIComponent(secretKey), "sm") : ""}
       </div>
+    </div>
+    <div class="gm-section">
+      <div class="gm-sec-lbl">Weapons (${weapons.length})</div>
+      ${weaponsHtml}
     </div>
   </article>`;
 }
@@ -2462,7 +2481,18 @@ function viewGmApp() {
     return `<h1>GM View — Party Overview</h1>${topBar}${renderGmPartyOverviewTab(activeParty)}`;
   }
   if (gmUi.tab === "combat") {
-    return `<h1>GM View — Combat</h1>${topBar}
+    const initOrder = activeParty.slice().sort((a, b) =>
+      (b.init ?? -1) - (a.init ?? -1)
+      || (b.D?.chars?.Ag?.current ?? -1) - (a.D?.chars?.Ag?.current ?? -1)
+      || (a.st.name || "").localeCompare(b.st.name || "")
+    );
+    const initBar = initOrder.length ? `<div class="box gm-init-order">
+      <div class="gm-init-order-head"><b>Initiative Sequence (I)</b> <span class="small muted">Highest to lowest (ties broken by Ag)</span></div>
+      <div class="gm-init-seq">${initOrder.map((p, idx) =>
+        `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip"><span class="gm-init-rank">#${idx + 1}</span><span class="gm-init-name">${esc(p.st.name || "Unnamed")}</span><b class="gm-init-val tabular-nums">I ${p.init ?? "—"}</b></span>`
+      ).join("")}</div>
+    </div>` : "";
+    return `<h1>GM View — Combat</h1>${topBar}${initBar}
       <p class="small muted">Secret damage is stored privately in GM mode — players' Firebase vaults stay untouched until you click <b>Reveal / Sync to Player</b>.</p>
       ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from linked vaults yet. Click <b>↻ Sync All Vaults</b>.</p></div>`}`;
   }

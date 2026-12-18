@@ -697,6 +697,14 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .xp-edit-row input.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .gm-src-tag { background: #dff2df; color: #1d5b1d; font-weight: 700; }
 .gm-combat-badges { display: flex; gap: 5px; flex-shrink: 0; }
+.gm-init-order { padding: 10px 12px; margin-bottom: 10px; }
+.gm-init-order-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; }
+.gm-init-seq { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gm-init-chip { display: inline-flex; align-items: center; gap: 6px; background: #f8f4ee; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; font-size: 13px; }
+.gm-init-rank { font-size: 11px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gm-init-name { font-weight: 600; }
+.gm-init-val { color: var(--accent); font-size: 13px; }
+.gm-init-arrow { color: var(--muted); font-weight: 700; user-select: none; }
 .gm-tb-pill, .gm-init-pill { background: #f8f4ee; border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .gm-combat-hp { display: flex; flex-direction: column; gap: 4px; }
 .gm-hp-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -706,6 +714,10 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .gm-ap-pill { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 4px; padding: 2px 7px; font-variant-numeric: tabular-nums; }
 .gm-ap-pill.shield { background: #f6e7b8; border-color: var(--accent2); }
 .gm-combat-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.gm-weapon-list { display: flex; flex-direction: column; gap: 5px; }
+.gm-weapon-row { background: #f8f4ee; border: 1px solid #e4dac5; border-radius: 5px; padding: 5px 8px; font-size: 12.5px; }
+.gm-weapon-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.gm-weapon-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 2px; }
 .gm-cond-tag { background: #fbf1d6; border: 1px solid #c99c4e; }
 .gm-secret-ctl { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #ece3d0; padding-top: 8px; }
 .gm-secret-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
@@ -946,9 +958,12 @@ details.sec:not([open]) > summary::after { content: "▸"; }
   html[data-theme="dark"] .gm-lang-pill,
   html[data-theme="dark"] .gm-tal-item,
   html[data-theme="dark"] .gm-mut-row,
+  html[data-theme="dark"] .gm-weapon-row,
+  html[data-theme="dark"] .gm-init-chip,
   html[data-theme="dark"] .gm-tb-pill,
   html[data-theme="dark"] .gm-init-pill,
   html[data-theme="dark"] .gm-ap-pill { background: #2a241e; border-color: #42382e; }
+  html[data-theme="dark"] .gm-init-val { color: #f27c6d; }
   html[data-theme="dark"] .gm-mut-phys { background: #421f1c; color: #f6b2a6; }
   html[data-theme="dark"] .gm-mut-mental { background: #362049; color: #e6c8ff; }
   html[data-theme="dark"] .gm-ap-pill.shield { background: #3b2f1c; border-color: var(--accent2); color: #f6e7c4; }
