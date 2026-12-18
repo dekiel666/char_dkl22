@@ -20,7 +20,7 @@
    gmHubState, getGmHubCode, setGmHubCode, syncGmCampaignsFromCloud,
    hasDevPassword, isDevUnlocked, lockDevView, setDevPassword, unlockDevView, resetDevLock,
    listAppStorageEntries, devDeleteStorageKey, devCheckLocalStorageWritable,
-   loadGmParty, gmAddPlayerVault, gmRemovePlayerVault, gmSelectVaultChar, gmSyncAllVaults, gmSaveSlotCharacter,
+   loadGmParty, gmAddPlayerVault, gmRemovePlayerVault, gmSelectVaultChar, gmMovePlayerVault, gmSyncAllVaults, gmSaveSlotCharacter,
    safeLocalGet, safeLocalSet, safeSessionGet, safeSessionSet,
    syncVaultNow, connectVault, disconnectVault */
 
@@ -2366,7 +2366,7 @@ function renderGmCorruptionCard(p) {
 }
 function renderGmVaultsManager(party) {
   const rows = party.length
-    ? party.map((p) => {
+    ? party.map((p, idx) => {
       const { slot } = p;
       const chars = slot.chars || [];
       const picker = chars.length
@@ -2381,12 +2381,15 @@ function renderGmVaultsManager(party) {
         : `<span class="ok small">Synced${slot.lastSync ? ` (${esc(fmtShortTime(slot.lastSync))})` : ""} · ${chars.length} char${chars.length === 1 ? "" : "s"} in vault</span>`;
       return `<div class="gm-vault-row">
         <div class="gm-vault-meta">
+          <span class="tag">#${idx + 1}</span>
           <b>${esc(slot.playerLabel || "Player Vault")}</b>
           <code class="vault-code-val">${esc(slot.code)}</code>
           ${stat}
         </div>
         <div class="gm-vault-ctl">
           ${picker}
+          ${btn("gmMoveVault", "↑", `${slot.slotId}|-1`, "sm", idx === 0)}
+          ${btn("gmMoveVault", "↓", `${slot.slotId}|1`, "sm", idx === party.length - 1)}
           ${btn("gmRemoveVault", "Remove", slot.slotId, "sm")}
         </div>
       </div>`;
@@ -2441,10 +2444,9 @@ function viewGmApp() {
     return `<h1>GM View — Party Overview</h1>${topBar}${renderGmPartyOverviewTab(activeParty)}`;
   }
   if (gmUi.tab === "combat") {
-    const sorted = activeParty.slice().sort((a, b) => (b.init ?? -1) - (a.init ?? -1) || (a.st.name || "").localeCompare(b.st.name || ""));
     return `<h1>GM View — Combat</h1>${topBar}
-      <p class="small muted">Sorted by Initiative. Secret damage is stored privately in GM mode — players' Firebase vaults stay untouched until you click <b>Reveal / Sync to Player</b>.</p>
-      ${sorted.length ? `<div class="gm-combat-grid">${sorted.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from linked vaults yet. Click <b>↻ Sync All Vaults</b>.</p></div>`}`;
+      <p class="small muted">Secret damage is stored privately in GM mode — players' Firebase vaults stay untouched until you click <b>Reveal / Sync to Player</b>.</p>
+      ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from linked vaults yet. Click <b>↻ Sync All Vaults</b>.</p></div>`}`;
   }
   if (gmUi.tab === "corruption") {
     return `<h1>GM View — Corruption &amp; Mutations</h1>${topBar}
@@ -3764,6 +3766,10 @@ const ACTIONS = {
   gmPickVaultChar: (slotId, el) => {
     gmSelectVaultChar(slotId, el.value);
     showToast("Updated active character for this player vault.", "ok");
+  },
+  gmMoveVault: (arg) => {
+    const [slotId, delta] = arg.split("|");
+    gmMovePlayerVault(slotId, +delta || 0);
   },
   gmToggleHideTalent: (arg) => {
     const [encKey, encName] = arg.split("|");

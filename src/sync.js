@@ -880,6 +880,16 @@ function gmSelectVaultChar(slotId, charId) {
   saveGmParty(party);
   return true;
 }
+function gmMovePlayerVault(slotId, delta) {
+  const party = loadGmParty();
+  const idx = party.findIndex((s) => s.slotId === slotId);
+  const nextIdx = idx + (+delta || 0);
+  if (idx < 0 || nextIdx < 0 || nextIdx >= party.length || nextIdx === idx) return false;
+  const [item] = party.splice(idx, 1);
+  party.splice(nextIdx, 0, item);
+  saveGmParty(party);
+  return true;
+}
 async function gmSyncAllVaults() {
   const party = loadGmParty();
   if (!party.length) return false;
