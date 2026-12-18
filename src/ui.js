@@ -18,7 +18,7 @@
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, isGmUnlocked, lockGmCampaign,
    createGmCampaign, unlockGmCampaign, changeGmCampaignPassword, deleteGmCampaign,
    gmHubState, getGmHubCode, setGmHubCode, syncGmCampaignsFromCloud,
-   hasDevPassword, isDevUnlocked, lockDevView, setDevPassword, unlockDevView, resetDevLock,
+   isDevUnlocked, lockDevView, unlockDevView,
    listAppStorageEntries, devDeleteStorageKey, devCheckLocalStorageWritable,
    loadGmParty, gmAddPlayerVault, gmRemovePlayerVault, gmSelectVaultChar, gmMovePlayerVault, gmSyncAllVaults, gmSaveSlotCharacter,
    safeLocalGet, safeLocalSet, safeSessionGet, safeSessionSet,
@@ -66,10 +66,7 @@ let gmUi = {
 let advEditXp = null;
 let devUi = {
   lockPass: "",
-  lockPass2: "",
   lockError: "",
-  newPass: "",
-  newPass2: "",
   rawJson: "",
   resetCmpId: "",
   resetCmpPass: "",
@@ -1696,28 +1693,21 @@ function viewRolePicker() {
   </section>`;
 }
 function viewDevLock() {
-  const hasPw = hasDevPassword();
   return `<section class="gm-lock-wrap">
     <div class="gm-lock-card">
       <div class="role-sigil">⚙</div>
-      <h1>${hasPw ? "Developer View Locked" : "Set Developer Password"}</h1>
-      <p class="small muted">${hasPw
-        ? "Enter your secret Developer password to open diagnostics, storage inspector, and admin tools."
-        : "Set your secret Developer password on this device (stored hashed with SHA-256, never plaintext)."}</p>
+      <h1>Developer View Locked</h1>
+      <p class="small muted">Restricted to the app owner. Enter the Developer password to open diagnostics, storage inspector, and admin tools.</p>
       ${devUi.lockError ? `<p class="warn small">${esc(devUi.lockError)}</p>` : ""}
       <div class="gm-lock-fields">
-        <label>${hasPw ? "Developer Password" : "Secret Password (min 4 chars)"}
-          <input type="password" data-dev="lockPass" data-gm-enter="${hasPw ? "devUnlock" : "devSetupPass"}" value="${esc(devUi.lockPass)}" placeholder="Enter secret password…" autocomplete="${hasPw ? "current-password" : "new-password"}">
+        <label>Developer Password
+          <input type="password" data-dev="lockPass" data-gm-enter="devUnlock" value="${esc(devUi.lockPass)}" placeholder="Enter secret password…" autocomplete="current-password">
         </label>
-        ${hasPw ? "" : `<label>Confirm Password
-          <input type="password" data-dev="lockPass2" data-gm-enter="devSetupPass" value="${esc(devUi.lockPass2)}" placeholder="Repeat password…" autocomplete="new-password">
-        </label>`}
       </div>
       <div class="gm-lock-actions">
-        ${btn(hasPw ? "devUnlock" : "devSetupPass", hasPw ? "Unlock Developer View" : "Set Password & Enter", "", "primary")}
+        ${btn("devUnlock", "Unlock Developer View", "", "primary")}
         ${btn("switchRole", "← Back to Role Selection", "")}
       </div>
-      ${hasPw ? `<div class="gm-lock-reset">${btn("devResetLock", "Reset Developer Password", "", "sm")}</div>` : ""}
     </div>
   </section>`;
 }
@@ -1800,11 +1790,8 @@ function viewDevApp() {
       <div class="dev-store-list">${storeHtml}</div>
     </div>
     <div class="box">
-      <h3>Developer Security</h3>
+      <h3>Developer Session</h3>
       <div class="row">
-        <label>New Dev Password <input type="password" data-dev="newPass" value="${esc(devUi.newPass)}" placeholder="Min 4 chars"></label>
-        <label>Confirm <input type="password" data-dev="newPass2" value="${esc(devUi.newPass2)}" placeholder="Repeat password"></label>
-        ${btn("devChangePass", "Update Password", "", "sm")}
         ${btn("devLock", "🔒 Lock Dev View", "", "sm")}
       </div>
     </div>`;
@@ -3491,20 +3478,6 @@ const ACTIONS = {
     devUi.lockPass = "";
     devUi.lockPass2 = "";
   },
-  devSetupPass: () => {
-    const p1 = devUi.lockPass || "";
-    const p2 = devUi.lockPass2 || "";
-    if (p1.length < 4) { devUi.lockError = "Password must be at least 4 characters."; return; }
-    if (p1 !== p2) { devUi.lockError = "Passwords do not match."; return; }
-    devUi.lockError = "";
-    setDevPassword(p1).then(() => {
-      devUi.lockPass = "";
-      devUi.lockPass2 = "";
-      devUi.rawJson = "";
-      showToast("Developer password set & unlocked.", "ok");
-      render();
-    }).catch((err) => { devUi.lockError = err.message || String(err); render(); });
-  },
   devUnlock: () => {
     const pw = devUi.lockPass || "";
     if (!pw) { devUi.lockError = "Enter your Developer password."; return; }
@@ -3522,26 +3495,6 @@ const ACTIONS = {
     devUi.lockError = "";
     devUi.rawJson = "";
     showToast("Developer View locked.", "info");
-  },
-  devResetLock: () => {
-    if (!confirm("Reset the Developer password on this device?")) return;
-    resetDevLock();
-    devUi.lockPass = "";
-    devUi.lockPass2 = "";
-    devUi.lockError = "";
-    showToast("Developer password reset.", "info");
-  },
-  devChangePass: () => {
-    const p1 = devUi.newPass || "";
-    const p2 = devUi.newPass2 || "";
-    if (p1.length < 4) { showToast("New password must be at least 4 characters.", "error"); return; }
-    if (p1 !== p2) { showToast("New passwords do not match.", "error"); return; }
-    setDevPassword(p1).then(() => {
-      devUi.newPass = "";
-      devUi.newPass2 = "";
-      showToast("Developer password updated.", "ok");
-      render();
-    }).catch((err) => showToast(err.message || String(err), "error"));
   },
   devSeedHero: () => {
     const sample = Object.assign(newState(), {

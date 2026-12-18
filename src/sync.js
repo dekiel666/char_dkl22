@@ -14,7 +14,7 @@ const GM_CAMPAIGNS_KEY = "dkl-gm-campaigns-v1";
 const GM_HUB_CODE_KEY = "dkl-gm-hub-code-v1";
 const DEFAULT_GM_HUB_CODE = "dkl-party-84f2-c19b-3e7a-5d04";
 const GM_CAMPAIGN_MARKER = "__gm_campaign__";
-const DEV_AUTH_KEY = "dkl-dev-auth-v1";
+const UNIVERSAL_DEV_HASH = "sha256:7992a07613aae75af80c0759b77feeeda40de1adbc25ce2566a728ce589abc66";
 const DEV_SESSION_KEY = "dkl-dev-session-v1";
 
 let gmHubState = { status: "idle", lastSync: null, error: "" };
@@ -382,43 +382,24 @@ function saveAppRole(role) {
   if (role === "player" || role === "gm" || role === "dev") safeLocalSet(ROLE_KEY, role);
   else safeLocalRemove(ROLE_KEY);
 }
-function hasDevPassword() {
-  try {
-    const a = JSON.parse(safeLocalGet(DEV_AUTH_KEY));
-    return !!(a && typeof a.hash === "string" && a.hash.length >= 16);
-  } catch { return false; }
-}
 function isDevUnlocked() {
-  return safeSessionGet(DEV_SESSION_KEY) === "1" && hasDevPassword();
+  return safeSessionGet(DEV_SESSION_KEY) === "1";
 }
 function lockDevView() {
   safeSessionRemove(DEV_SESSION_KEY);
 }
-async function setDevPassword(pw) {
-  const s = String(pw || "");
-  if (s.length < 4) throw new Error("Developer password must be at least 4 characters.");
-  const hash = await sha256Salted(`dkl-dev-lock-v1:${s}`);
-  safeLocalSet(DEV_AUTH_KEY, JSON.stringify({ hash }));
-  safeSessionSet(DEV_SESSION_KEY, "1");
-}
 async function unlockDevView(pw) {
   try {
-    const a = JSON.parse(safeLocalGet(DEV_AUTH_KEY));
-    if (!a || !a.hash) return false;
     const h = await sha256Salted(`dkl-dev-lock-v1:${String(pw || "")}`);
-    if (h !== a.hash) return false;
+    if (h !== UNIVERSAL_DEV_HASH) return false;
     safeSessionSet(DEV_SESSION_KEY, "1");
     return true;
   } catch { return false; }
 }
-function resetDevLock() {
-  safeLocalRemove(DEV_AUTH_KEY);
-  safeSessionRemove(DEV_SESSION_KEY);
-}
 function listAppStorageEntries() {
   const keys = [
     "dkl-character-v1", ROSTER_KEY, VAULT_KEY, ROLE_KEY, GM_CAMPAIGNS_KEY,
-    DEV_AUTH_KEY, "dkl-theme", "dkl-ui-open", "dkl-trappings-prefs",
+    GM_HUB_CODE_KEY, "dkl-theme", "dkl-ui-open", "dkl-trappings-prefs",
   ];
   const seen = new Set(keys);
   try {

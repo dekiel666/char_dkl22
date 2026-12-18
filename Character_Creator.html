@@ -2442,7 +2442,7 @@ const GM_CAMPAIGNS_KEY = "dkl-gm-campaigns-v1";
 const GM_HUB_CODE_KEY = "dkl-gm-hub-code-v1";
 const DEFAULT_GM_HUB_CODE = "dkl-party-84f2-c19b-3e7a-5d04";
 const GM_CAMPAIGN_MARKER = "__gm_campaign__";
-const DEV_AUTH_KEY = "dkl-dev-auth-v1";
+const UNIVERSAL_DEV_HASH = "sha256:7992a07613aae75af80c0759b77feeeda40de1adbc25ce2566a728ce589abc66";
 const DEV_SESSION_KEY = "dkl-dev-session-v1";
 
 let gmHubState = { status: "idle", lastSync: null, error: "" };
@@ -2810,43 +2810,24 @@ function saveAppRole(role) {
   if (role === "player" || role === "gm" || role === "dev") safeLocalSet(ROLE_KEY, role);
   else safeLocalRemove(ROLE_KEY);
 }
-function hasDevPassword() {
-  try {
-    const a = JSON.parse(safeLocalGet(DEV_AUTH_KEY));
-    return !!(a && typeof a.hash === "string" && a.hash.length >= 16);
-  } catch { return false; }
-}
 function isDevUnlocked() {
-  return safeSessionGet(DEV_SESSION_KEY) === "1" && hasDevPassword();
+  return safeSessionGet(DEV_SESSION_KEY) === "1";
 }
 function lockDevView() {
   safeSessionRemove(DEV_SESSION_KEY);
 }
-async function setDevPassword(pw) {
-  const s = String(pw || "");
-  if (s.length < 4) throw new Error("Developer password must be at least 4 characters.");
-  const hash = await sha256Salted(`dkl-dev-lock-v1:${s}`);
-  safeLocalSet(DEV_AUTH_KEY, JSON.stringify({ hash }));
-  safeSessionSet(DEV_SESSION_KEY, "1");
-}
 async function unlockDevView(pw) {
   try {
-    const a = JSON.parse(safeLocalGet(DEV_AUTH_KEY));
-    if (!a || !a.hash) return false;
     const h = await sha256Salted(`dkl-dev-lock-v1:${String(pw || "")}`);
-    if (h !== a.hash) return false;
+    if (h !== UNIVERSAL_DEV_HASH) return false;
     safeSessionSet(DEV_SESSION_KEY, "1");
     return true;
   } catch { return false; }
 }
-function resetDevLock() {
-  safeLocalRemove(DEV_AUTH_KEY);
-  safeSessionRemove(DEV_SESSION_KEY);
-}
 function listAppStorageEntries() {
   const keys = [
     "dkl-character-v1", ROSTER_KEY, VAULT_KEY, ROLE_KEY, GM_CAMPAIGNS_KEY,
-    DEV_AUTH_KEY, "dkl-theme", "dkl-ui-open", "dkl-trappings-prefs",
+    GM_HUB_CODE_KEY, "dkl-theme", "dkl-ui-open", "dkl-trappings-prefs",
   ];
   const seen = new Set(keys);
   try {
@@ -3649,7 +3630,7 @@ function updateSyncUiOnly() {
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, isGmUnlocked, lockGmCampaign,
    createGmCampaign, unlockGmCampaign, changeGmCampaignPassword, deleteGmCampaign,
    gmHubState, getGmHubCode, setGmHubCode, syncGmCampaignsFromCloud,
-   hasDevPassword, isDevUnlocked, lockDevView, setDevPassword, unlockDevView, resetDevLock,
+   isDevUnlocked, lockDevView, unlockDevView,
    listAppStorageEntries, devDeleteStorageKey, devCheckLocalStorageWritable,
    loadGmParty, gmAddPlayerVault, gmRemovePlayerVault, gmSelectVaultChar, gmMovePlayerVault, gmSyncAllVaults, gmSaveSlotCharacter,
    safeLocalGet, safeLocalSet, safeSessionGet, safeSessionSet,
@@ -3697,10 +3678,7 @@ let gmUi = {
 let advEditXp = null;
 let devUi = {
   lockPass: "",
-  lockPass2: "",
   lockError: "",
-  newPass: "",
-  newPass2: "",
   rawJson: "",
   resetCmpId: "",
   resetCmpPass: "",
@@ -5327,28 +5305,21 @@ function viewRolePicker() {
   </section>`;
 }
 function viewDevLock() {
-  const hasPw = hasDevPassword();
   return `<section class="gm-lock-wrap">
     <div class="gm-lock-card">
       <div class="role-sigil">⚙</div>
-      <h1>${hasPw ? "Developer View Locked" : "Set Developer Password"}</h1>
-      <p class="small muted">${hasPw
-        ? "Enter your secret Developer password to open diagnostics, storage inspector, and admin tools."
-        : "Set your secret Developer password on this device (stored hashed with SHA-256, never plaintext)."}</p>
+      <h1>Developer View Locked</h1>
+      <p class="small muted">Restricted to the app owner. Enter the Developer password to open diagnostics, storage inspector, and admin tools.</p>
       ${devUi.lockError ? `<p class="warn small">${esc(devUi.lockError)}</p>` : ""}
       <div class="gm-lock-fields">
-        <label>${hasPw ? "Developer Password" : "Secret Password (min 4 chars)"}
-          <input type="password" data-dev="lockPass" data-gm-enter="${hasPw ? "devUnlock" : "devSetupPass"}" value="${esc(devUi.lockPass)}" placeholder="Enter secret password…" autocomplete="${hasPw ? "current-password" : "new-password"}">
+        <label>Developer Password
+          <input type="password" data-dev="lockPass" data-gm-enter="devUnlock" value="${esc(devUi.lockPass)}" placeholder="Enter secret password…" autocomplete="current-password">
         </label>
-        ${hasPw ? "" : `<label>Confirm Password
-          <input type="password" data-dev="lockPass2" data-gm-enter="devSetupPass" value="${esc(devUi.lockPass2)}" placeholder="Repeat password…" autocomplete="new-password">
-        </label>`}
       </div>
       <div class="gm-lock-actions">
-        ${btn(hasPw ? "devUnlock" : "devSetupPass", hasPw ? "Unlock Developer View" : "Set Password & Enter", "", "primary")}
+        ${btn("devUnlock", "Unlock Developer View", "", "primary")}
         ${btn("switchRole", "← Back to Role Selection", "")}
       </div>
-      ${hasPw ? `<div class="gm-lock-reset">${btn("devResetLock", "Reset Developer Password", "", "sm")}</div>` : ""}
     </div>
   </section>`;
 }
@@ -5431,11 +5402,8 @@ function viewDevApp() {
       <div class="dev-store-list">${storeHtml}</div>
     </div>
     <div class="box">
-      <h3>Developer Security</h3>
+      <h3>Developer Session</h3>
       <div class="row">
-        <label>New Dev Password <input type="password" data-dev="newPass" value="${esc(devUi.newPass)}" placeholder="Min 4 chars"></label>
-        <label>Confirm <input type="password" data-dev="newPass2" value="${esc(devUi.newPass2)}" placeholder="Repeat password"></label>
-        ${btn("devChangePass", "Update Password", "", "sm")}
         ${btn("devLock", "🔒 Lock Dev View", "", "sm")}
       </div>
     </div>`;
@@ -7122,20 +7090,6 @@ const ACTIONS = {
     devUi.lockPass = "";
     devUi.lockPass2 = "";
   },
-  devSetupPass: () => {
-    const p1 = devUi.lockPass || "";
-    const p2 = devUi.lockPass2 || "";
-    if (p1.length < 4) { devUi.lockError = "Password must be at least 4 characters."; return; }
-    if (p1 !== p2) { devUi.lockError = "Passwords do not match."; return; }
-    devUi.lockError = "";
-    setDevPassword(p1).then(() => {
-      devUi.lockPass = "";
-      devUi.lockPass2 = "";
-      devUi.rawJson = "";
-      showToast("Developer password set & unlocked.", "ok");
-      render();
-    }).catch((err) => { devUi.lockError = err.message || String(err); render(); });
-  },
   devUnlock: () => {
     const pw = devUi.lockPass || "";
     if (!pw) { devUi.lockError = "Enter your Developer password."; return; }
@@ -7153,26 +7107,6 @@ const ACTIONS = {
     devUi.lockError = "";
     devUi.rawJson = "";
     showToast("Developer View locked.", "info");
-  },
-  devResetLock: () => {
-    if (!confirm("Reset the Developer password on this device?")) return;
-    resetDevLock();
-    devUi.lockPass = "";
-    devUi.lockPass2 = "";
-    devUi.lockError = "";
-    showToast("Developer password reset.", "info");
-  },
-  devChangePass: () => {
-    const p1 = devUi.newPass || "";
-    const p2 = devUi.newPass2 || "";
-    if (p1.length < 4) { showToast("New password must be at least 4 characters.", "error"); return; }
-    if (p1 !== p2) { showToast("New passwords do not match.", "error"); return; }
-    setDevPassword(p1).then(() => {
-      devUi.newPass = "";
-      devUi.newPass2 = "";
-      showToast("Developer password updated.", "ok");
-      render();
-    }).catch((err) => showToast(err.message || String(err), "error"));
   },
   devSeedHero: () => {
     const sample = Object.assign(newState(), {
