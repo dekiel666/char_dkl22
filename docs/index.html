@@ -2888,10 +2888,22 @@ const findMiracle = (name) => DATA.miracles.find((m) => m.name === name);
 const NATIVE_OAUTH_HANDOFF = (() => {
   try {
     if (typeof window === "undefined" || !window.location || window.AndroidBridge) return "";
-    const search = String(window.location.search || "");
     const href = String(window.location.href || "");
-    if (!search.includes("native_oauth=1")) return "";
-    if (!(href.includes("id_token=") || href.includes("code=") || href.includes("state=") || href.includes("error=") || href.includes("oauth_error="))) return "";
+    const hasOAuth = href.includes("id_token=") || href.includes("oauth_error=")
+      || (href.includes("code=") && href.includes("state="))
+      || (href.includes("error=") && href.includes("state="));
+    if (!hasOAuth) return "";
+    const isAndroidBrowser = /\bAndroid\b/i.test(String(navigator?.userAgent || ""));
+    const explicitNative = String(window.location.search || "").includes("native_oauth=1");
+    let hasFreshWebPending = false;
+    try {
+      const raw = window.localStorage?.getItem("dkl-oauth-pending-v1") || window.sessionStorage?.getItem("dkl-oauth-pending-v1");
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (p && p.sessionId && (!p.ts || (Date.now() - p.ts) < 10 * 60 * 1000)) hasFreshWebPending = true;
+      }
+    } catch { /* ignore */ }
+    if (!explicitNative && (!isAndroidBrowser || hasFreshWebPending)) return "";
     const appUri = `dklchar://oauth?cb=${encodeURIComponent(href)}`;
     if (typeof window.location.replace === "function") window.location.replace(appUri);
     else window.location.href = appUri;
@@ -3335,7 +3347,7 @@ async function authCompleteGoogleRedirect(callbackHref, sessionId) {
   return sess;
 }
 
-const NATIVE_OAUTH_CONTINUE_URI = "https://dekiel666.github.io/char_dkl22/?native_oauth=1";
+const NATIVE_OAUTH_CONTINUE_URI = "https://dekiel666.github.io/char_dkl22/";
 let nativeCustomTabPending = null;
 
 async function authStartGoogleSignIn() {
@@ -3387,8 +3399,8 @@ async function authStartGoogleSignIn() {
 
 async function authHandleOAuthCallbackOnBoot() {
   if (typeof window === "undefined" || !window.location) return null;
+  if (NATIVE_OAUTH_HANDOFF) return null;
   const href = String(window.location.href || "");
-  if (!window.AndroidBridge && window.location.search.includes("native_oauth=1")) return null;
   const hasOAuthParams = href.includes("id_token=") || href.includes("oauth_error=")
     || (href.includes("code=") && href.includes("state="))
     || (href.includes("error=") && href.includes("state="));
