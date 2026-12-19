@@ -2109,7 +2109,7 @@ function viewDevApp() {
                 </div>
                 <div class="dev-fb-ctl">
                   ${r.status === "open"
-                    ? btn("devMarkFeedback", "✓ Done", `${r.id}|done`, "sm primary")
+                    ? `${btn("devMarkFeedback", "✓ Done", `${r.id}|done`, "sm primary")} ${btn("devMarkFeedback", "✕ Deny", `${r.id}|wontfix`, "sm")}`
                     : btn("devMarkFeedback", "↺ Reopen", `${r.id}|open`, "sm")}
                   ${btn("devDeleteFeedback", "×", r.id, "sm")}
                 </div>
@@ -2903,7 +2903,6 @@ function viewGmApp() {
     </div>
     <div class="gm-sync-row">
       ${hasCardGrid ? btn("gmToggleAllCards", allMin ? "▾ Expand All" : "▸ Minimize All", gmUi.tab, "sm") : ""}
-      ${btn("openFeedback", "🐛", "", "sm gm-fb-mob")}
       ${btn("gmSyncNow", "↻ Sync Party", "", "sm primary")}
     </div>
   </div>${unlockAlertBar}`;
@@ -4960,7 +4959,8 @@ const ACTIONS = {
     const [id, status] = String(arg || "").split("|");
     const rec = devUi.feedback.items.find((x) => x.id === id);
     if (!rec) return;
-    updateFeedbackReport(rec, { status, resolution: status === "done" ? "Marked done in Developer View" : "" }).then((updated) => {
+    const resTxt = status === "done" ? "Marked done in Developer View" : status === "wontfix" ? "Denied / won't fix" : "";
+    updateFeedbackReport(rec, { status, resolution: resTxt }).then((updated) => {
       devUi.feedback.items = devUi.feedback.items.map((x) => (x.id === id ? updated : x));
       showToast(`Report marked ${status}.`, "ok");
       render();

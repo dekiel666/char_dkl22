@@ -976,8 +976,6 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .fb-modal-card label.wide { display: flex; flex-direction: column; gap: 4px; margin: 0; }
 .fb-modal-card textarea { width: 100%; resize: vertical; }
 .fb-ctx-line { padding: 6px 9px; background: var(--card-sub); border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.link-btn { background: transparent; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
-.gm-fb-mob { display: none; }
 .dev-fb-list { display: flex; flex-direction: column; gap: 9px; }
 .dev-fb-item { padding: 11px 13px; background: var(--card-sub); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .dev-fb-item.is-done { opacity: 0.7; }
@@ -1378,8 +1376,8 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   .brand small { display: none; }
   .header-right { gap: 4px; flex-wrap: nowrap; justify-content: flex-end; flex-shrink: 0; }
   .sheet-jump-btn { display: none !important; } /* In mobile bottom bar! */
-  .feedback-hdr-btn { display: none !important; } /* In mobile menu, GM bar, and footer! */
-  .gm-fb-mob { display: inline-flex; }
+  .fb-hdr-lbl { display: none; }
+  .feedback-hdr-btn { padding: 4px 7px !important; }
   header .header-right .btn { min-height: 34px; padding: 4px 8px; font-size: 12px; }
   .menu-toggle { display: inline-flex; min-width: 34px; min-height: 34px; font-size: 18px; padding: 0; }
   header .actions {

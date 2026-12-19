@@ -982,8 +982,6 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .fb-modal-card label.wide { display: flex; flex-direction: column; gap: 4px; margin: 0; }
 .fb-modal-card textarea { width: 100%; resize: vertical; }
 .fb-ctx-line { padding: 6px 9px; background: var(--card-sub); border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.link-btn { background: transparent; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
-.gm-fb-mob { display: none; }
 .dev-fb-list { display: flex; flex-direction: column; gap: 9px; }
 .dev-fb-item { padding: 11px 13px; background: var(--card-sub); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .dev-fb-item.is-done { opacity: 0.7; }
@@ -1384,8 +1382,8 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   .brand small { display: none; }
   .header-right { gap: 4px; flex-wrap: nowrap; justify-content: flex-end; flex-shrink: 0; }
   .sheet-jump-btn { display: none !important; } /* In mobile bottom bar! */
-  .feedback-hdr-btn { display: none !important; } /* In mobile menu, GM bar, and footer! */
-  .gm-fb-mob { display: inline-flex; }
+  .fb-hdr-lbl { display: none; }
+  .feedback-hdr-btn { padding: 4px 7px !important; }
   header .header-right .btn { min-height: 34px; padding: 4px 8px; font-size: 12px; }
   .menu-toggle { display: inline-flex; min-width: 34px; min-height: 34px; font-size: 18px; padding: 0; }
   header .actions {
@@ -1803,7 +1801,7 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
     <button type="button" id="vaultToggleBtn" class="btn vault-btn player-only" data-act="toggleVault">☁ Account</button>
     <button type="button" id="gmLockBtn" class="btn gm-only" data-act="gmOpenSwitcher" title="Switch or Create GM Campaign">🛡 Campaigns</button>
     <button type="button" id="devLockBtn" class="btn dev-only" data-act="devLock" title="Lock Developer View">🔒 Lock Dev</button>
-    <button type="button" id="feedbackBtn" class="btn feedback-hdr-btn" data-act="openFeedback" title="Report a Bug or Suggest an Improvement">🐛 Feedback</button>
+    <button type="button" id="feedbackBtn" class="btn feedback-hdr-btn" data-act="openFeedback" title="Report a Bug or Suggest an Idea" aria-label="Feedback">🐛<span class="fb-hdr-lbl"> Feedback</span></button>
     <button type="button" id="themeToggleBtn" class="btn theme-btn" data-act="toggleTheme" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">🌙</button>
     <button type="button" id="switchRoleBtn" class="btn role-btn not-pick" data-act="switchRole" title="Switch Player / GM Role">⇄ Role</button>
     <button class="btn menu-toggle player-only" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">⋯</button>
@@ -1813,7 +1811,6 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
     <button class="btn" data-act="saveJson">Save JSON</button>
     <button class="btn" data-act="loadJson">Load JSON</button>
     <button class="btn" data-act="print">Print sheet</button>
-    <button class="btn" data-act="openFeedback">🐛 Report Bug / Idea</button>
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
   </div>
 </header>
@@ -1823,7 +1820,7 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   <nav id="nav" class="no-print"></nav>
   <main id="main"></main>
 </div>
-<footer class="no-print">For personal use. Page numbers refer to the rulebook. Your character is autosaved in this browser. · <button type="button" class="link-btn" data-act="openFeedback">🐛 Report Bug / Idea</button></footer>
+<footer class="no-print">For personal use. Page numbers refer to the rulebook. Your character is autosaved in this browser.</footer>
 <nav id="mobileBottomNav" class="mobile-bottom-nav no-print" aria-label="Primary navigation"></nav>
 <div id="appModal" class="no-print"></div>
 <div id="toastHost" class="no-print" aria-live="polite"></div>
@@ -7423,7 +7420,7 @@ function viewDevApp() {
                 </div>
                 <div class="dev-fb-ctl">
                   ${r.status === "open"
-                    ? btn("devMarkFeedback", "✓ Done", `${r.id}|done`, "sm primary")
+                    ? `${btn("devMarkFeedback", "✓ Done", `${r.id}|done`, "sm primary")} ${btn("devMarkFeedback", "✕ Deny", `${r.id}|wontfix`, "sm")}`
                     : btn("devMarkFeedback", "↺ Reopen", `${r.id}|open`, "sm")}
                   ${btn("devDeleteFeedback", "×", r.id, "sm")}
                 </div>
@@ -8217,7 +8214,6 @@ function viewGmApp() {
     </div>
     <div class="gm-sync-row">
       ${hasCardGrid ? btn("gmToggleAllCards", allMin ? "▾ Expand All" : "▸ Minimize All", gmUi.tab, "sm") : ""}
-      ${btn("openFeedback", "🐛", "", "sm gm-fb-mob")}
       ${btn("gmSyncNow", "↻ Sync Party", "", "sm primary")}
     </div>
   </div>${unlockAlertBar}`;
@@ -10274,7 +10270,8 @@ const ACTIONS = {
     const [id, status] = String(arg || "").split("|");
     const rec = devUi.feedback.items.find((x) => x.id === id);
     if (!rec) return;
-    updateFeedbackReport(rec, { status, resolution: status === "done" ? "Marked done in Developer View" : "" }).then((updated) => {
+    const resTxt = status === "done" ? "Marked done in Developer View" : status === "wontfix" ? "Denied / won't fix" : "";
+    updateFeedbackReport(rec, { status, resolution: resTxt }).then((updated) => {
       devUi.feedback.items = devUi.feedback.items.map((x) => (x.id === id ? updated : x));
       showToast(`Report marked ${status}.`, "ok");
       render();
