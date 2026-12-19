@@ -30,6 +30,92 @@
 
 const STORE_KEY = "dkl-character-v1";
 const STEP_KEY = "dkl-step";
+const WH_ICONS = {
+  sheet: `<path d="M6 3h11a2 2 0 0 1 2 2v13a3 3 0 0 1-3 3H7a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2z"/><path d="M9 8h6M9 12h6M9 16h4"/>`,
+  xp: `<path d="M12 2.5l2.2 6.2L20.5 11l-6.3 2.3L12 19.5l-2.2-6.2L3.5 11l6.3-2.3z"/><circle cx="12" cy="11" r="1.4" fill="currentColor" stroke="none"/>`,
+  gear: `<path d="M5 9a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9z"/><path d="M9 7V5.5A2.5 2.5 0 0 1 11.5 3h1A2.5 2.5 0 0 1 15 5.5V7"/><path d="M5 12h14"/><rect x="10.5" y="11" width="3" height="3.2" rx="0.6"/>`,
+  market: `<path d="M12 4v16M7 20h10M5 8h14"/><path d="M7 8l-2.5 5.5a3 3 0 0 0 5 0L7 8zM17 8l-2.5 5.5a3 3 0 0 0 5 0L17 8z"/>`,
+  purse: `<path d="M9 4l1.5 3h3L15 4"/><path d="M9.5 7h5c2.8 1.4 4.5 4.2 4.5 7.4A5.6 5.6 0 0 1 13.4 20h-2.8A5.6 5.6 0 0 1 5 14.4C5 11.2 6.7 8.4 9.5 7z"/><circle cx="12" cy="14" r="2.2"/>`,
+  setup: `<path d="M20 4c-5.5.5-10 3.5-12.8 8.2L5 19l6.8-2.2C16.5 14 19.5 9.5 20 4z"/><path d="M5 19l6-6M11 9.5l3.5 3.5"/>`,
+  lock: `<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/><circle cx="12" cy="16" r="1.2" fill="currentColor" stroke="none"/>`,
+  unlock: `<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 7.6-1.7"/><circle cx="12" cy="16" r="1.2" fill="currentColor" stroke="none"/>`,
+  search: `<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4L20.5 20.5"/><circle cx="10.5" cy="10.5" r="2.5" stroke-dasharray="2 2"/>`,
+  combat: `<path d="M5 19L19 5M15 5h4v4M6.5 14.5l3 3"/><path d="M19 19L5 5M9 5H5v4M17.5 14.5l-3 3"/>`,
+  skills: `<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>`,
+  talents: `<path d="M12 3l6 3v5c0 4-2.6 7.5-6 9-3.4-1.5-6-5-6-9V6l6-3z"/><path d="M12 8l1.2 2.5 2.8.4-2 2 .5 2.7-2.5-1.3-2.5 1.3.5-2.7-2-2 2.8-.4z"/>`,
+  story: `<path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19v17H7.5A2.5 2.5 0 0 0 5 21.5V4.5z"/><path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H19"/><path d="M9 7h6M9 11h5"/>`,
+  all: `<path d="M2.5 5.5h7A3.5 3.5 0 0 1 12 7.5a3.5 3.5 0 0 1 2.5-2h7v13h-7a3.5 3.5 0 0 0-2.5 1.5 3.5 3.5 0 0 0-2.5-1.5h-7v-13z"/><path d="M12 7.5v12.5"/>`,
+  party: `<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="16.5" cy="9" r="2.3"/><path d="M15.5 19h5a4.2 4.2 0 0 0-4.2-4.2"/>`,
+  stats: `<path d="M6 3v18M6 4h11l-2.5 4L17 12H6"/>`,
+  corruption: `<path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1"/><path d="M10.2 4.2L12 2l1.8 2.2M10.2 19.8L12 22l1.8-2.2M4.2 10.2L2 12l2.2 1.8M19.8 10.2L22 12l-2.2 1.8"/><circle cx="12" cy="12" r="2.8" fill="var(--card, #1b1815)"/>`,
+  invite: `<circle cx="12" cy="12" r="6"/><path d="M12 2.5l1.5 2.2 2.6-.3.3 2.6 2.2 1.5-1.2 2.3 1.2 2.4-2.2 1.5-.3 2.6-2.6-.3L12 21.5l-1.5-2.2-2.6.3-.3-2.6-2.2-1.5 1.2-2.4-1.2-2.3 2.2-1.5.3-2.6 2.6.3z"/><path d="M10 12h4M12 10v4"/>`,
+  feedback: `<path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/><circle cx="12" cy="13" r="1.6" fill="currentColor" stroke="none"/>`,
+  bug: `<ellipse cx="12" cy="13.5" rx="4.5" ry="5.5"/><path d="M9.5 8.5a2.5 2.5 0 0 1 5 0M4.5 11h3M16.5 11h3M4 15h3.5M16.5 15H20M6 19l2-1.5M18 19l-2-1.5M12 8v11"/>`,
+  idea: `<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.7.6 1 1.3 1 2.1h5c0-.8.3-1.5 1-2.1A6 6 0 0 0 12 3z"/>`,
+  shield: `<path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z"/><path d="M12 7v10M8.5 11h7"/>`,
+  dice: `<polygon points="12,2.5 20.5,10 12,21.5 3.5,10"/><path d="M12 2.5v19M3.5 10l8.5 3 8.5-3"/>`,
+  cloud: `<path d="M6.5 19h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.6 9.3 3.8 3.8 0 0 0 6.5 19z"/>`,
+  sun: `<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/>`,
+  moon: `<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>`,
+  portrait: `<circle cx="12" cy="8.5" r="3.8"/><path d="M5 20c.8-4 3.5-6.2 7-6.2s6.2 2.2 7 6.2"/>`,
+  camera: `<path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5V10A1.5 1.5 0 0 1 4 8.5z"/><circle cx="12" cy="14" r="3.2"/>`,
+};
+function ico(name, cls = "") {
+  const path = WH_ICONS[name] || "";
+  return `<svg class="wh-ico${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+}
+function renderPortraitThumb(st, sizeCls = "md", { editable = false } = {}) {
+  const src = st && typeof st.portrait === "string" && st.portrait.startsWith("data:image/") ? st.portrait : "";
+  const inner = src
+    ? `<img src="${src}" alt="${esc(st.name || "Character")} portrait" class="portrait-img">`
+    : `<span class="portrait-empty">${ico("portrait", "lg")}</span>`;
+  if (editable) {
+    return `<button type="button" class="portrait-frame ${sizeCls} editable${src ? "" : " is-empty"}" data-act="uploadPortrait" title="${src ? "Change portrait" : "Upload portrait"}" aria-label="${src ? "Change character portrait" : "Upload character portrait"}">${inner}<span class="portrait-cam no-print">${ico("camera")}</span></button>`;
+  }
+  return src ? `<span class="portrait-frame ${sizeCls}">${inner}</span>` : "";
+}
+function compressPortraitFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type || !file.type.startsWith("image/")) {
+      reject(new Error("Please pick an image file (PNG, JPG, or WebP)."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read that image."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Unsupported or corrupted image."));
+      img.onload = () => {
+        try {
+          const size = 160;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#1b1815";
+          ctx.fillRect(0, 0, size, size);
+          const side = Math.min(img.width, img.height);
+          const sx = Math.floor((img.width - side) / 2);
+          const sy = Math.floor((img.height - side) / 2);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          let dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+          if (dataUrl.length > 18000) dataUrl = canvas.toDataURL("image/jpeg", 0.58);
+          if (dataUrl.length > 26000) {
+            const small = document.createElement("canvas");
+            small.width = 128; small.height = 128;
+            small.getContext("2d").drawImage(canvas, 0, 0, 128, 128);
+            dataUrl = small.toDataURL("image/jpeg", 0.62);
+          }
+          resolve(dataUrl);
+        } catch (err) {
+          reject(new Error(err?.message || "Could not process image."));
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 const legacyKey = (b64) => { try { return atob(b64); } catch { return ""; } };
 let S = load() || newState();
 let step = safeSessionGet(STEP_KEY) || safeSessionGet(legacyKey("d2ZycDZlLXN0ZXA=")) || "";
@@ -145,12 +231,12 @@ function renderModalIntoDom() {
     el.innerHTML = `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Bug Report or Improvement Idea">
       <div class="modal-card fb-modal-card">
         <div class="fb-modal-head">
-          <h3>🐛 Report Bug / Suggest Idea</h3>
+          <h3>${ico("feedback")} Report Bug / Suggest Idea</h3>
           <button type="button" class="btn sm" data-act="closeFeedback" aria-label="Close">×</button>
         </div>
         <div class="fb-kind-seg">
-          <button type="button" class="chip-btn${feedbackUi.kind === "bug" ? " active" : ""}" data-act="feedbackKind" data-arg="bug">🐛 Bug Report</button>
-          <button type="button" class="chip-btn${feedbackUi.kind === "idea" ? " active" : ""}" data-act="feedbackKind" data-arg="idea">💡 Improvement Idea</button>
+          <button type="button" class="chip-btn${feedbackUi.kind === "bug" ? " active" : ""}" data-act="feedbackKind" data-arg="bug">${ico("bug")} Bug Report</button>
+          <button type="button" class="chip-btn${feedbackUi.kind === "idea" ? " active" : ""}" data-act="feedbackKind" data-arg="idea">${ico("idea")} Improvement Idea</button>
         </div>
         ${feedbackUi.error ? `<p class="warn small" style="margin:0">${esc(feedbackUi.error)}</p>` : ""}
         <label class="wide">Summary
@@ -213,7 +299,7 @@ function applyTheme(theme) {
   if (document.documentElement?.setAttribute) document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
   const b = document.getElementById("themeToggleBtn");
   if (b) {
-    b.textContent = dark ? "☀" : "🌙";
+    b.innerHTML = ico(dark ? "sun" : "moon");
     b.setAttribute("title", dark ? "Switch to Light Mode" : "Switch to Dark Mode");
     b.setAttribute("aria-label", dark ? "Switch to Light Mode" : "Switch to Dark Mode");
   }
@@ -251,7 +337,7 @@ function renderSetupLockBanner(lock) {
   if (!lock || lock.mode === "none" || lock.mode === "draft") return "";
   if (!lock.locked && lock.mode === "gm-unlocked") {
     return `<div class="setup-lock-banner unlocked" role="status">
-      <div class="slb-head"><b>🔓 Setup Unlocked by ${esc(lock.by)}</b>${lock.reason ? ` <span class="small">— "${esc(lock.reason)}"</span>` : ""}</div>
+      <div class="slb-head"><b>${ico("unlock")} Setup Unlocked by ${esc(lock.by)}</b>${lock.reason ? ` <span class="small">— "${esc(lock.reason)}"</span>` : ""}</div>
       <p class="small muted">Make your agreed corrections now. Your GM will re-lock setup once changes sync.</p>
     </div>`;
   }
@@ -275,11 +361,11 @@ function renderSetupLockBanner(lock) {
       : "";
     reqHtml = `${deniedNote}<div class="slb-req-row">
       <input type="text" data-unlock-reason="1" value="${esc(setupLockUi.reason)}" placeholder="Need a fix? Enter reason for GM (e.g. wrong skill specialisation)…">
-      ${btn("playerRequestUnlock", setupLockUi.busy ? "Sending…" : "🔓 Request GM Unlock", "", "sm primary", setupLockUi.busy)}
+      ${btn("playerRequestUnlock", setupLockUi.busy ? "Sending…" : `${ico("unlock")} Request GM Unlock`, "", "sm primary", setupLockUi.busy)}
     </div>`;
   }
   return `<div class="setup-lock-banner locked" role="status">
-    <div class="slb-head"><b>🔒 Character Setup Locked</b></div>
+    <div class="slb-head"><b>${ico("lock")} Character Setup Locked</b></div>
     <p class="small muted">${sub} Creation choices are read-only; use <b>Advancement (XP)</b>, <b>Gear Shop</b>, or <b>7 · Personality</b> (Ambitions &amp; Notes) for ongoing play.</p>
     ${reqHtml}
   </div>`;
@@ -516,7 +602,7 @@ function viewAppearance() {
   const coreHtml = `<div class="box">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
         <span class="small muted">Species: <b>${esc(sp.name)}</b> — fill in or roll your character's name and physical traits.</span>
-        ${btn("rollAllAppearance", "🎲 Roll All", "", "sm primary")}
+        ${btn("rollAllAppearance", `${ico("dice")} Roll All`, "", "sm primary")}
       </div>
       <div class="grid2">
         <label><span class="lbl-t">Name</span> <input data-bind="name" value="${esc(S.name)}" placeholder="Character name…"> ${btn("randomName", "Random")}</label>
@@ -527,7 +613,18 @@ function viewAppearance() {
       </div>
     </div>`;
   const descHtml = `<div class="box">
-      <label class="wide"><span class="lbl-t">Description ${lock.locked ? `<span class="tag">Editable in play</span>` : ""}</span>
+      <div class="portrait-editor-row">
+        ${renderPortraitThumb(S, "lg", { editable: true })}
+        <div class="portrait-editor-meta">
+          <div class="small"><b>Character Portrait</b> ${lock.locked ? `<span class="tag">Editable in play</span>` : ""}</div>
+          <p class="small muted" style="margin:2px 0 6px">Shown on your Character Sheet and as a thumbnail in GM View (auto-cropped &amp; compressed).</p>
+          <div class="row" style="gap:6px">
+            ${btn("uploadPortrait", `${ico("camera")} ${S.portrait ? "Change Portrait" : "Upload Portrait"}`, "", "sm primary")}
+            ${S.portrait ? btn("removePortrait", "Remove", "", "sm") : ""}
+          </div>
+        </div>
+      </div>
+      <label class="wide" style="margin-top:10px"><span class="lbl-t">Description ${lock.locked ? `<span class="tag">Editable in play</span>` : ""}</span>
         <input data-bind="appearance.desc" value="${esc(S.appearance.desc)}" placeholder="Scars, clothing, mannerisms…"></label>
     </div>`;
   return `<h1>2. Name &amp; Appearance ${pg(23)}</h1>${renderSetupLockBanner(lock)}${lock.locked ? `<div class="setup-locked-body" data-setup-locked="1">${coreHtml}</div>` : coreHtml}${descHtml}`;
@@ -1037,9 +1134,9 @@ function viewGear() {
 
   // Segmented workspace tabs
   const tabsBar = `<div class="gear-tabs" role="tablist">
-    <button type="button" role="tab" aria-selected="${tab === "market"}" class="gear-tab${tab === "market" ? " active" : ""}" data-act="shopTab" data-arg="market">🛒 Market <span class="gear-tab-cnt">${matches.length}</span></button>
-    <button type="button" role="tab" aria-selected="${tab === "owned"}" class="gear-tab${tab === "owned" ? " active" : ""}" data-act="shopTab" data-arg="owned">🎒 My Gear <span class="gear-tab-cnt">${items.length}</span></button>
-    <button type="button" role="tab" aria-selected="${tab === "purse"}" class="gear-tab${tab === "purse" ? " active" : ""}" data-act="shopTab" data-arg="purse">💰 Purse &amp; Log</button>
+    <button type="button" role="tab" aria-selected="${tab === "market"}" class="gear-tab${tab === "market" ? " active" : ""}" data-act="shopTab" data-arg="market">${ico("market")} Market <span class="gear-tab-cnt">${matches.length}</span></button>
+    <button type="button" role="tab" aria-selected="${tab === "owned"}" class="gear-tab${tab === "owned" ? " active" : ""}" data-act="shopTab" data-arg="owned">${ico("gear")} My Gear <span class="gear-tab-cnt">${items.length}</span></button>
+    <button type="button" role="tab" aria-selected="${tab === "purse"}" class="gear-tab${tab === "purse" ? " active" : ""}" data-act="shopTab" data-arg="purse">${ico("purse")} Purse &amp; Log</button>
   </div>`;
 
   let panel = "";
@@ -1153,7 +1250,7 @@ function viewGear() {
           ${btn("gearToggleNote", "Done", it.key, "sm")}
         </div>` : ""}
       </div>`;
-    }).join("") : `<div class="box"><p class="small muted">No gear yet. Switch to <b>🛒 Market</b> to buy or loot equipment, or add a custom item.</p></div>`;
+    }).join("") : `<div class="box"><p class="small muted">No gear yet. Switch to <b>${ico("market")} Market</b> to buy or loot equipment, or add a custom item.</p></div>`;
     const discardLog = discardedGearPanel();
     panel = `<div class="gear-owned-head">
       <span class="small muted"><b>Worn</b> gives −1 Enc on armour &amp; bags · tap <b>✎</b> to add a note.</span>
@@ -1208,7 +1305,7 @@ function viewGear() {
 function viewBackground() {
   const lock = activeSetupLockState();
   return `<h1>7. Personality and Background ${pg(41)}</h1>
-    ${section("bg.ambitions", "Ambitions", `<label class="wide">Name${lock.locked ? ` <span class="tag">🔒 Locked</span>` : ""} <input data-bind="name" value="${esc(S.name)}"${lock.locked ? " disabled" : ""}></label>
+    ${section("bg.ambitions", "Ambitions", `<label class="wide">Name${lock.locked ? ` <span class="tag">${ico("lock")} Locked</span>` : ""} <input data-bind="name" value="${esc(S.name)}"${lock.locked ? " disabled" : ""}></label>
     <label class="wide">Long-term Ambition <input data-bind="ambition" value="${esc(S.ambition)}" placeholder="e.g. Owning your own coaching inn"></label>
     <p class="small">Real progress earns +50 XP per session; achieving it earns +250 XP.</p>
     <label class="wide">Party Ambition <input data-bind="partyAmbition" value="${esc(S.partyAmbition)}" placeholder="Agree this with your group and GM"></label>
@@ -1627,7 +1724,10 @@ function sheetMobile(D, { readonly = false } = {}) {
   const sec = (key, title, body, extra = "") => uiDetails(`sheet.${key}`, `<span>${title}</span>${extra ? `<span class="m-cnt">${extra}</span>` : ""}`,
     `<div class="m-sec-body">${body}</div>`, { cls: "m-sec" });
   const head = `<div class="m-head">
-    <div class="w"><span class="lbl">Name</span><b class="m-name">${esc(S.name || "—")}</b></div>
+    <div class="w m-head-id">
+      ${renderPortraitThumb(S, "sheet-m", { editable: !readonly })}
+      <div class="m-head-name"><span class="lbl">Name</span><b class="m-name">${esc(S.name || "—")}</b></div>
+    </div>
     <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
     <div><span class="lbl">Class</span>${esc(c.class)}</div>
     <div><span class="lbl">Career</span>${esc(c.name)} (${esc(lv.title)})</div>
@@ -1737,12 +1837,12 @@ function sheetMobile(D, { readonly = false } = {}) {
   const showSec = (group) => mTab === "all" || mTab === group;
   const mTabBar = readonly ? "" : `<div class="m-sheet-tabs" role="tablist" aria-label="Sheet sections">
     ${[
-      ["combat", "⚔ Combat"],
-      ["skills", "🎯 Skills"],
-      ["talents", "✦ Talents"],
-      ["gear", "🎒 Gear"],
-      ["story", "📜 Story"],
-      ["all", "All"],
+      ["combat", `${ico("combat")} Combat`],
+      ["skills", `${ico("skills")} Skills`],
+      ["talents", `${ico("talents")} Talents`],
+      ["gear", `${ico("gear")} Gear`],
+      ["story", `${ico("story")} Story`],
+      ["all", `${ico("all")} All`],
     ].map(([id, lbl]) => `<button type="button" role="tab" aria-selected="${mTab === id ? "true" : "false"}" class="m-stab${mTab === id ? " active" : ""}" data-act="sheetTab" data-arg="${id}">${lbl}</button>`).join("")}
   </div>`;
   const mSecForce = (id, title, body, count = "") => {
@@ -1814,7 +1914,8 @@ function viewSheet({ readonly = false } = {}) {
     </div>`;
   return `<div class="sheet">
     <section class="sheet-page sheet-page-1">
-    <div class="sheet-head">
+    <div class="sheet-head${S.portrait || !readonly ? " has-portrait" : ""}">
+      ${renderPortraitThumb(S, "sheet-d", { editable: !readonly })}
       <div><span class="lbl">Name</span><b class="big">${esc(S.name || "—")}</b></div>
       <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
       <div><span class="lbl">Class</span>${esc(c.class)}</div>
@@ -2103,12 +2204,12 @@ function viewRolePicker() {
     </div>
     <div class="role-cards">
       <button type="button" class="role-card" data-act="setRole" data-arg="player">
-        <span class="role-icon">🎲</span>
+        <span class="role-icon">${ico("dice", "xl")}</span>
         <b>Player</b>
         <span class="small muted">Create &amp; manage characters, sync across devices, and join a GM campaign via Invite Code.${!user ? " Works offline too." : ""}</span>
       </button>
       <button type="button" class="role-card role-card-gm" data-act="setRole" data-arg="gm">
-        <span class="role-icon">🛡</span>
+        <span class="role-icon">${ico("shield", "xl")}</span>
         <b>Game Master (GM)</b>
         <span class="small muted">Private campaigns tied to your account. Share an Invite Code, award XP, and track secret combat HP &amp; corruption.</span>
       </button>
@@ -2184,7 +2285,7 @@ function viewDevApp() {
           ? fbShown.map((r) => `<div class="dev-fb-item${r.status !== "open" ? " is-done" : ""}">
               <div class="dev-fb-top">
                 <div class="dev-fb-title">
-                  <span class="tag ${r.kind === "bug" ? "fb-bug-tag" : "fb-idea-tag"}">${r.kind === "bug" ? "🐛 Bug" : "💡 Idea"}</span>
+                  <span class="tag ${r.kind === "bug" ? "fb-bug-tag" : "fb-idea-tag"}">${r.kind === "bug" ? `${ico("bug")} Bug` : `${ico("idea")} Idea`}</span>
                   <b>${esc(r.title)}</b>
                   <span class="tag">${esc(r.status)}</span>
                 </div>
@@ -2204,7 +2305,7 @@ function viewDevApp() {
   return `<h1>⚙ Developer View</h1>
     <div class="box">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
-        <h3 style="margin:0">🐛 Bug Reports &amp; Improvement Ideas (${fbOpenCnt} open)</h3>
+        <h3 style="margin:0">${ico("feedback")} Bug Reports &amp; Improvement Ideas (${fbOpenCnt} open)</h3>
         ${btn("devLoadFeedback", fb.loading ? "Loading…" : "↻ Load Reports", "", "sm primary", fb.loading)}
       </div>
       <div class="row" style="gap:6px;margin-bottom:10px">
@@ -2255,7 +2356,7 @@ function viewDevApp() {
     <div class="box">
       <h3>Developer Session</h3>
       <div class="row">
-        ${btn("devLock", "🔒 Lock Dev View", "", "sm")}
+        ${btn("devLock", `${ico("lock")} Lock Dev View`, "", "sm")}
       </div>
     </div>`;
 }
@@ -2264,7 +2365,7 @@ function viewGmLock() {
   if (!user) {
     return `<section class="gm-lock-wrap">
       <div class="gm-lock-card">
-        <div class="role-sigil">🛡</div>
+        <div class="role-sigil">${ico("shield", "xl")}</div>
         <h1>GM Sign In</h1>
         <p class="small muted">Sign in with your Google or Email account. Only campaigns created by your account are visible here.</p>
         <div class="box" style="text-align:left">${renderAuthCard()}</div>
@@ -2304,7 +2405,7 @@ function viewGmLock() {
   </div>` : `<div class="gm-lock-actions">${btn("gmToggleNewCampaign", "+ New Campaign", "", "primary")}</div>`;
   return `<section class="gm-lock-wrap">
     <div class="gm-lock-card gm-cmp-gate">
-      <div class="role-sigil">🛡</div>
+      <div class="role-sigil">${ico("shield", "xl")}</div>
       <h1>Your GM Campaigns</h1>
       <p class="small muted">Signed in as <b>${esc(user.displayName || user.email)}</b> · ${gmHubState.status === "syncing" ? "syncing…" : gmHubState.status === "error" ? `error: ${esc(gmHubState.error)}` : gmHubState.lastSync ? `synced ${esc(fmtShortTime(gmHubState.lastSync))}` : "private to your account"}.</p>
       <div class="gm-lock-actions" style="margin-bottom:10px">
@@ -2438,8 +2539,8 @@ function gmSlotLockState(p) {
 }
 function renderGmLockPill(lock) {
   if (lock.unlockRequest?.status === "pending") return `<span class="tag gm-lock-pill req">⏳ Unlock Req</span>`;
-  if (lock.locked) return `<span class="tag gm-lock-pill locked">🔒 Locked</span>`;
-  if (lock.mode === "gm-unlocked") return `<span class="tag gm-lock-pill unlocked">🔓 Unlocked</span>`;
+  if (lock.locked) return `<span class="tag gm-lock-pill locked">${ico("lock")} Locked</span>`;
+  if (lock.mode === "gm-unlocked") return `<span class="tag gm-lock-pill unlocked">${ico("unlock")} Unlocked</span>`;
   return `<span class="tag gm-lock-pill draft">Draft</span>`;
 }
 function renderGmOverviewCard(p) {
@@ -2507,13 +2608,13 @@ function renderGmOverviewCard(p) {
     : "";
   const lockBarHtml = `<div class="gm-lock-row">
       <span class="small muted">Setup: <b>${lock.locked ? (lock.mode === "auto" ? "Auto-locked" : "Locked by GM") : (lock.mode === "gm-unlocked" ? "Unlocked by GM" : "Draft (incomplete)")}</b></span>
-      ${lock.locked ? btn("gmUnlockSetup", "🔓 Unlock Setup", slotId, "sm") : btn("gmLockSetup", "🔒 Lock Setup", slotId, "sm")}
+      ${lock.locked ? btn("gmUnlockSetup", `${ico("unlock")} Unlock Setup`, slotId, "sm") : btn("gmLockSetup", `${ico("lock")} Lock Setup`, slotId, "sm")}
     </div>`;
   return gmCharCardWrap(
     "overview",
     slotId,
     "gm-card",
-    `<div class="gm-card-title">
+    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""} ${lockPill}</h3>
         <div class="small muted">${esc(spShort)} · ${esc(carTitle)}</div>
       </div>
@@ -2682,7 +2783,7 @@ function renderGmXpCard(p) {
     "xp",
     slotId,
     "gm-card",
-    `<div class="gm-card-title">
+    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}${xpMismatch ? ` · <span class="warn">unlogged XP edit</span>` : ""}</div>
       </div>
@@ -2765,7 +2866,7 @@ function renderGmCombatCard(p) {
     "combat",
     slotId,
     `gm-combat-card${secretDmg !== 0 ? " has-secret" : ""}`,
-    `<div class="gm-card-title">
+    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
       </div>
@@ -2852,7 +2953,7 @@ function renderGmCorruptionCard(p) {
     "corruption",
     slotId,
     `gm-combat-card gm-corr-card${secretOff !== 0 || overThresh ? " has-secret" : ""}`,
-    `<div class="gm-card-title">
+    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Threshold (TB+WPB): <b>${corrMax}</b></div>
       </div>
@@ -2917,7 +3018,7 @@ function renderGmVaultsManager(party) {
         ? `<span class="warn small">${esc(slot.error)}</span>`
         : `<span class="ok small">Synced${slot.lastSync ? ` (${esc(fmtShortTime(slot.lastSync))})` : ""}</span>`;
       const lockBtn = st
-        ? (lock.locked ? btn("gmUnlockSetup", "🔓 Unlock", slot.slotId, "sm") : btn("gmLockSetup", "🔒 Lock", slot.slotId, "sm"))
+        ? (lock.locked ? btn("gmUnlockSetup", `${ico("unlock")} Unlock`, slot.slotId, "sm") : btn("gmLockSetup", `${ico("lock")} Lock`, slot.slotId, "sm"))
         : "";
       return `<div class="gm-vault-row">
         <div class="gm-vault-meta">
@@ -2942,7 +3043,7 @@ function renderGmVaultsManager(party) {
     <div class="box">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
         <h3 style="margin:0">Joined Players (${party.length})</h3>
-        ${hasActiveChars ? `<div class="row" style="gap:6px">${btn("gmLockAllSetup", "🔒 Lock All Setup", "", "sm")}${btn("gmUnlockAllSetup", "🔓 Unlock All", "", "sm")}</div>` : ""}
+        ${hasActiveChars ? `<div class="row" style="gap:6px">${btn("gmLockAllSetup", `${ico("lock")} Lock All Setup`, "", "sm")}${btn("gmUnlockAllSetup", `${ico("unlock")} Unlock All`, "", "sm")}</div>` : ""}
       </div>
       <p class="small muted">Completed characters auto-lock setup on join. Use <b>↑</b> / <b>↓</b> to set display order across GM tabs.</p>
       <div class="gm-vault-list">${rows}</div>
@@ -2975,12 +3076,12 @@ function viewGmApp() {
   </div>` : "";
   const topBar = `<div class="gm-topbar box">
     <div class="gm-subtabs">
-      <button type="button" class="chip-btn${gmUi.tab === "overview" ? " active" : ""}" data-act="gmTab" data-arg="overview">Characters (${activeParty.length})${pendingUnlocks.length ? ` <span class="badge">${pendingUnlocks.length}</span>` : ""}</button>
-      <button type="button" class="chip-btn${gmUi.tab === "party" ? " active" : ""}" data-act="gmTab" data-arg="party">📊 Party Overview</button>
-      <button type="button" class="chip-btn${gmUi.tab === "xp" ? " active" : ""}" data-act="gmTab" data-arg="xp">★ XP &amp; Audit</button>
-      <button type="button" class="chip-btn${gmUi.tab === "combat" ? " active" : ""}" data-act="gmTab" data-arg="combat">⚔ Combat &amp; Secret HP</button>
-      <button type="button" class="chip-btn${gmUi.tab === "corruption" ? " active" : ""}" data-act="gmTab" data-arg="corruption">☣ Corruption</button>
-      <button type="button" class="chip-btn${gmUi.tab === "vaults" ? " active" : ""}" data-act="gmTab" data-arg="vaults">👥 Players &amp; Invite (${party.length})</button>
+      <button type="button" class="chip-btn${gmUi.tab === "overview" ? " active" : ""}" data-act="gmTab" data-arg="overview">${ico("party")} Characters (${activeParty.length})${pendingUnlocks.length ? ` <span class="badge">${pendingUnlocks.length}</span>` : ""}</button>
+      <button type="button" class="chip-btn${gmUi.tab === "party" ? " active" : ""}" data-act="gmTab" data-arg="party">${ico("stats")} Party Overview</button>
+      <button type="button" class="chip-btn${gmUi.tab === "xp" ? " active" : ""}" data-act="gmTab" data-arg="xp">${ico("xp")} XP &amp; Audit</button>
+      <button type="button" class="chip-btn${gmUi.tab === "combat" ? " active" : ""}" data-act="gmTab" data-arg="combat">${ico("combat")} Combat &amp; Secret HP</button>
+      <button type="button" class="chip-btn${gmUi.tab === "corruption" ? " active" : ""}" data-act="gmTab" data-arg="corruption">${ico("corruption")} Corruption</button>
+      <button type="button" class="chip-btn${gmUi.tab === "vaults" ? " active" : ""}" data-act="gmTab" data-arg="vaults">${ico("invite")} Players &amp; Invite (${party.length})</button>
     </div>
     <div class="gm-sync-row">
       ${hasCardGrid ? btn("gmToggleAllCards", allMin ? "▾ Expand All" : "▸ Minimize All", gmUi.tab, "sm") : ""}
@@ -3010,7 +3111,7 @@ function viewGmApp() {
     const initBar = initOrder.length ? `<div class="box gm-init-order">
       <div class="gm-init-order-head"><b>Initiative Sequence (I)</b> <span class="small muted">Highest to lowest (ties broken by Ag)</span></div>
       <div class="gm-init-seq">${initOrder.map((p, idx) =>
-        `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip"><span class="gm-init-rank">#${idx + 1}</span><span class="gm-init-name">${esc(p.st.name || "Unnamed")}</span><b class="gm-init-val tabular-nums">I ${p.init ?? "—"}</b></span>`
+        `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip"><span class="gm-init-rank">#${idx + 1}</span>${renderPortraitThumb(p.st, "xs")}<span class="gm-init-name">${esc(p.st.name || "Unnamed")}</span><b class="gm-init-val tabular-nums">I ${p.init ?? "—"}</b></span>`
       ).join("")}</div>
     </div>` : "";
     return `<h1>GM View — Combat</h1>${topBar}${initBar}
@@ -3063,11 +3164,12 @@ function maskVaultCode(code) {
 }
 function vaultBadgeLabel() {
   const count = rosterEntries().length;
-  if (!isSignedIn()) return `☁ Sign In (${count})`;
-  if (syncState.status === "syncing") return `☁ Syncing… (${count})`;
-  if (syncState.status === "offline") return `☁ Offline (${count})`;
-  if (syncState.status === "error") return `☁ Sync! (${count})`;
-  return `☁ Synced (${count})`;
+  const c = ico("cloud");
+  if (!isSignedIn()) return `${c} Sign In (${count})`;
+  if (syncState.status === "syncing") return `${c} Syncing… (${count})`;
+  if (syncState.status === "offline") return `${c} Offline (${count})`;
+  if (syncState.status === "error") return `${c} Sync! (${count})`;
+  return `${c} Synced (${count})`;
 }
 function renderVaultDrawer() {
   if (!syncState.drawerOpen) return "";
@@ -3178,7 +3280,7 @@ function renderVaultDrawer() {
 function renderVaultDrawerIntoDom() {
   const btnEl = document.getElementById("vaultToggleBtn");
   if (btnEl) {
-    btnEl.textContent = vaultBadgeLabel();
+    btnEl.innerHTML = vaultBadgeLabel();
     btnEl.classList.toggle("connected", isSignedIn());
     btnEl.classList.toggle("sync-err", syncState.status === "error" || syncState.status === "offline");
   }
@@ -3468,11 +3570,11 @@ function renderMobileBottomNavIntoDom() {
     const inSetup = !searchOn && (CREATION_STEPS.has(step) || step === "magic");
     const setupLocked = activeSetupLockState().locked;
     const items = [
-      { act: "go", arg: "sheet", icon: "📋", label: "Sheet", on: !searchOn && step === "sheet" },
-      { act: "go", arg: "advance", icon: "★", label: "XP", on: !searchOn && step === "advance" },
-      { act: "go", arg: "gear", icon: "🎒", label: "Gear", on: !searchOn && step === "gear" },
-      { act: "mobileSetup", arg: "", icon: setupLocked ? "🔒" : "✎", label: "Setup", on: inSetup },
-      { act: "mobileSearch", arg: "", icon: "🔍", label: "Search", on: searchOn },
+      { act: "go", arg: "sheet", icon: ico("sheet", "nav"), label: "Sheet", on: !searchOn && step === "sheet" },
+      { act: "go", arg: "advance", icon: ico("xp", "nav"), label: "XP", on: !searchOn && step === "advance" },
+      { act: "go", arg: "gear", icon: ico("gear", "nav"), label: "Gear", on: !searchOn && step === "gear" },
+      { act: "mobileSetup", arg: "", icon: ico(setupLocked ? "lock" : "setup", "nav"), label: "Setup", on: inSetup },
+      { act: "mobileSearch", arg: "", icon: ico("search", "nav"), label: "Search", on: searchOn },
     ];
     el.innerHTML = items.map((it) =>
       `<button type="button" class="mbn-btn${it.on ? " active" : ""}" data-act="${it.act}" data-arg="${it.arg}"><span class="mbn-ico" aria-hidden="true">${it.icon}</span><span class="mbn-lbl">${it.label}</span></button>`
@@ -3481,12 +3583,12 @@ function renderMobileBottomNavIntoDom() {
   }
   if (appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher) {
     const items = [
-      { arg: "overview", icon: "👥", label: "Chars" },
-      { arg: "party", icon: "📊", label: "Party" },
-      { arg: "xp", icon: "★", label: "XP" },
-      { arg: "combat", icon: "⚔", label: "Combat" },
-      { arg: "corruption", icon: "☣", label: "Corr" },
-      { arg: "vaults", icon: "🔗", label: "Invite" },
+      { arg: "overview", icon: ico("party", "nav"), label: "Chars" },
+      { arg: "party", icon: ico("stats", "nav"), label: "Party" },
+      { arg: "xp", icon: ico("xp", "nav"), label: "XP" },
+      { arg: "combat", icon: ico("combat", "nav"), label: "Combat" },
+      { arg: "corruption", icon: ico("corruption", "nav"), label: "Corr" },
+      { arg: "vaults", icon: ico("invite", "nav"), label: "Invite" },
     ];
     el.innerHTML = items.map((it) =>
       `<button type="button" class="mbn-btn${gmUi.tab === it.arg ? " active" : ""}" data-act="gmTab" data-arg="${it.arg}"><span class="mbn-ico" aria-hidden="true">${it.icon}</span><span class="mbn-lbl">${it.label}</span></button>`
@@ -3566,7 +3668,7 @@ function render() {
   const setupLock = activeSetupLockState();
   const nav = toggleBtn + STEPS.map(([k, l]) => {
     const mark = stepNavMark(k);
-    const lockIco = setupLock.locked && LOCKABLE_SETUP_STEPS.has(k) ? `<span class="nav-lock" title="Locked by GM">🔒</span>` : "";
+    const lockIco = setupLock.locked && LOCKABLE_SETUP_STEPS.has(k) ? `<span class="nav-lock" title="Locked by GM">${ico("lock")}</span>` : "";
     const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
     const hiddenCls = isHidden(k) ? " step-hidden" : "";
     const sheetCls = k === "sheet" ? " step-sheet" : "";
@@ -3655,6 +3757,14 @@ const ACTIONS = {
   },
   rollEyes: () => { S.appearance.eyes = pick(SPECIES[S.species].eyes); },
   rollHair: () => { S.appearance.hair = pick(SPECIES[S.species].hair); },
+  uploadPortrait: () => {
+    const inp = document.getElementById("portraitIn");
+    if (inp) inp.click();
+  },
+  removePortrait: () => {
+    S.portrait = "";
+    showToast("Character portrait removed.", "info");
+  },
   rollAllAppearance: () => {
     if (!SPECIES[S.species]) return;
     ACTIONS.randomName();
@@ -5342,6 +5452,21 @@ document.getElementById("fileIn").addEventListener("change", (ev) => {
   f.text().then((t) => { handleJsonImportText(t); }).catch(() => showToast("Could not read that file.", "error"));
   ev.target.value = "";
 });
+const portraitInEl = document.getElementById("portraitIn");
+if (portraitInEl && portraitInEl.addEventListener) {
+  portraitInEl.addEventListener("change", (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    compressPortraitFile(f).then((dataUrl) => {
+      S.portrait = dataUrl;
+      showToast("Portrait updated.", "ok");
+      render();
+    }).catch((err) => {
+      showToast(err.message || "Could not load portrait.", "error");
+    });
+    ev.target.value = "";
+  });
+}
 applyTheme(loadTheme());
 render();
 if (typeof window !== "undefined" && window.addEventListener) {

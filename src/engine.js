@@ -8,7 +8,7 @@ const bonus = (v) => Math.floor(v / 10);
 
 function newState() {
   return {
-    version: 4, name: "", appearance: { age: "", height: "", eyes: "", hair: "", desc: "" },
+    version: 4, name: "", portrait: "", appearance: { age: "", height: "", eyes: "", hair: "", desc: "" },
     species: null, speciesMode: null, speciesRoll: null,
     career: null, careerMode: null, careerRolls: [], l2Trappings: [],
     charMethod: null, rollsA: null, rollsC: null, assign: null, points: null, charBonus: {}, charOther: {}, manualChars: false,
@@ -761,6 +761,7 @@ function migrateState(st) {
   if (st.gearDiscardedSpend == null) st.gearDiscardedSpend = 0;
   if (!st.discardedLog) st.discardedLog = [];
   if (st.manualChars == null) st.manualChars = false;
+  if (typeof st.portrait !== "string" || (st.portrait && !st.portrait.startsWith("data:image/"))) st.portrait = "";
   if (st.longAmbition && !st.ambition) st.ambition = st.longAmbition;
   st.statusMod = Math.trunc(+st.statusMod || 0);
   if (st.curWounds != null) st.curWounds = Math.max(0, Math.trunc(+st.curWounds || 0));
