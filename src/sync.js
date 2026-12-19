@@ -243,8 +243,13 @@ function hasNativeGoogleSignIn() {
   return typeof window !== "undefined" && !!(window.AndroidBridge && typeof window.AndroidBridge.signInWithGoogle === "function");
 }
 
+function isLegacyAndroidWebView() {
+  return typeof window !== "undefined" && !!window.AndroidBridge && typeof window.AndroidBridge.signInWithGoogle !== "function";
+}
+
 function canUseWebGoogleSignIn() {
   if (hasNativeGoogleSignIn()) return true;
+  if (isLegacyAndroidWebView()) return false;
   if (typeof window === "undefined" || !window.location) return false;
   return window.location.protocol === "https:" || window.location.protocol === "http:";
 }
@@ -439,6 +444,9 @@ async function authStartGoogleSignIn() {
       }
     });
   }
+  if (isLegacyAndroidWebView()) {
+    throw new Error("Update the Android app (APK) to use Google Sign-In, or sign in with Email & Password below.");
+  }
   if (!canUseWebGoogleSignIn()) {
     throw new Error("Google Sign-In requires https:// or http://localhost (not file://). Use Email & Password when opening the local HTML file directly.");
   }
@@ -448,72 +456,37 @@ async function authStartGoogleSignIn() {
     continueUri,
   });
   if (!res.authUri || !res.sessionId) throw new Error("Could not initialize Google Sign-In.");
-  safeSessionSet(OAUTH_PENDING_KEY, JSON.stringify({ sessionId: res.sessionId, continueUri, ts: Date.now() }));
-
-  // Try opening a popup first so current state isn't lost; fall back to same-tab redirect if popup blocked
-  const w = 480, h = 620;
-  const left = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || 800) - w) / 2));
-  const top = Math.max(0, Math.round((window.screenY || 0) + ((window.outerHeight || 700) - h) / 2));
-  const popup = typeof window.open === "function"
-    ? window.open(res.authUri, "dkl_google_auth", `width=${w},height=${h},left=${left},top=${top},popup=yes`)
-    : null;
-  if (!popup) {
-    window.location.assign(res.authUri);
-    return null;
-  }
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (err, val) => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener("message", onMsg);
-      clearInterval(poll);
-      if (err) reject(err);
-      else resolve(val);
-    };
-    const onMsg = async (ev) => {
-      if (ev.origin !== window.location.origin) return;
-      if (!ev.data || ev.data.type !== "dkl-oauth-callback" || !ev.data.href) return;
-      try {
-        safeSessionRemove(OAUTH_PENDING_KEY);
-        const sess = await authCompleteGoogleRedirect(ev.data.href, res.sessionId);
-        finish(null, sess);
-      } catch (err) {
-        finish(err);
-      }
-    };
-    window.addEventListener("message", onMsg);
-    const poll = setInterval(() => {
-      if (popup.closed) {
-        setTimeout(() => finish(new Error("Google Sign-In was cancelled.")), 300);
-      }
-    }, 400);
-  });
+  safeLocalSet(OAUTH_PENDING_KEY, JSON.stringify({
+    sessionId: res.sessionId,
+    continueUri,
+    reopenDrawer: !!syncState.drawerOpen,
+    ts: Date.now(),
+  }));
+  // Same-tab redirect avoids COOP (Cross-Origin-Opener-Policy) popup failures across all browsers
+  window.location.assign(res.authUri);
+  return null;
 }
 
 async function authHandleOAuthCallbackOnBoot() {
   if (typeof window === "undefined" || !window.location) return null;
   const href = String(window.location.href || "");
-  const hasIdToken = href.includes("id_token=") || href.includes("oauth_error=") || (href.includes("error=") && href.includes("state="));
-  if (!hasIdToken) return null;
-  if (window.opener && window.opener !== window) {
-    try {
-      window.opener.postMessage({ type: "dkl-oauth-callback", href }, window.location.origin);
-      window.close();
-      return { handledPopup: true };
-    } catch { /* fall through to in-tab handling */ }
-  }
+  const hasOAuthParams = href.includes("id_token=") || href.includes("oauth_error=") || (href.includes("error=") && href.includes("state="));
+  if (!hasOAuthParams) return null;
   let pending = null;
-  try { pending = JSON.parse(safeSessionGet(OAUTH_PENDING_KEY) || "null"); } catch { /* ignore */ }
+  try { pending = JSON.parse(safeLocalGet(OAUTH_PENDING_KEY) || safeSessionGet(OAUTH_PENDING_KEY) || "null"); } catch { /* ignore */ }
+  safeLocalRemove(OAUTH_PENDING_KEY);
   safeSessionRemove(OAUTH_PENDING_KEY);
   try {
     if (window.history && typeof window.history.replaceState === "function") {
       window.history.replaceState(null, "", `${window.location.origin}${window.location.pathname}`);
     }
   } catch { /* ignore */ }
+  if (href.includes("error=access_denied")) {
+    throw new Error("Google Sign-In was cancelled.");
+  }
   if (!pending || !pending.sessionId) return null;
   const sess = await authCompleteGoogleRedirect(href, pending.sessionId);
-  return { session: sess };
+  return { session: sess, reopenDrawer: !!pending.reopenDrawer };
 }
 
 if (typeof window !== "undefined") {

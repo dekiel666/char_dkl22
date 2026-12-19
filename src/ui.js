@@ -22,7 +22,7 @@
    listAppStorageEntries, devDeleteStorageKey, devCheckLocalStorageWritable,
    loadGmParty, gmRemovePlayerVault, gmMovePlayerVault, gmSyncAllVaults, gmSaveSlotCharacter,
    safeLocalGet, safeLocalSet, safeSessionGet, safeSessionSet,
-   getAuthUser, isSignedIn, hasNativeGoogleSignIn, canUseWebGoogleSignIn,
+   getAuthUser, isSignedIn, hasNativeGoogleSignIn, isLegacyAndroidWebView, canUseWebGoogleSignIn,
    authSignUpEmail, authSignInEmail, authSendPasswordReset, authStartGoogleSignIn,
    authHandleOAuthCallbackOnBoot, authSignOut, authDeleteAccount,
    syncAccountNow, importFromLegacyVault, loadPlayerJoinedCampaigns,
@@ -32,7 +32,7 @@ const STORE_KEY = "dkl-character-v1";
 const STEP_KEY = "dkl-step";
 const legacyKey = (b64) => { try { return atob(b64); } catch { return ""; } };
 let S = load() || newState();
-let step = safeSessionGet(STEP_KEY) || safeSessionGet(legacyKey("d2ZycDZlLXN0ZXA=")) || "species";
+let step = safeSessionGet(STEP_KEY) || safeSessionGet(legacyKey("d2ZycDZlLXN0ZXA=")) || "";
 const undoStack = [];
 let shopFilter = { q: "", table: "", cat: "All", all: false };
 let careerFilter = { cls: "All", q: "" };
@@ -1674,9 +1674,11 @@ function groupedTalentsForDerived(D) {
 function renderAuthCard({ compact = false, note = "" } = {}) {
   const googleOk = canUseWebGoogleSignIn();
   const isUp = authUi.mode === "signup";
-  const googleHint = !googleOk
-    ? `<p class="small muted" style="margin:4px 0 0">Google Sign-In requires https:// or http://localhost (use Email &amp; Password on local file://).</p>`
-    : "";
+  const googleHint = isLegacyAndroidWebView()
+    ? `<p class="small muted" style="margin:4px 0 0">Update your Android app (APK) to enable Google Sign-In, or use Email &amp; Password below.</p>`
+    : !googleOk
+      ? `<p class="small muted" style="margin:4px 0 0">Google Sign-In requires https:// or http://localhost (use Email &amp; Password on local file://).</p>`
+      : "";
   return `<div class="auth-card${compact ? " compact" : ""}">
     ${note ? `<p class="small muted" style="margin:0 0 8px">${note}</p>` : ""}
     ${authUi.error ? `<p class="warn small" style="margin:0 0 8px">${esc(authUi.error)}</p>` : ""}
@@ -2943,6 +2945,23 @@ function isStepDoneCreation(k) {
   if (k === "magic") return !!S.career && magicStepOptional(S);
   return false;
 }
+function isPastCreation(st) {
+  if (!st || !st.species || !st.career || !baseChars(st)) return false;
+  if ((st.xp?.total || 0) > 0 || (st.xp?.log || []).length > 0) return true;
+  return ["species", "career", "chars", "skills", "talents"].every((k) => issues(st, k).length === 0);
+}
+function defaultStepForCharacter(st) {
+  if (isPastCreation(st)) return "sheet";
+  const order = ["species", "career", "chars", "skills", "talents", "background"];
+  return order.find((k) => issues(st, k).length > 0) || "sheet";
+}
+function applySyncedActiveCharacter(st) {
+  S = st;
+  if (!safeSessionGet(STEP_KEY) || (step === "species" && isPastCreation(S))) {
+    step = defaultStepForCharacter(S);
+  }
+  render();
+}
 function render() {
   const brand = document.getElementById("brandTitle");
   if (!appRole) {
@@ -2987,7 +3006,7 @@ function render() {
   }
   document.body?.setAttribute?.("data-role", "player");
   if (brand) brand.innerHTML = `Character <small>Creator</small>`;
-  if (!VIEWS[step]) step = "species";
+  if (!step || !VIEWS[step]) step = defaultStepForCharacter(S);
   const collapsible = STEPS.filter(([k]) => isStepDoneCreation(k) && k !== step);
   const isHidden = (k) => !navShowCompleted && isStepDoneCreation(k) && k !== step;
   const toggleBtn = collapsible.length
@@ -3271,12 +3290,20 @@ const ACTIONS = {
   toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
   rosterOpen: (id) => {
     const next = rosterLoadStateById(id);
-    if (next) { S = next; undoStack.length = 0; syncState.drawerOpen = false; liveUi = { condTip: null, showCritForm: false, showPurseForm: false }; }
+    if (next) {
+      S = next;
+      step = defaultStepForCharacter(S);
+      safeSessionSet(STEP_KEY, step);
+      undoStack.length = 0;
+      syncState.drawerOpen = false;
+      liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
+    }
   },
   rosterNew: () => {
     S = rosterCreateNew(newState());
     undoStack.length = 0;
     step = "species";
+    safeSessionSet(STEP_KEY, "species");
     navShowCompleted = false;
     liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
     syncState.drawerOpen = false;
@@ -3288,7 +3315,12 @@ const ACTIONS = {
   rosterDel: (id) => {
     if (!confirm("Delete this character from your roster (and cloud vault if connected)?")) return;
     const next = rosterDeleteById(id);
-    if (next) { S = next; undoStack.length = 0; }
+    if (next) {
+      S = next;
+      step = defaultStepForCharacter(S);
+      safeSessionSet(STEP_KEY, step);
+      undoStack.length = 0;
+    }
   },
   authMode: (m) => { authUi.mode = m === "signup" ? "signup" : "signin"; authUi.error = ""; },
   authGoogle: () => {
@@ -3304,7 +3336,7 @@ const ACTIONS = {
       if (appRole === "gm") {
         syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
       } else {
-        syncAccountNow({ onActiveUpdated: (st) => { S = st; render(); }, onAnyUpdated: () => render() });
+        syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
       }
     }).catch((err) => {
       authUi.busy = false;
@@ -3325,7 +3357,7 @@ const ACTIONS = {
       if (appRole === "gm") {
         syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
       } else {
-        syncAccountNow({ onActiveUpdated: (st) => { S = st; render(); }, onAnyUpdated: () => render() });
+        syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
       }
     }).catch((err) => {
       authUi.busy = false;
@@ -3345,7 +3377,7 @@ const ACTIONS = {
       if (appRole === "gm") {
         syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
       } else {
-        syncAccountNow({ onActiveUpdated: (st) => { S = st; render(); }, onAnyUpdated: () => render() });
+        syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
       }
     }).catch((err) => {
       authUi.busy = false;
@@ -3388,7 +3420,7 @@ const ACTIONS = {
     });
   },
   vaultSync: () => {
-    syncAccountNow({ onActiveUpdated: (st) => { S = st; render(); }, onAnyUpdated: () => render() });
+    syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
   },
   playerJoinCmp: () => {
     const code = (syncState.inviteInput || "").trim().toUpperCase();
@@ -3432,7 +3464,11 @@ const ACTIONS = {
       syncState.legacyCodeInput = "";
       if (res.activeId) {
         const loaded = rosterLoadStateById(res.activeId);
-        if (loaded) S = loaded;
+        if (loaded) {
+          S = loaded;
+          step = defaultStepForCharacter(S);
+          safeSessionSet(STEP_KEY, step);
+        }
       }
       showToast(`Imported ${res.count} character${res.count === 1 ? "" : "s"} from legacy vault into your account!`, "ok");
       render();
@@ -3686,8 +3722,13 @@ const ACTIONS = {
     devUi.lockPass2 = "";
     if (role === "gm" && isSignedIn()) {
       syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
-    } else if (role === "player" && isSignedIn()) {
-      syncAccountNow({ onActiveUpdated: (st) => { S = st; render(); }, onAnyUpdated: () => render() });
+    } else if (role === "player") {
+      if (!safeSessionGet(STEP_KEY) || (step === "species" && isPastCreation(S))) {
+        step = defaultStepForCharacter(S);
+      }
+      if (isSignedIn()) {
+        syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
+      }
     } else if (role === "dev" && isDevUnlocked() && isSignedIn()) {
       syncGmCampaignsFromCloud().then(() => { if (appRole === "dev") render(); });
     }
@@ -4406,13 +4447,13 @@ if (typeof window !== "undefined" && window.addEventListener) {
     if (appRole === "gm") {
       syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
     } else if (appRole === "player") {
-      syncAccountNow({ onActiveUpdated: (st) => { S = st; render(); }, onAnyUpdated: () => render() });
+      syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
     }
   });
 }
 authHandleOAuthCallbackOnBoot().then((res) => {
-  if (res && res.handledPopup) return;
   if (res && res.session) {
+    if (res.reopenDrawer && appRole === "player") syncState.drawerOpen = true;
     showToast(`Signed in as ${res.session.displayName || res.session.email}.`, "ok");
     render();
   }
@@ -4420,7 +4461,7 @@ authHandleOAuthCallbackOnBoot().then((res) => {
   if (appRole === "gm") {
     syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
   } else if (appRole === "player") {
-    syncAccountNow({ onActiveUpdated: (st) => { S = st; render(); }, onAnyUpdated: () => render() });
+    syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
   }
 }).catch((err) => {
   authUi.error = err.message || String(err);
