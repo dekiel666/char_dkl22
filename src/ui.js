@@ -76,7 +76,9 @@ let devUi = {
   rawJson: "",
   resetCmpId: "",
   resetCmpPass: "",
+  feedback: { items: [], filter: "open", loading: false, loaded: false, error: "" },
 };
+let feedbackUi = { open: false, kind: "bug", title: "", details: "", author: "", busy: false, error: "" };
 let toastState = { msg: "", kind: "info", timer: null };
 let gmPollTimer = null;
 function showToast(msg, kind = "info") {
@@ -101,26 +103,74 @@ function renderToastIntoDom() {
     ? `<div class="toast-box toast-${esc(toastState.kind)}" role="status"><span>${esc(toastState.msg)}</span><button type="button" class="toast-close" data-act="dismissToast" aria-label="Dismiss">×</button></div>`
     : "";
 }
+function currentFeedbackContext() {
+  const screen = appRole === "gm"
+    ? `gm:${gmUi.tab || "overview"}`
+    : appRole === "dev"
+      ? "dev"
+      : appRole === "player"
+        ? `player:${step || "sheet"}`
+        : "role-picker";
+  const isApp = typeof window !== "undefined" && !!window.AndroidBridge;
+  const w = typeof window !== "undefined" && window.innerWidth ? window.innerWidth : 0;
+  const theme = typeof document !== "undefined" && document.documentElement?.getAttribute?.("data-theme") === "dark" ? "dark" : "light";
+  const env = isApp ? "Android App" : (w && w <= 700 ? "Mobile Web" : "Desktop Web");
+  return { screen, platform: `${env}${w ? ` (${w}px` : " ("}${w ? `, ${theme})` : `${theme})`}` };
+}
 function renderModalIntoDom() {
   const el = document.getElementById("appModal");
   if (!el) return;
-  if (!pendingImport) { el.innerHTML = ""; return; }
-  const { state, match } = pendingImport;
-  const impSp = state.species && SPECIES[state.species] ? SPECIES[state.species].short : (state.species || "—");
-  const exName = match.entry.name || "Unnamed character";
-  const reason = match.matchedBy === "id" ? "same character ID" : "same character name";
-  el.innerHTML = `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Character Import Conflict">
-    <div class="modal-card">
-      <h3>Character Already Exists</h3>
-      <p class="small">The imported character <b>${esc(state.name || "Unnamed")}</b> (${esc(impSp)}${state.career ? ` · ${esc(state.career)}` : ""}) matches an existing character in your roster/cloud sync by <b>${reason}</b>: <b>${esc(exName)}</b>.</p>
-      <p class="small muted">Other characters and vault data will not be affected.</p>
-      <div class="modal-actions">
-        ${btn("importConfirmOverwrite", "Overwrite existing character", "", "primary")}
-        ${btn("importConfirmCopy", "Import as new copy", "")}
-        ${btn("importCancel", "Cancel", "")}
+  if (pendingImport) {
+    const { state, match } = pendingImport;
+    const impSp = state.species && SPECIES[state.species] ? SPECIES[state.species].short : (state.species || "—");
+    const exName = match.entry.name || "Unnamed character";
+    const reason = match.matchedBy === "id" ? "same character ID" : "same character name";
+    el.innerHTML = `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Character Import Conflict">
+      <div class="modal-card">
+        <h3>Character Already Exists</h3>
+        <p class="small">The imported character <b>${esc(state.name || "Unnamed")}</b> (${esc(impSp)}${state.career ? ` · ${esc(state.career)}` : ""}) matches an existing character in your roster/cloud sync by <b>${reason}</b>: <b>${esc(exName)}</b>.</p>
+        <p class="small muted">Other characters and vault data will not be affected.</p>
+        <div class="modal-actions">
+          ${btn("importConfirmOverwrite", "Overwrite existing character", "", "primary")}
+          ${btn("importConfirmCopy", "Import as new copy", "")}
+          ${btn("importCancel", "Cancel", "")}
+        </div>
       </div>
-    </div>
-  </div>`;
+    </div>`;
+    return;
+  }
+  if (feedbackUi.open) {
+    const ctx = currentFeedbackContext();
+    el.innerHTML = `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Bug Report or Improvement Idea">
+      <div class="modal-card fb-modal-card">
+        <div class="fb-modal-head">
+          <h3>🐛 Report Bug / Suggest Idea</h3>
+          <button type="button" class="btn sm" data-act="closeFeedback" aria-label="Close">×</button>
+        </div>
+        <div class="fb-kind-seg">
+          <button type="button" class="chip-btn${feedbackUi.kind === "bug" ? " active" : ""}" data-act="feedbackKind" data-arg="bug">🐛 Bug Report</button>
+          <button type="button" class="chip-btn${feedbackUi.kind === "idea" ? " active" : ""}" data-act="feedbackKind" data-arg="idea">💡 Improvement Idea</button>
+        </div>
+        ${feedbackUi.error ? `<p class="warn small" style="margin:0">${esc(feedbackUi.error)}</p>` : ""}
+        <label class="wide">Summary
+          <input type="text" maxlength="120" data-fb="title" value="${esc(feedbackUi.title)}" placeholder="${feedbackUi.kind === "bug" ? "e.g. Bottom bar overlaps text on Combat tab" : "e.g. Add quick-roll button for Initiative"}">
+        </label>
+        <label class="wide">Details
+          <textarea rows="4" maxlength="2000" data-fb="details" placeholder="${feedbackUi.kind === "bug" ? "What happened and how to reproduce it…" : "Describe what would make this better…"}">${esc(feedbackUi.details)}</textarea>
+        </label>
+        <label class="wide">Your name <span class="muted small">(optional)</span>
+          <input type="text" maxlength="60" data-fb="author" value="${esc(feedbackUi.author)}" placeholder="e.g. Mateusz or character name">
+        </label>
+        <div class="small muted fb-ctx-line">Auto-attached: <code>${esc(ctx.screen)}</code> · ${esc(ctx.platform)}</div>
+        <div class="modal-actions">
+          ${btn("submitFeedback", feedbackUi.busy ? "Sending…" : "Send Feedback", "", "primary", feedbackUi.busy)}
+          ${btn("closeFeedback", "Cancel", "", "", feedbackUi.busy)}
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
+  el.innerHTML = "";
 }
 function handleJsonImportText(text) {
   const res = validateCharacterJson(text);
@@ -2035,8 +2085,54 @@ function viewDevApp() {
         </div>
       </details>`).join("")
     : `<p class="small muted">No app keys stored.</p>`;
+  const fb = devUi.feedback;
+  const fbOpenCnt = fb.items.filter((x) => x.status === "open").length;
+  const fbDoneCnt = fb.items.filter((x) => x.status !== "open").length;
+  const fbShown = fb.filter === "open"
+    ? fb.items.filter((x) => x.status === "open")
+    : fb.filter === "done"
+      ? fb.items.filter((x) => x.status !== "open")
+      : fb.items;
+  const fbRows = fb.loading
+    ? `<p class="small muted">Loading feedback from Firestore…</p>`
+    : fb.error
+      ? `<p class="small warn">${esc(fb.error)}</p>`
+      : !fb.loaded
+        ? `<p class="small muted">Click <b>↻ Load Reports</b> to fetch player bug reports and improvement ideas.</p>`
+        : fbShown.length
+          ? fbShown.map((r) => `<div class="dev-fb-item${r.status !== "open" ? " is-done" : ""}">
+              <div class="dev-fb-top">
+                <div class="dev-fb-title">
+                  <span class="tag ${r.kind === "bug" ? "fb-bug-tag" : "fb-idea-tag"}">${r.kind === "bug" ? "🐛 Bug" : "💡 Idea"}</span>
+                  <b>${esc(r.title)}</b>
+                  <span class="tag">${esc(r.status)}</span>
+                </div>
+                <div class="dev-fb-ctl">
+                  ${r.status === "open"
+                    ? btn("devMarkFeedback", "✓ Done", `${r.id}|done`, "sm primary")
+                    : btn("devMarkFeedback", "↺ Reopen", `${r.id}|open`, "sm")}
+                  ${btn("devDeleteFeedback", "×", r.id, "sm")}
+                </div>
+              </div>
+              <div class="small muted dev-fb-meta">${r.authorLabel ? `By <b>${esc(r.authorLabel)}</b> · ` : ""}<code>${esc(r.screen || "—")}</code> · ${esc(r.platform || "—")} · ${esc(fmtShortTime(r.createdAt))}</div>
+              <p class="small dev-fb-details">${esc(r.details)}</p>
+              ${r.resolution ? `<div class="small ok">Resolution: ${esc(r.resolution)}</div>` : ""}
+            </div>`).join("")
+          : `<p class="small muted">No ${fb.filter === "all" ? "" : `${fb.filter} `}reports right now.</p>`;
   const rawVal = devUi.rawJson || JSON.stringify(S, null, 2);
   return `<h1>⚙ Developer View</h1>
+    <div class="box">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+        <h3 style="margin:0">🐛 Bug Reports &amp; Improvement Ideas (${fbOpenCnt} open)</h3>
+        ${btn("devLoadFeedback", fb.loading ? "Loading…" : "↻ Load Reports", "", "sm primary", fb.loading)}
+      </div>
+      <div class="row" style="gap:6px;margin-bottom:10px">
+        <button type="button" class="chip-btn${fb.filter === "open" ? " active" : ""}" data-act="devFeedbackFilter" data-arg="open">Open (${fbOpenCnt})</button>
+        <button type="button" class="chip-btn${fb.filter === "done" ? " active" : ""}" data-act="devFeedbackFilter" data-arg="done">Resolved (${fbDoneCnt})</button>
+        <button type="button" class="chip-btn${fb.filter === "all" ? " active" : ""}" data-act="devFeedbackFilter" data-arg="all">All (${fb.items.length})</button>
+      </div>
+      <div class="dev-fb-list">${fbRows}</div>
+    </div>
     <div class="box">
       <h3>Environment &amp; Diagnostics</h3>
       <div class="dev-diag-grid small">
@@ -2807,6 +2903,7 @@ function viewGmApp() {
     </div>
     <div class="gm-sync-row">
       ${hasCardGrid ? btn("gmToggleAllCards", allMin ? "▾ Expand All" : "▸ Minimize All", gmUi.tab, "sm") : ""}
+      ${btn("openFeedback", "🐛", "", "sm gm-fb-mob")}
       ${btn("gmSyncNow", "↻ Sync Party", "", "sm primary")}
     </div>
   </div>${unlockAlertBar}`;
@@ -4224,6 +4321,7 @@ const ACTIONS = {
       devUi.lockError = "";
       devUi.lockPass = "";
       devUi.rawJson = "";
+      ACTIONS.devLoadFeedback();
       render();
     });
   },
@@ -4792,6 +4890,96 @@ const ACTIONS = {
       render();
     });
   },
+  openFeedback: () => {
+    const user = getAuthUser();
+    if (!feedbackUi.author) {
+      feedbackUi.author = user?.displayName || (appRole === "player" && S?.name ? S.name : "") || "";
+    }
+    feedbackUi.open = true;
+    feedbackUi.error = "";
+    renderModalIntoDom();
+    setTimeout(() => {
+      const inp = document.querySelector(`[data-fb="title"]`);
+      if (inp && inp.focus) inp.focus();
+    }, 20);
+  },
+  closeFeedback: () => {
+    feedbackUi.open = false;
+    feedbackUi.error = "";
+    renderModalIntoDom();
+  },
+  feedbackKind: (k) => {
+    feedbackUi.kind = k === "idea" ? "idea" : "bug";
+    renderModalIntoDom();
+  },
+  submitFeedback: () => {
+    const title = (feedbackUi.title || "").trim();
+    const details = (feedbackUi.details || "").trim();
+    if (!title) { feedbackUi.error = "Please enter a short summary."; renderModalIntoDom(); return; }
+    if (!details) { feedbackUi.error = "Please enter details."; renderModalIntoDom(); return; }
+    const ctx = currentFeedbackContext();
+    feedbackUi.busy = true;
+    feedbackUi.error = "";
+    renderModalIntoDom();
+    submitFeedbackReport({
+      kind: feedbackUi.kind,
+      title,
+      details,
+      authorLabel: feedbackUi.author,
+      screen: ctx.screen,
+      platform: ctx.platform,
+    }).then(() => {
+      feedbackUi = { open: false, kind: "bug", title: "", details: "", author: feedbackUi.author, busy: false, error: "" };
+      renderModalIntoDom();
+      showToast("Thanks! Your report has been saved for review.", "ok");
+    }).catch((err) => {
+      feedbackUi.busy = false;
+      feedbackUi.error = err.message || String(err);
+      renderModalIntoDom();
+    });
+  },
+  devLoadFeedback: () => {
+    devUi.feedback.loading = true;
+    devUi.feedback.error = "";
+    render();
+    listFeedbackReports(50).then((items) => {
+      devUi.feedback.items = items;
+      devUi.feedback.loading = false;
+      devUi.feedback.loaded = true;
+      render();
+    }).catch((err) => {
+      devUi.feedback.loading = false;
+      devUi.feedback.error = err.message || String(err);
+      render();
+    });
+  },
+  devFeedbackFilter: (f) => {
+    devUi.feedback.filter = ["open", "done", "all"].includes(f) ? f : "open";
+  },
+  devMarkFeedback: (arg) => {
+    const [id, status] = String(arg || "").split("|");
+    const rec = devUi.feedback.items.find((x) => x.id === id);
+    if (!rec) return;
+    updateFeedbackReport(rec, { status, resolution: status === "done" ? "Marked done in Developer View" : "" }).then((updated) => {
+      devUi.feedback.items = devUi.feedback.items.map((x) => (x.id === id ? updated : x));
+      showToast(`Report marked ${status}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
+  devDeleteFeedback: (id) => {
+    if (!confirm("Delete this feedback report permanently?")) return;
+    deleteFeedbackReport(id).then(() => {
+      devUi.feedback.items = devUi.feedback.items.filter((x) => x.id !== id);
+      showToast("Report deleted.", "info");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
 };
 function bytesToBase64(bytes) {
   let bin = "";
@@ -4924,6 +5112,10 @@ document.addEventListener("input", (ev) => {
   }
   if (el.dataset.dev) {
     devUi[el.dataset.dev] = el.value;
+    return;
+  }
+  if (el.dataset.fb) {
+    feedbackUi[el.dataset.fb] = el.value;
     return;
   }
   if (el.dataset.gmSec) {

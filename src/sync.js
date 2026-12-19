@@ -2294,6 +2294,112 @@ async function gmBulkSetSetupLock(locked, reason = "") {
   updateActiveGmCampaign((c) => { c.party = party; }, { syncSecrets: false });
 }
 
+/* ---------- In-App Bug Reports & Improvement Ideas (/feedback) ---------- */
+function toFeedbackDoc(r) {
+  const now = Date.now();
+  return {
+    fields: {
+      kind: fsStr(r.kind === "idea" ? "idea" : "bug"),
+      title: fsStr(String(r.title || "").trim().slice(0, 120)),
+      details: fsStr(String(r.details || "").trim().slice(0, 2000)),
+      authorLabel: fsStr(String(r.authorLabel || "").trim().slice(0, 60)),
+      screen: fsStr(String(r.screen || "").trim().slice(0, 80)),
+      platform: fsStr(String(r.platform || "").trim().slice(0, 80)),
+      status: fsStr(["open", "done", "wontfix"].includes(r.status) ? r.status : "open"),
+      resolution: fsStr(String(r.resolution || "").trim().slice(0, 300)),
+      createdAt: fsInt(r.createdAt || now),
+      updatedAt: fsInt(r.updatedAt || now),
+    },
+  };
+}
+
+function fromFeedbackDoc(doc) {
+  const f = doc?.fields || {};
+  const id = String(doc?.name || "").split("/").pop();
+  if (!id || !/^fb_[a-z0-9]{8,20}$/.test(id)) return null;
+  return {
+    id,
+    kind: readFsStr(f, "kind") === "idea" ? "idea" : "bug",
+    title: readFsStr(f, "title"),
+    details: readFsStr(f, "details"),
+    authorLabel: readFsStr(f, "authorLabel"),
+    screen: readFsStr(f, "screen"),
+    platform: readFsStr(f, "platform"),
+    status: readFsStr(f, "status") || "open",
+    resolution: readFsStr(f, "resolution"),
+    createdAt: readFsInt(f, "createdAt") || 1,
+    updatedAt: readFsInt(f, "updatedAt") || 1,
+  };
+}
+
+async function submitFeedbackReport({ kind, title, details, authorLabel, screen, platform }) {
+  const cleanTitle = String(title || "").trim().slice(0, 120);
+  const cleanDetails = String(details || "").trim().slice(0, 2000);
+  if (!cleanTitle) throw new Error("Please enter a short summary.");
+  if (!cleanDetails) throw new Error("Please describe the bug or improvement idea.");
+  const id = randomId("fb_", 12);
+  const now = Date.now();
+  const rec = {
+    id,
+    kind: kind === "idea" ? "idea" : "bug",
+    title: cleanTitle,
+    details: cleanDetails,
+    authorLabel: String(authorLabel || "").trim().slice(0, 60),
+    screen: String(screen || "").trim().slice(0, 80),
+    platform: String(platform || "").trim().slice(0, 80),
+    status: "open",
+    resolution: "",
+    createdAt: now,
+    updatedAt: now,
+  };
+  const url = `${FIRESTORE_ROOT}/feedback/${encodeURIComponent(id)}?key=${FIREBASE_API_KEY}`;
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toFeedbackDoc(rec)),
+  });
+  if (!res.ok) throw new Error(`Could not submit report (HTTP ${res.status})`);
+  return rec;
+}
+
+async function listFeedbackReports(limit = 50) {
+  const n = Math.max(1, Math.min(50, +limit || 50));
+  const url = `${FIRESTORE_ROOT}/feedback?pageSize=${n}&key=${FIREBASE_API_KEY}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to load feedback (HTTP ${res.status})`);
+  const body = await res.json();
+  return (body.documents || [])
+    .map(fromFeedbackDoc)
+    .filter(Boolean)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+async function updateFeedbackReport(report, { status, resolution }) {
+  if (!isSignedIn()) throw new Error("Sign in as the developer account first.");
+  if (!report || !report.id) throw new Error("Invalid feedback report.");
+  const next = {
+    ...report,
+    status: ["open", "done", "wontfix"].includes(status) ? status : report.status,
+    resolution: resolution !== undefined ? String(resolution || "").trim().slice(0, 300) : (report.resolution || ""),
+    updatedAt: Date.now(),
+  };
+  const url = `${FIRESTORE_ROOT}/feedback/${encodeURIComponent(report.id)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toFeedbackDoc(next)),
+  });
+  if (!res.ok) throw new Error(`Failed to update report (HTTP ${res.status})`);
+  return next;
+}
+
+async function deleteFeedbackReport(id) {
+  if (!isSignedIn()) throw new Error("Sign in as the developer account first.");
+  const url = `${FIRESTORE_ROOT}/feedback/${encodeURIComponent(id)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw new Error(`Failed to delete report (HTTP ${res.status})`);
+}
+
 function updateSyncUiOnly() {
   if (typeof renderVaultDrawerIntoDom === "function") renderVaultDrawerIntoDom();
 }

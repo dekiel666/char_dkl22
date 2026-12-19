@@ -4,7 +4,8 @@ rules_version = '2';
 // Assumed Data Model
 // ===============================================================
 //
-// This security rules file supports TWO side-by-side sync models:
+// This security rules file supports TWO side-by-side sync models plus
+// a lightweight non-PII in-app Feedback Tracker:
 //
 // ---------------------------------------------------------------
 // MODEL A (Legacy live `main` compatibility — DO NOT BREAK)
@@ -123,6 +124,31 @@ rules_version = '2';
 //      - get: Authenticated exact lookup by code.
 //      - create/update/delete: Campaign GM only (with immutable fields on update).
 //
+// ---------------------------------------------------------------
+// IN-APP FEEDBACK TRACKER (Bug Reports & Improvement Ideas)
+// ---------------------------------------------------------------
+// 7. Collection: /feedback/{reportId}
+//    Document ID (`reportId`): ^fb_[a-z0-9]{8,20}$
+//    Fields (exact required set; NO PII / NO email / NO uid fields allowed):
+//      - kind:        string (required, 'bug' | 'idea', immutable)
+//      - title:       string (required, 1..120 chars)
+//      - details:     string (required, 1..2000 chars)
+//      - authorLabel: string (required, 0..60 chars; optional nickname / character name)
+//      - screen:      string (required, 0..80 chars; auto-captured app screen)
+//      - platform:    string (required, 0..80 chars; auto-captured platform/viewport/theme)
+//      - status:      string (required, 'open' | 'done' | 'wontfix')
+//      - resolution:  string (required, 0..300 chars)
+//      - createdAt:   int    (required, 1..9999999999999, immutable)
+//      - updatedAt:   int    (required, 1..9999999999999)
+//    Access:
+//      - get: Valid reportId (non-PII tracker, readable for CLI reader & status lookup).
+//      - list (limit <= 50): Non-PII tracker listing for CLI reader.
+//      - create: Valid reportId + full schema + status == 'open' + resolution == ''
+//        (unauthenticated allowed so signed-out/local users can report login bugs).
+//      - update: STRICTLY app developer only (verified email dekiel666@gmail.com) +
+//        valid reportId + full schema + immutable createdAt & kind.
+//      - delete: STRICTLY app developer only + valid reportId.
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -138,6 +164,12 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAppDeveloper() {
+      return isAuthenticated() &&
+             request.auth.token.email == 'dekiel666@gmail.com' &&
+             request.auth.token.email_verified == true;
     }
 
     function hasExactFields(data, fields) {
@@ -195,6 +227,10 @@ service cloud.firestore {
 
     function isValidSecretDocId(id) {
       return id is string && id.matches('^[a-zA-Z0-9_-]{1,40}$');
+    }
+
+    function isValidFeedbackId(id) {
+      return id is string && id.matches('^fb_[a-z0-9]{8,20}$');
     }
 
     function campaignExists(campaignId) {
@@ -293,6 +329,23 @@ service cloud.firestore {
              data.gmName is string && data.gmName.size() <= 60 &&
              data.gmUid is string && data.gmUid.size() >= 1 && data.gmUid.size() <= 128 &&
              isValidEpochInt(data.createdAt);
+    }
+
+    function isValidFeedback(data) {
+      return hasExactFields(data, [
+               'kind', 'title', 'details', 'authorLabel', 'screen',
+               'platform', 'status', 'resolution', 'createdAt', 'updatedAt'
+             ]) &&
+             data.kind is string && data.kind in ['bug', 'idea'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.details is string && data.details.size() >= 1 && data.details.size() <= 2000 &&
+             data.authorLabel is string && data.authorLabel.size() <= 60 &&
+             data.screen is string && data.screen.size() <= 80 &&
+             data.platform is string && data.platform.size() <= 80 &&
+             data.status is string && data.status in ['open', 'done', 'wontfix'] &&
+             data.resolution is string && data.resolution.size() <= 300 &&
+             isValidEpochInt(data.createdAt) &&
+             isValidEpochInt(data.updatedAt);
     }
 
     // Campaign membership transition helpers
@@ -608,6 +661,35 @@ service cloud.firestore {
                        (isCampaignGm(resource.data.campaignId) ||
                         (!campaignExists(resource.data.campaignId) &&
                          request.auth.uid == resource.data.gmUid));
+    }
+
+    // ===============================================================
+    // 7. /feedback/{reportId} — In-App Bug Reports & Ideas (No PII)
+    // ===============================================================
+
+    match /feedback/{reportId} {
+      // Non-PII tracker: readable so developer CLI reader & clients can fetch reports.
+      // Do not reference reportId in list rules.
+      allow list: if isValidQueryLimit(50);
+
+      allow get: if isValidFeedbackId(reportId);
+
+      // Anyone (including signed-out/local players reporting login issues) may submit
+      // a new report with strict schema validation and initial open/empty-resolution state.
+      allow create: if isValidFeedbackId(reportId) &&
+                       isValidFeedback(request.resource.data) &&
+                       request.resource.data.status == 'open' &&
+                       request.resource.data.resolution == '';
+
+      // Only the verified app developer may triage/update reports; createdAt & kind immutable.
+      allow update: if isAppDeveloper() &&
+                       isValidFeedbackId(reportId) &&
+                       isValidFeedback(request.resource.data) &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.kind == resource.data.kind;
+
+      // Only the verified app developer may delete reports.
+      allow delete: if isAppDeveloper() && isValidFeedbackId(reportId);
     }
   }
 }
