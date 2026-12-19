@@ -85,19 +85,22 @@ rules_version = '2';
 //
 // 4. Subcollection: /campaigns/{campaignId}/members/{memberUid}
 //    Document ID (`memberUid`): Firebase Auth UID of member
-//    Fields (exact required set):
-//      - uid:         string (required, must equal memberUid, immutable)
-//      - playerLabel: string (required, 0..60 chars)
-//      - charIds:     list   (required, 0..10 items; each ^[a-zA-Z0-9_-]{8,40}$)
-//      - inviteCode:  string (required, 6..24 chars, ^[A-Z0-9-]{6,24}$)
-//      - joinedAt:    int    (required, 1..9999999999999, immutable)
-//      - updatedAt:   int    (required, 1..9999999999999)
+//    Fields (6 required core fields + 2 optional fields; no other fields allowed):
+//      - uid:            string (required, must equal memberUid, immutable)
+//      - playerLabel:    string (required, 0..60 chars)
+//      - charIds:        list   (required, 0..10 items; each ^[a-zA-Z0-9_-]{8,40}$)
+//      - inviteCode:     string (required, 6..24 chars, ^[A-Z0-9-]{6,24}$)
+//      - joinedAt:       int    (required, 1..9999999999999, immutable)
+//      - updatedAt:      int    (required, 1..9999999999999)
+//      - setupLocks:     string (optional, 0..8000 chars) - JSON map keyed by charId storing GM lock overrides (GM-only write)
+//      - unlockRequests: string (optional, 0..4000 chars) - JSON map keyed by charId storing player unlock requests & GM denial status
 //    Access:
 //      - get: Member self or campaign GM.
 //      - list (limit <= 50): Campaign GM only.
-//      - create: Member self; inviteCode must match parent campaign's inviteCode.
+//      - create: Member self; inviteCode must match parent campaign's inviteCode;
+//        setupLocks must be absent or empty string ('').
 //      - update: Full schema + immutable uid/joinedAt; member self (inviteCode
-//        immutable) or campaign GM.
+//        and setupLocks immutable) or campaign GM (may update setupLocks).
 //      - delete: Member self or campaign GM.
 //
 // 5. Subcollection: /campaigns/{campaignId}/gmSecrets/{docId}
@@ -139,6 +142,11 @@ service cloud.firestore {
 
     function hasExactFields(data, fields) {
       return data.keys().hasOnly(fields) && data.keys().hasAll(fields);
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+             (data[field] is string && data[field].size() <= maxLen);
     }
 
     function isValidEpochInt(val) {
@@ -254,14 +262,22 @@ service cloud.firestore {
     }
 
     function isValidCampaignMember(data, memberUid) {
-      return hasExactFields(data, ['uid', 'playerLabel', 'charIds', 'inviteCode', 'joinedAt', 'updatedAt']) &&
+      return data.keys().hasAll([
+               'uid', 'playerLabel', 'charIds', 'inviteCode', 'joinedAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'playerLabel', 'charIds', 'inviteCode', 'joinedAt', 'updatedAt',
+               'setupLocks', 'unlockRequests'
+             ]) &&
              data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
              data.uid == memberUid &&
              data.playerLabel is string && data.playerLabel.size() <= 60 &&
              isValidCharIdList(data.charIds) &&
              isValidInviteCode(data.inviteCode) &&
              isValidEpochInt(data.joinedAt) &&
-             isValidEpochInt(data.updatedAt);
+             isValidEpochInt(data.updatedAt) &&
+             isValidOptionalString(data, 'setupLocks', 8000) &&
+             isValidOptionalString(data, 'unlockRequests', 4000);
     }
 
     function isValidGmSecret(data) {
@@ -501,15 +517,17 @@ service cloud.firestore {
                        isValidQueryLimit(50);
 
         // Player creates their own slot by proving knowledge of the real inviteCode.
+        // setupLocks must be absent or empty on create so players cannot pre-seed unlock overrides.
         allow create: if isValidCampaignId(campaignId) &&
                          isAuthenticated() &&
                          request.auth.uid == memberUid &&
                          isValidCampaignMember(request.resource.data, memberUid) &&
+                         request.resource.data.get('setupLocks', '') == '' &&
                          campaignExists(campaignId) &&
                          request.resource.data.inviteCode ==
                            get(/databases/$(database)/documents/campaigns/$(campaignId)).data.inviteCode;
 
-        // Player can update own slot (inviteCode immutable) or GM can update any slot.
+        // Player can update own slot (inviteCode and setupLocks immutable) or GM can update any slot.
         // uid and joinedAt are always immutable.
         allow update: if isValidCampaignId(campaignId) &&
                          isAuthenticated() &&
@@ -517,7 +535,8 @@ service cloud.firestore {
                          request.resource.data.uid == resource.data.uid &&
                          request.resource.data.joinedAt == resource.data.joinedAt &&
                          ((request.auth.uid == memberUid &&
-                           request.resource.data.inviteCode == resource.data.inviteCode) ||
+                           request.resource.data.inviteCode == resource.data.inviteCode &&
+                           request.resource.data.get('setupLocks', '') == resource.data.get('setupLocks', '')) ||
                           isCampaignGm(campaignId));
 
         // Member self or campaign GM can remove the member slot.
