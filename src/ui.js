@@ -34,7 +34,7 @@ const legacyKey = (b64) => { try { return atob(b64); } catch { return ""; } };
 let S = load() || newState();
 let step = safeSessionGet(STEP_KEY) || safeSessionGet(legacyKey("d2ZycDZlLXN0ZXA=")) || "";
 const undoStack = [];
-let shopFilter = { q: "", table: "", cat: "All", all: false };
+let shopFilter = { q: "", table: "", cat: "All", all: false, tab: "market", affordable: false, customOpen: false, cashMode: "add", noteKey: "" };
 let careerFilter = { cls: "All", q: "" };
 let lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
 let sheetUi = { mobileTab: "combat", skillQ: "", trainedOnly: false };
@@ -66,8 +66,10 @@ let gmUi = {
   newCmpGm: "",
   newCmpError: "",
   editXp: null,
+  collapsedCards: {},
 };
 let advEditXp = null;
+let setupLockUi = { reason: "", busy: false };
 let devUi = {
   lockPass: "",
   lockError: "",
@@ -165,7 +167,72 @@ function applyTheme(theme) {
     b.setAttribute("aria-label", dark ? "Switch to Light Mode" : "Switch to Dark Mode");
   }
 }
-const CREATION_STEPS = new Set(["species", "career", "chars", "skills", "talents", "background"]);
+const CREATION_STEPS = new Set(["species", "appearance", "career", "chars", "skills", "talents", "background"]);
+const LOCKABLE_SETUP_STEPS = new Set(["species", "appearance", "career", "chars", "skills", "talents", "magic"]);
+function isCharSetupComplete(st) {
+  if (!st) return false;
+  return ["species", "appearance", "career", "chars", "skills", "talents", "magic"].every((k) => issues(st, k).length === 0);
+}
+function effectiveSetupLock(st, campaignInfo) {
+  if (!campaignInfo || !campaignInfo.campaignId) {
+    return { locked: false, mode: "none", reason: "", by: "", at: 0, campaignName: "", unlockRequest: null };
+  }
+  const ov = campaignInfo.setupLock || null;
+  const req = campaignInfo.unlockRequest || null;
+  const by = ov?.by || campaignInfo.gmName || "GM";
+  if (ov && ov.locked === true) {
+    return { locked: true, mode: "gm", reason: ov.reason || "", by, at: ov.at || 0, campaignName: campaignInfo.campaignName || "Campaign", unlockRequest: req };
+  }
+  if (ov && ov.locked === false) {
+    return { locked: false, mode: "gm-unlocked", reason: ov.reason || "", by, at: ov.at || 0, campaignName: campaignInfo.campaignName || "Campaign", unlockRequest: req };
+  }
+  if (isCharSetupComplete(st)) {
+    return { locked: true, mode: "auto", reason: "", by, at: 0, campaignName: campaignInfo.campaignName || "Campaign", unlockRequest: req };
+  }
+  return { locked: false, mode: "draft", reason: "", by, at: 0, campaignName: campaignInfo.campaignName || "Campaign", unlockRequest: req };
+}
+function activeSetupLockState() {
+  const charId = typeof rosterActiveId === "function" ? rosterActiveId() : "";
+  const cmpInfo = typeof getPlayerCharCampaignLockInfo === "function" ? getPlayerCharCampaignLockInfo(charId) : null;
+  return effectiveSetupLock(S, cmpInfo);
+}
+function renderSetupLockBanner(lock) {
+  if (!lock || lock.mode === "none" || lock.mode === "draft") return "";
+  if (!lock.locked && lock.mode === "gm-unlocked") {
+    return `<div class="setup-lock-banner unlocked" role="status">
+      <div class="slb-head"><b>🔓 Setup Unlocked by ${esc(lock.by)}</b>${lock.reason ? ` <span class="small">— "${esc(lock.reason)}"</span>` : ""}</div>
+      <p class="small muted">Make your agreed corrections now. Your GM will re-lock setup once changes sync.</p>
+    </div>`;
+  }
+  const req = lock.unlockRequest;
+  const sub = lock.mode === "gm"
+    ? `Locked by <b>${esc(lock.by)}</b>${lock.reason ? ` (“${esc(lock.reason)}”)` : ""} in <b>${esc(lock.campaignName)}</b>.`
+    : `Auto-locked upon joining <b>${esc(lock.campaignName)}</b> (creation complete).`;
+  let reqHtml = "";
+  if (req && req.status === "pending") {
+    reqHtml = `<div class="slb-pending">
+      <span class="tag slb-req-tag">⏳ Unlock Requested</span>
+      <span class="small">“${esc(req.reason || "Unlock requested")}”</span>
+      <div class="slb-pending-ctl">
+        ${btn("syncNow", "↻ Check Status", "", "sm")}
+        ${btn("playerCancelUnlock", "Cancel", "", "sm", setupLockUi.busy)}
+      </div>
+    </div>`;
+  } else {
+    const deniedNote = req && req.status === "denied"
+      ? `<p class="small warn slb-denied">Previous unlock request was declined by GM${req.deniedReason ? `: “${esc(req.deniedReason)}”` : ""}.</p>`
+      : "";
+    reqHtml = `${deniedNote}<div class="slb-req-row">
+      <input type="text" data-unlock-reason="1" value="${esc(setupLockUi.reason)}" placeholder="Need a fix? Enter reason for GM (e.g. wrong skill specialisation)…">
+      ${btn("playerRequestUnlock", setupLockUi.busy ? "Sending…" : "🔓 Request GM Unlock", "", "sm primary", setupLockUi.busy)}
+    </div>`;
+  }
+  return `<div class="setup-lock-banner locked" role="status">
+    <div class="slb-head"><b>🔒 Character Setup Locked</b></div>
+    <p class="small muted">${sub} Creation choices are read-only; use <b>Advancement (XP)</b>, <b>Gear Shop</b>, or <b>7 · Personality</b> (Ambitions &amp; Notes) for ongoing play.</p>
+    ${reqHtml}
+  </div>`;
+}
 const MOBILE_SHOP_LIMIT = 30;
 const SHOP_CATS = ["All", "Weapons", "Armour", "Containers", "Provisions", "Tools & Kits"];
 function shopCatMatch(g, cat) {
@@ -179,9 +246,9 @@ function shopCatMatch(g, cat) {
 }
 
 const STEPS = [
-  ["species", "1 · Species"], ["career", "2 · Career"], ["chars", "3 · Characteristics"], ["skills", "4 · Skills"],
-  ["talents", "5 · Talents & Trappings"], ["magic", "Magic & Prayers"], ["gear", "Gear Shop"],
-  ["background", "6 · Personality"], ["sheet", "Character Sheet"], ["advance", "Advancement (XP)"],
+  ["species", "1 · Species"], ["appearance", "2 · Name & Appearance"], ["career", "3 · Career"], ["chars", "4 · Characteristics"],
+  ["skills", "5 · Skills"], ["talents", "6 · Talents & Trappings"], ["magic", "Magic & Prayers"], ["background", "7 · Personality"],
+  ["sheet", "Character Sheet"], ["advance", "Advancement (XP)"], ["gear", "Gear Shop"],
   ["modifiers", "Modifiers & Notes"],
 ];
 
@@ -299,6 +366,10 @@ function issues(st, key) {
   const out = [];
   const D = derive(st);
   if (key === "species") { if (!st.species) out.push("Choose or roll a Species."); }
+  if (key === "appearance") {
+    if (!st.species) out.push("Choose a Species first.");
+    if (!st.name) out.push("Give your Character a name.");
+  }
   if (key === "career") {
     if (!st.career) out.push("Choose or roll a Career.");
     const need = bonusTrappingsNeeded(st);
@@ -342,7 +413,6 @@ function issues(st, key) {
     if ((M.hasBless || M.hasInvoke) && !M.deity) out.push("Choose your deity.");
   }
   if (key === "background") {
-    if (!st.name) out.push("Give your Character a name.");
     if (!st.ambition) out.push("Choose a personal Ambition.");
   }
   return out;
@@ -383,16 +453,33 @@ function viewSpecies() {
     </div>`;
   }).join("");
   const sp = SPECIES[sel];
-  const look = sp ? section("species.look", "Name and Appearance", `<div class="grid2">
-      <label><span class="lbl-t">Name</span> <input data-bind="name" value="${esc(S.name)}"> ${btn("randomName", "Random")}</label>
-      <label><span class="lbl-t">Age</span> <input data-bind="appearance.age" value="${esc(S.appearance.age)}"> ${btn("rollAge", `Roll ${sp.age[0]}+${sp.age[1]}d10`)}</label>
-      <label><span class="lbl-t">Height</span> <input data-bind="appearance.height" value="${esc(S.appearance.height)}"> ${btn("rollHeight", "Roll")}</label>
-      <label><span class="lbl-t">Eyes</span> <select data-bind="appearance.eyes">${opt("", "—")}${sp.eyes.map((e) => opt(e, e, S.appearance.eyes === e)).join("")}</select> ${btn("rollEyes", "Roll")}</label>
-      <label><span class="lbl-t">Hair</span> <select data-bind="appearance.hair">${opt("", "—")}${sp.hair.map((e) => opt(e, e, S.appearance.hair === e)).join("")}</select> ${btn("rollHair", "Roll")}</label>
-      <label class="wide"><span class="lbl-t">Description</span> <input data-bind="appearance.desc" value="${esc(S.appearance.desc)}" placeholder="Scars, clothing, mannerisms…"></label>
-    </div>`) : "";
   return `<h1>1. Species ${pg(23)}</h1><div class="box">${rollBox}</div>
-    ${section("species.list", "Species", `<div class="cards">${cards}</div>`, { count: sp ? esc(sp.short) : "", mobileOpen: !sel })}${look}`;
+    ${section("species.list", "Species", `<div class="cards">${cards}</div>`, { count: sp ? esc(sp.short) : "", mobileOpen: !sel })}`;
+}
+
+/* ---------- step: appearance ---------- */
+function viewAppearance() {
+  const sp = SPECIES[S.species];
+  if (!sp) return `<h1>2. Name &amp; Appearance</h1><p class="warn">Choose a Species first.</p>`;
+  const lock = activeSetupLockState();
+  const coreHtml = `<div class="box">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+        <span class="small muted">Species: <b>${esc(sp.name)}</b> — fill in or roll your character's name and physical traits.</span>
+        ${btn("rollAllAppearance", "🎲 Roll All", "", "sm primary")}
+      </div>
+      <div class="grid2">
+        <label><span class="lbl-t">Name</span> <input data-bind="name" value="${esc(S.name)}" placeholder="Character name…"> ${btn("randomName", "Random")}</label>
+        <label><span class="lbl-t">Age</span> <input data-bind="appearance.age" value="${esc(S.appearance.age)}"> ${btn("rollAge", `Roll ${sp.age[0]}+${sp.age[1]}d10`)}</label>
+        <label><span class="lbl-t">Height</span> <input data-bind="appearance.height" value="${esc(S.appearance.height)}"> ${btn("rollHeight", "Roll")}</label>
+        <label><span class="lbl-t">Eyes</span> <select data-bind="appearance.eyes">${opt("", "—")}${sp.eyes.map((e) => opt(e, e, S.appearance.eyes === e)).join("")}</select> ${btn("rollEyes", "Roll")}</label>
+        <label><span class="lbl-t">Hair</span> <select data-bind="appearance.hair">${opt("", "—")}${sp.hair.map((e) => opt(e, e, S.appearance.hair === e)).join("")}</select> ${btn("rollHair", "Roll")}</label>
+      </div>
+    </div>`;
+  const descHtml = `<div class="box">
+      <label class="wide"><span class="lbl-t">Description ${lock.locked ? `<span class="tag">Editable in play</span>` : ""}</span>
+        <input data-bind="appearance.desc" value="${esc(S.appearance.desc)}" placeholder="Scars, clothing, mannerisms…"></label>
+    </div>`;
+  return `<h1>2. Name &amp; Appearance ${pg(23)}</h1>${renderSetupLockBanner(lock)}${lock.locked ? `<div class="setup-locked-body" data-setup-locked="1">${coreHtml}</div>` : coreHtml}${descHtml}`;
 }
 
 /* ---------- step: career ---------- */
@@ -414,7 +501,7 @@ function careerCard(c, compact) {
   </div>`;
 }
 function viewCareer() {
-  if (!S.species) return `<h1>2. Class and Career</h1><p class="warn">Choose a Species first.</p>`;
+  if (!S.species) return `<h1>3. Class and Career</h1><p class="warn">Choose a Species first.</p>`;
   const avail = speciesCareers(S.species);
   let rollBox;
   const rolls = S.careerRolls;
@@ -464,7 +551,7 @@ function viewCareer() {
         ${S.l2Trappings.includes(t) ? "checked" : ""} ${!S.l2Trappings.includes(t) && S.l2Trappings.length >= need ? "disabled" : ""}> ${esc(t)}</label>`).join("")}
       <p class="small">Each bonus Trapping ticks a box on your Career Advancement Tracker.</p></div>`;
   }
-  return `<h1>2. Class and Career ${pg(36)}</h1><div class="box">${rollBox}<hr>${chooser}</div>${bonusBox}
+  return `<h1>3. Class and Career ${pg(36)}</h1><div class="box">${rollBox}<hr>${chooser}</div>${bonusBox}
     ${c ? section("career.card", "Career path", careerCard(c), { count: esc(c.name) }) : ""}${browser}`;
 }
 
@@ -479,7 +566,7 @@ function manualCharRollPoolEditor(poolKey) {
     ${charInputTiles((_, i) => charRollInput(i, poolKey))}`;
 }
 function viewChars() {
-  if (!S.species || !S.career) return `<h1>3. Characteristics</h1><p class="warn">Choose Species and Career first.</p>`;
+  if (!S.species || !S.career) return `<h1>4. Characteristics</h1><p class="warn">Choose Species and Career first.</p>`;
   const sp = SPECIES[S.species];
   const c = findCareer(S.career);
   const careerChars = CHARS.filter((ch) => c.advance_scheme[ch] === 1);
@@ -487,7 +574,7 @@ function viewChars() {
   if (!S.rollsA) {
     const manualBlock = S.manualChars ? `<div class="manual-chars">${manualCharRollPoolEditor("rollsA")}
       ${btn("confirmManualChars", "Use these values", "", "primary")}</div>` : "";
-    return `<h1>3. Characteristics ${pg(38)}</h1><div class="box">
+    return `<h1>4. Characteristics ${pg(38)}</h1><div class="box">
       <p>Roll 2d10 for each Characteristic in order. You can then keep them (A, +6 Career points, counts for Fickle Fate),
       rearrange them (B, +3 Career points), or roll a new set / use 100-point buy (C, no bonus).</p>
       ${btn("rollChars", "Roll 2d10 × 10", "", "primary")} ${manualToggle}
@@ -520,7 +607,7 @@ function viewChars() {
   const pointsSum = m === "P" ? CHARS.reduce((a, ch) => a + (S.points[ch] || 0), 0) : null;
   const poolEdit = S.manualChars && m === "B" ? `<div class="manual-chars">${manualCharRollPoolEditor("rollsA")}</div>` : "";
   const poolEditC = S.manualChars && m === "C" && S.rollsC ? `<div class="manual-chars">${manualCharRollPoolEditor("rollsC")}</div>` : "";
-  return `<h1>3. Characteristics ${pg(38)}</h1>
+  return `<h1>4. Characteristics ${pg(38)}</h1>
     <div class="box">${methodsBar} ${manualToggle}
     <p class="small">${m === "A" ? "Rolls kept in order. Distribute up to 6 points among your highlighted Career Characteristics." :
       m === "B" ? "Assign the rolled values as you like (each value once), then distribute up to 3 Career points." :
@@ -537,7 +624,7 @@ function viewChars() {
 
 /* ---------- step: skills ---------- */
 function viewSkills() {
-  if (!baseChars(S)) return `<h1>4. Skills</h1><p class="warn">Determine Characteristics first.</p>`;
+  if (!baseChars(S)) return `<h1>5. Skills</h1><p class="warn">Determine Characteristics first.</p>`;
   const sp = SPECIES[S.species];
   const D = derive(S);
   const val = (n) => { const r = D.skills.find((s) => s.name === n); return r ? r.value : null; };
@@ -567,7 +654,7 @@ function viewSkills() {
       <td class="sk-roll">${n && isResolved(n) ? `<b>${val(n) ?? ""}</b>` : ""}</td></tr>`;
   }).join("");
   const langs = sp.languages.map((l) => `${esc(l)} <b>${val(l)}</b>`).join(", ");
-  return `<h1>4. Skills ${pg(38)}</h1>
+  return `<h1>5. Skills ${pg(38)}</h1>
     <div class="box"><p><b>Fluent languages</b> (+30): ${langs}</p></div>
     <div class="cols">
       ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
@@ -578,7 +665,7 @@ function viewSkills() {
 
 /* ---------- step: talents & trappings ---------- */
 function viewTalents() {
-  if (!S.species || !S.career) return `<h1>5. Talents & Trappings</h1><p class="warn">Choose Species and Career first.</p>`;
+  if (!S.species || !S.career) return `<h1>6. Talents & Trappings</h1><p class="warn">Choose Species and Career first.</p>`;
   const sp = SPECIES[S.species];
   const c = findCareer(S.career);
   const talentDescHtml = (name) => {
@@ -639,7 +726,7 @@ function viewTalents() {
   }).join("");
   const D = derive(S);
   const lvl = c.levels[0];
-  return `<h1>5. Talents, Trappings, and Final Details ${pg(39)}</h1>
+  return `<h1>6. Talents, Trappings, and Final Details ${pg(39)}</h1>
     <div class="cols">
       ${section("talents.talents", "Talents", `<h3>Species Talents</h3><ul class="tal-card-list">${spTal}</ul>${rnd}${doom}
         <h3>Career Talent — choose 1 from ${esc(lvl.title)}</h3><ul class="tal-card-list">${careerTal}</ul>`)}
@@ -740,14 +827,22 @@ function storageSelect(it, locations) {
 }
 function containerPanels(containers) {
   if (!containers.length) return "";
-  return `<h3>Containers</h3>
-    <p class="small">Items stowed in a bag count against that container's capacity, not yours. Only the container's Enc counts on your person (Worn −1 Enc). ${pg(299)}</p>
-    ${containers.map((c) => `<div class="box container-box"><b>${esc(c.label)}</b> <span class="muted">(${esc(c.name)})</span>
-      — <span class="${c.used > c.capacity ? "warn" : "ok"}">${c.used} / ${c.capacity} Enc inside</span>
-      <ul class="small">${c.items.length ? c.items.map((i) => {
-        const note = itemNoteOf(S, i.key).trim();
-        return `<li>${esc(i.name)} (${itemEnc(i)} Enc)${note ? ` <span class="item-note-inline">— ${esc(note)}</span>` : ""}</li>`;
-      }).join("") : "<li class='muted'>Empty</li>"}</ul></div>`).join("")}`;
+  return `<div class="gear-subhead"><h3>Containers</h3><span class="small muted">Stowed items count against bag capacity, not yours ${pg(299)}</span></div>
+    <div class="gear-containers-grid">${containers.map((c) => {
+      const pct = c.capacity > 0 ? Math.min(100, Math.round((c.used / c.capacity) * 100)) : 0;
+      const barCls = c.used > c.capacity ? " over" : c.used >= Math.ceil(c.capacity * 0.8) ? " near" : "";
+      return `<div class="gear-cont-card">
+        <div class="gear-cont-head">
+          <div><b>${esc(c.label)}</b> <span class="small muted">${esc(c.name)}</span></div>
+          <span class="tabular-nums small ${c.used > c.capacity ? "warn" : "ok"}"><b>${c.used}</b> / ${c.capacity} Enc</span>
+        </div>
+        <div class="trap-enc-bar"><div class="trap-enc-fill${barCls}" style="width:${pct}%"></div></div>
+        <ul class="small gear-cont-list">${c.items.length ? c.items.map((i) => {
+          const note = itemNoteOf(S, i.key).trim();
+          return `<li><span>${esc(i.name)}${note ? ` <span class="item-note-inline">— ${esc(note)}</span>` : ""}</span><span class="muted tabular-nums">${itemEnc(i)} Enc</span></li>`;
+        }).join("") : "<li class='muted'>Empty</li>"}</ul>
+      </div>`;
+    }).join("")}</div>`;
 }
 function purse() { return purseTotal(S); }
 function gearItemActions(it) {
@@ -772,13 +867,10 @@ function viewGear() {
   const { items, total, containers } = encTotals();
   const storageLocs = ownedStorageLocations(S);
   const money = purse();
-  const inv = items.map((it) => `<tr><td class="c-name"><div>${esc(it.name)}</div>
-    <input type="text" class="item-note-in" data-item-note="${esc(it.key)}" value="${esc(itemNoteOf(S, it.key))}" placeholder="Add note (e.g. silvered, damaged, gifted)…"></td>
-    <td class="muted small c-meta">${esc(it.source)}</td><td class="c-meta" data-l="Enc">${itemEnc(it)}</td>
-    <td class="c-ctl">${storageSelect(it, storageLocs)}</td>
-    <td class="c-ctl">${gearItemActions(it)}</td></tr>`).join("");
-  const cashIn = (S.moneyAdded || []).map((m, i) => `<li>+ ${fmtMoney(m.pennies)}${m.note ? ` — ${esc(m.note)}` : ""} ${btn("removeMoney", "×", String(i), "sm")}</li>`).join("");
-  const cashOut = (S.moneyLost || []).map((m, i) => `<li>− ${fmtMoney(m.pennies)}${m.note ? ` — ${esc(m.note)}` : ""} ${btn("removeMoneyLost", "×", String(i), "sm")}</li>`).join("");
+  const encPct = D.enc > 0 ? Math.min(100, Math.round((total / D.enc) * 100)) : 0;
+  const encBarCls = total > D.enc ? " over" : total >= Math.ceil(D.enc * 0.8) ? " near" : "";
+  const tab = ["market", "owned", "purse"].includes(shopFilter.tab) ? shopFilter.tab : "market";
+
   const tables = [...new Set(gearIndex().map((g) => g.table))];
   const q = shopFilter.q.toLowerCase();
   const ownedCounts = new Map();
@@ -786,90 +878,206 @@ function viewGear() {
     const k = it.name.toLowerCase();
     ownedCounts.set(k, (ownedCounts.get(k) || 0) + 1);
   });
-  const matches = gearIndex().filter((g) => shopCatMatch(g, shopFilter.cat) && (!shopFilter.table || g.table === shopFilter.table)
-    && (!q || g.name.toLowerCase().includes(q) || (g.group || "").toLowerCase().includes(q)));
-  const capped = isMobile() && !shopFilter.all && matches.length > MOBILE_SHOP_LIMIT;
-  const shopChips = `<div class="shop-chips">${SHOP_CATS.map((cat) => `<button type="button" class="chip-btn${shopFilter.cat === cat ? " active" : ""}" data-act="shopCat" data-arg="${esc(cat)}">${esc(cat)}</button>`).join("")}</div>`;
-  const rows = (capped ? matches.slice(0, MOBILE_SHOP_LIMIT) : matches)
-    .map((g) => {
+  const matches = gearIndex().filter((g) =>
+    shopCatMatch(g, shopFilter.cat)
+    && (!shopFilter.table || g.table === shopFilter.table)
+    && (!shopFilter.affordable || (g.price != null && g.price <= money))
+    && (!q || g.name.toLowerCase().includes(q) || (g.group || "").toLowerCase().includes(q) || (g.qualities || "").toLowerCase().includes(q))
+  );
+
+  // Top KPI HUD strip
+  const hud = `<div class="gear-hud">
+    <button type="button" class="gear-kpi${tab === "purse" ? " active" : ""}" data-act="shopTab" data-arg="purse">
+      <span class="lbl">Purse</span>
+      <b class="tabular-nums ${money < 0 ? "warn" : "ok"}">${fmtMoney(money)}</b>
+      <span class="gear-kpi-sub">${(S.moneyAdded?.length || 0) + (S.moneyLost?.length || 0) ? "Manage cash &amp; log" : "Add / log cash"}</span>
+    </button>
+    <button type="button" class="gear-kpi${tab === "owned" ? " active" : ""}" data-act="shopTab" data-arg="owned">
+      <span class="lbl">Encumbrance</span>
+      <b class="tabular-nums ${total > D.enc ? "warn" : ""}">${total} <span class="muted">/ ${D.enc}</span></b>
+      <div class="trap-enc-bar"><div class="trap-enc-fill${encBarCls}" style="width:${encPct}%"></div></div>
+    </button>
+    <button type="button" class="gear-kpi${tab === "owned" ? " active" : ""}" data-act="shopTab" data-arg="owned">
+      <span class="lbl">My Gear</span>
+      <b class="tabular-nums">${items.length} <span class="muted small">item${items.length === 1 ? "" : "s"}</span></b>
+      <span class="gear-kpi-sub">${containers.length ? `${containers.length} bag${containers.length === 1 ? "" : "s"}` : "Notes &amp; stowage"}</span>
+    </button>
+  </div>`;
+
+  // Segmented workspace tabs
+  const tabsBar = `<div class="gear-tabs" role="tablist">
+    <button type="button" role="tab" aria-selected="${tab === "market"}" class="gear-tab${tab === "market" ? " active" : ""}" data-act="shopTab" data-arg="market">🛒 Market <span class="gear-tab-cnt">${matches.length}</span></button>
+    <button type="button" role="tab" aria-selected="${tab === "owned"}" class="gear-tab${tab === "owned" ? " active" : ""}" data-act="shopTab" data-arg="owned">🎒 My Gear <span class="gear-tab-cnt">${items.length}</span></button>
+    <button type="button" role="tab" aria-selected="${tab === "purse"}" class="gear-tab${tab === "purse" ? " active" : ""}" data-act="shopTab" data-arg="purse">💰 Purse &amp; Log</button>
+  </div>`;
+
+  let panel = "";
+  if (tab === "market") {
+    const pageLimit = isMobile() ? 25 : 45;
+    const capped = !shopFilter.all && matches.length > pageLimit;
+    const shown = capped ? matches.slice(0, pageLimit) : matches;
+    const shopChips = `<div class="shop-chips">
+      ${SHOP_CATS.map((cat) => `<button type="button" class="chip-btn${shopFilter.cat === cat ? " active" : ""}" data-act="shopCat" data-arg="${esc(cat)}">${esc(cat)}</button>`).join("")}
+    </div>`;
+    const listHtml = shown.length ? shown.map((g) => {
       const gi = gearIndex().indexOf(g);
       const owned = ownedCounts.get(g.name.toLowerCase()) || 0;
-      const extra = [g.reach && `Reach ${g.reach}`, g.range && `Range ${g.range}`, g.damage && `Dmg ${g.damage}`, g.locations && `${g.locations}`,
-        g.ap && `AP ${g.ap}`, g.penalty && g.penalty !== "–" && g.penalty, g.carries && `Carries ${g.carries}`, g.qualities && g.qualities !== "–" && g.qualities]
-        .filter(Boolean).join(" · ");
-      return `<tr><td class="c-name"><b>${esc(g.name)}</b>${g.twoHanded ? " <span class='tag'>2H</span>" : ""}${owned ? ` <span class="tag owned">Owned ×${owned}</span>` : ""}<div class="small muted">${esc(g.group || "")} ${esc(extra)}</div></td>
-        <td class="c-price">${esc(g.priceText)}</td><td class="c-meta" data-l="Enc">${esc(g.enc)}</td><td class="small c-meta">${esc(g.avail)}</td>
-        <td class="c-ctl"><span class="shop-act-grp">${g.price != null ? btn("buyItem", "Buy", String(gi), "sm", g.price > money) : ""}${btn("lootItem", "Loot", String(gi), "sm")}</span></td></tr>`;
-    }).join("");
-  const discardLog = discardedGearPanel();
-  const customCat = S._customCat || "trap";
-  const weaponGroups = [...new Set(gearIndex().filter((g) => /WEAPON|AMMUNITION/i.test(g.table) && g.group).map((g) => g.group))].sort();
-  const armourLocPresets = [...new Set(gearIndex().filter((g) => g.table === "ARMOUR" && g.locations).map((g) => g.locations))].sort();
-  const customWeaponFields = customCat === "weapon" ? `<div class="row custom-gear-stats">
-          <label>Group <select data-bind="_customWeaponGroup">${opt("", "—")}${weaponGroups.map((g) => opt(g, g, S._customWeaponGroup === g)).join("")}</select></label>
-          <label>Reach <input data-bind="_customReach" value="${esc(S._customReach || "")}" placeholder="e.g. Average" size="10"></label>
-          <label>Range <input data-bind="_customRange" value="${esc(S._customRange || "")}" placeholder="e.g. 24" size="5"></label>
-          <label>Damage <input data-bind="_customDamage" value="${esc(S._customDamage || "")}" placeholder="e.g. SB+4" size="8"></label>
-          <label class="grow">Qualities <input data-bind="_customQualities" value="${esc(S._customQualities || "")}" placeholder="e.g. Pistol"></label>
-        </div>` : "";
-  const customArmourFields = customCat === "armour" ? `<div class="row custom-gear-stats">
-          <label>Locations <input data-bind="_customLocations" list="dl-armour-locs" value="${esc(S._customLocations || "")}" placeholder="e.g. Body, Arms"></label>
-          <datalist id="dl-armour-locs">${armourLocPresets.map((l) => `<option value="${esc(l)}">`).join("")}</datalist>
-          <label>AP <input data-bind="_customAp" data-num min="0" value="${esc(S._customAp ?? "")}" size="3"></label>
-          <label>Penalty <input data-bind="_customPenalty" value="${esc(S._customPenalty || "")}" placeholder="e.g. –10 Agi" size="10"></label>
-          <label class="grow">Qualities <input data-bind="_customQualities" value="${esc(S._customQualities || "")}" placeholder="e.g. Durable"></label>
-        </div>` : "";
-  return `<h1>Gear Shop ${pg(296)}</h1>
-    <div class="cols">
-      <div class="col">${section("gear.purse", "Purse", `
-        <p class="small">1 GC = 20 shillings (s) = 240 pennies (d). Starting wealth from your career roll; add loot or pay later below.</p>
-        ${S.wealth ? `<p class="small muted">Starting roll: ${fmtMoney(S.wealth.pennies)} (${esc(S.wealth.text)})</p>` : `<p class="small warn">Roll starting wealth on the Talents step, or add cash manually.</p>`}
-        ${cashIn || cashOut ? `<ul class="small cash-log">${cashIn}${cashOut}</ul>` : ""}
-        <div class="row add-money">
+      const canBuy = g.price != null && g.price <= money;
+      const stats = [];
+      if (g.damage) stats.push(`<span class="shop-stat hi">Dmg ${esc(g.damage)}</span>`);
+      if (g.ap) stats.push(`<span class="shop-stat hi">AP ${esc(g.ap)}</span>`);
+      if (g.reach) stats.push(`<span class="shop-stat">Reach ${esc(g.reach)}</span>`);
+      if (g.range) stats.push(`<span class="shop-stat">Range ${esc(g.range)}</span>`);
+      if (g.locations) stats.push(`<span class="shop-stat">${esc(g.locations)}</span>`);
+      if (g.carries) stats.push(`<span class="shop-stat">Carries ${esc(g.carries)}</span>`);
+      stats.push(`<span class="shop-stat">Enc ${esc(g.enc)}</span>`);
+      if (g.avail && g.avail !== "–") stats.push(`<span class="shop-stat muted">${esc(g.avail)}</span>`);
+      const extraText = [g.penalty && g.penalty !== "–" ? g.penalty : "", g.qualities && g.qualities !== "–" ? g.qualities : ""].filter(Boolean).join(" · ");
+      return `<div class="shop-item">
+        <div class="shop-item-main">
+          <div class="shop-item-title">
+            <b>${esc(g.name)}</b>
+            ${g.twoHanded ? `<span class="tag">2H</span>` : ""}
+            ${g.group ? `<span class="tag">${esc(g.group)}</span>` : ""}
+            ${owned ? `<span class="tag owned">Owned ×${owned}</span>` : ""}
+          </div>
+          <div class="shop-stats">${stats.join("")}</div>
+          ${extraText ? `<div class="shop-item-quals small muted">${esc(extraText)}</div>` : ""}
+        </div>
+        <div class="shop-item-buy">
+          <div class="shop-item-price tabular-nums">${esc(g.priceText)}</div>
+          <div class="shop-act-grp">
+            ${g.price != null ? btn("buyItem", "Buy", String(gi), canBuy ? "sm primary" : "sm", !canBuy) : ""}
+            ${btn("lootItem", "Loot", String(gi), "sm")}
+          </div>
+        </div>
+      </div>`;
+    }).join("") : `<div class="box"><p class="small muted">No items match these filters.${shopFilter.affordable ? " Try turning off <b>✓ Affordable</b>." : ""}</p></div>`;
+    panel = `<div class="box gear-toolbar">
+      <div class="shop-controls">
+        <input type="search" placeholder="Search weapons, armour, packs, qualities…" value="${esc(shopFilter.q)}" data-shop="q" aria-label="Search gear market">
+        <select data-shop="table" aria-label="Filter by rulebook table">${opt("", "All tables")}${tables.map((t) => opt(t, t, shopFilter.table === t)).join("")}</select>
+      </div>
+      ${shopChips}
+      <div class="gear-market-meta small muted">
+        <span>Showing <b>${shown.length}</b> of <b>${matches.length}</b> · <b>Buy</b> uses purse · <b>Loot</b> is free</span>
+        <button type="button" class="chip-btn gear-aff-chip${shopFilter.affordable ? " active" : ""}" data-act="shopAffordable">✓ Affordable only</button>
+      </div>
+    </div>
+    <div class="shop-list">${listHtml}</div>
+    ${capped ? `<div class="gear-show-more">${btn("shopShowAll", `Show all ${matches.length} items`, "", "sm")}</div>` : ""}`;
+  } else if (tab === "owned") {
+    const customCat = S._customCat || "trap";
+    const weaponGroups = [...new Set(gearIndex().filter((g) => /WEAPON|AMMUNITION/i.test(g.table) && g.group).map((g) => g.group))].sort();
+    const armourLocPresets = [...new Set(gearIndex().filter((g) => g.table === "ARMOUR" && g.locations).map((g) => g.locations))].sort();
+    const customWeaponFields = customCat === "weapon" ? `<div class="row custom-gear-stats">
+      <label>Group <select data-bind="_customWeaponGroup">${opt("", "—")}${weaponGroups.map((g) => opt(g, g, S._customWeaponGroup === g)).join("")}</select></label>
+      <label>Reach <input data-bind="_customReach" value="${esc(S._customReach || "")}" placeholder="e.g. Average" size="10"></label>
+      <label>Range <input data-bind="_customRange" value="${esc(S._customRange || "")}" placeholder="e.g. 24" size="5"></label>
+      <label>Damage <input data-bind="_customDamage" value="${esc(S._customDamage || "")}" placeholder="e.g. SB+4" size="8"></label>
+      <label class="grow">Qualities <input data-bind="_customQualities" value="${esc(S._customQualities || "")}" placeholder="e.g. Pistol"></label>
+    </div>` : "";
+    const customArmourFields = customCat === "armour" ? `<div class="row custom-gear-stats">
+      <label>Locations <input data-bind="_customLocations" list="dl-armour-locs" value="${esc(S._customLocations || "")}" placeholder="e.g. Body, Arms"></label>
+      <datalist id="dl-armour-locs">${armourLocPresets.map((l) => `<option value="${esc(l)}">`).join("")}</datalist>
+      <label>AP <input data-bind="_customAp" data-num min="0" value="${esc(S._customAp ?? "")}" size="3"></label>
+      <label>Penalty <input data-bind="_customPenalty" value="${esc(S._customPenalty || "")}" placeholder="e.g. –10 Agi" size="10"></label>
+      <label class="grow">Qualities <input data-bind="_customQualities" value="${esc(S._customQualities || "")}" placeholder="e.g. Durable"></label>
+    </div>` : "";
+    const customDrawer = shopFilter.customOpen ? `<div class="box gear-custom-drawer">
+      <div class="gear-subhead"><h3>Add Custom Item</h3><span class="small muted">Homebrew, gifts, or unique trappings</span></div>
+      <div class="row add-custom">
+        <label class="grow">Name <input data-bind="_customName" value="${esc(S._customName || "")}" placeholder="e.g. Silvered dagger, Lucky charm"></label>
+        <label>Enc <input data-bind="_customEnc" data-num min="0" value="${esc(S._customEnc ?? "")}" size="3"></label>
+        <label>Type <select data-bind="_customCat" data-rerender>${opt("trap", "Trapping", customCat === "trap")}${opt("weapon", "Weapon", customCat === "weapon")}${opt("armour", "Armour", customCat === "armour")}</select></label>
+        <label class="grow">Note <input data-bind="_customNote" value="${esc(S._customNote || "")}" placeholder="Optional note…"></label>
+      </div>
+      ${customWeaponFields}${customArmourFields}
+      <div class="row" style="margin-top:8px">
+        ${btn("addCustomItem", "+ Add to My Gear", "", "sm primary")}
+        ${btn("shopToggleCustom", "Cancel", "", "sm")}
+      </div>
+    </div>` : "";
+    const invRows = items.length ? items.map((it) => {
+      const note = itemNoteOf(S, it.key);
+      const editingNote = shopFilter.noteKey === it.key;
+      return `<div class="gear-inv-row">
+        <div class="gear-inv-top">
+          <div class="gear-inv-info">
+            <div class="gear-inv-name">
+              <b>${esc(it.name)}</b>
+              <span class="shop-stat">Enc ${itemEnc(it)}</span>
+              <span class="tag">${esc(it.source)}</span>
+            </div>
+            ${!editingNote && note ? `<button type="button" class="gear-note-preview" data-act="gearToggleNote" data-arg="${esc(it.key)}" title="Edit note">✎ ${esc(note)}</button>` : ""}
+          </div>
+          <div class="gear-inv-ctl">
+            ${storageSelect(it, storageLocs)}
+            <button type="button" class="btn sm${editingNote || note ? " active" : ""}" data-act="gearToggleNote" data-arg="${esc(it.key)}" title="${note ? "Edit note" : "Add note"}">✎</button>
+            ${gearItemActions(it)}
+          </div>
+        </div>
+        ${editingNote ? `<div class="gear-note-edit">
+          <input type="text" class="item-note-in" data-item-note="${esc(it.key)}" value="${esc(note)}" placeholder="Note (e.g. silvered, damaged, gifted)…">
+          ${btn("gearToggleNote", "Done", it.key, "sm")}
+        </div>` : ""}
+      </div>`;
+    }).join("") : `<div class="box"><p class="small muted">No gear yet. Switch to <b>🛒 Market</b> to buy or loot equipment, or add a custom item.</p></div>`;
+    const discardLog = discardedGearPanel();
+    panel = `<div class="gear-owned-head">
+      <span class="small muted"><b>Worn</b> gives −1 Enc on armour &amp; bags · tap <b>✎</b> to add a note.</span>
+      ${btn("shopToggleCustom", shopFilter.customOpen ? "× Close Custom" : "+ Custom Item", "", shopFilter.customOpen ? "sm" : "sm primary")}
+    </div>
+    ${customDrawer}
+    <div class="gear-inv-list">${invRows}</div>
+    ${containerPanels(containers)}
+    ${discardLog ? `<details class="box gear-discard-box"><summary class="small"><b>Discarded gear log</b> (${S.discardedLog.length})</summary><div style="margin-top:8px">${discardLog}</div></details>` : ""}`;
+  } else {
+    const mode = shopFilter.cashMode === "loss" ? "loss" : "add";
+    const cashIn = (S.moneyAdded || []).map((m, i) => `<li class="gear-cash-row"><span class="ok tabular-nums"><b>+ ${fmtMoney(m.pennies)}</b></span><span class="grow small">${m.note ? esc(m.note) : `<span class="muted">Cash added</span>`}</span>${btn("removeMoney", "×", String(i), "sm")}</li>`).join("");
+    const cashOut = (S.moneyLost || []).map((m, i) => `<li class="gear-cash-row"><span class="warn tabular-nums"><b>− ${fmtMoney(m.pennies)}</b></span><span class="grow small">${m.note ? esc(m.note) : `<span class="muted">Cash lost</span>`}</span>${btn("removeMoneyLost", "×", String(i), "sm")}</li>`).join("");
+    const formHtml = mode === "add"
+      ? `<div class="row add-money">
           <label>GC <input data-bind="_addGC" data-num min="0" value="${esc(S._addGC ?? "")}" size="3"></label>
           <label>s <input data-bind="_addSS" data-num min="0" value="${esc(S._addSS ?? "")}" size="3"></label>
           <label>d <input data-bind="_addDD" data-num min="0" value="${esc(S._addDD ?? "")}" size="3"></label>
-          <label class="grow">Note <input data-bind="_addMoneyNote" value="${esc(S._addMoneyNote || "")}" placeholder="e.g. loot from bandits"></label>
-          ${btn("addMoney", "Add cash", "", "sm")}
-        </div>
-        ${uiDetails("gear.cashLoss", "Record cash loss", `<div class="row add-money">
+          <label class="grow">Note <input data-bind="_addMoneyNote" value="${esc(S._addMoneyNote || "")}" placeholder="e.g. bounty reward, looted coins"></label>
+          ${btn("addMoney", "Add to Purse", "", "sm primary")}
+        </div>`
+      : `<div class="row add-money">
           <label>GC <input data-bind="_loseGC" data-num min="0" value="${esc(S._loseGC ?? "")}" size="3"></label>
           <label>s <input data-bind="_loseSS" data-num min="0" value="${esc(S._loseSS ?? "")}" size="3"></label>
           <label>d <input data-bind="_loseDD" data-num min="0" value="${esc(S._loseDD ?? "")}" size="3"></label>
-          <label class="grow">Note <input data-bind="_loseMoneyNote" value="${esc(S._loseMoneyNote || "")}" placeholder="e.g. stolen purse"></label>
-          ${btn("loseMoney", "Record loss", "", "sm")}
-        </div>`, { open: !isMobile(), cls: "collapse-block" })}
-        ${uiDetails("gear.customItem", "Custom item", `<p class="small">For gear not in the rulebook list (homebrew, gifts, odd trappings).</p>
-        <div class="row add-custom">
-          <label class="grow">Name <input data-bind="_customName" value="${esc(S._customName || "")}" placeholder="e.g. Lucky charm"></label>
-          <label>Enc <input data-bind="_customEnc" data-num min="0" value="${esc(S._customEnc ?? "")}" size="3"></label>
-          <label>Type <select data-bind="_customCat" data-rerender>${opt("trap", "Trapping", customCat === "trap")}${opt("weapon", "Weapon", customCat === "weapon")}${opt("armour", "Armour", customCat === "armour")}</select></label>
-          <label class="grow">Note <input data-bind="_customNote" value="${esc(S._customNote || "")}" placeholder="Optional note…"></label>
-          ${btn("addCustomItem", "Add", "", "sm")}
+          <label class="grow">Note <input data-bind="_loseMoneyNote" value="${esc(S._loseMoneyNote || "")}" placeholder="e.g. tavern bill, bribe, stolen"></label>
+          ${btn("loseMoney", "Deduct from Purse", "", "sm primary")}
+        </div>`;
+    panel = `<div class="box">
+      <div class="gear-purse-head">
+        <div>
+          <span class="small muted">1 GC = 20 shillings (s) = 240 pennies (d)</span>
+          ${S.wealth ? `<div class="small muted">Starting roll: <b>${fmtMoney(S.wealth.pennies)}</b> (${esc(S.wealth.text)})</div>` : `<div class="small warn">Roll starting wealth on step 6 (Talents &amp; Trappings), or add cash below.</div>`}
         </div>
-        ${customWeaponFields}${customArmourFields}`, { open: !isMobile(), cls: "collapse-block" })}`,
-        { count: `<span class="${money < 0 ? "warn" : "ok"}">${fmtMoney(money)}</span>` })}
-      ${section("gear.person", "On your person", `
-        <p class="small">Set location to <b>Worn</b> (−1 Enc on you) for armour and containers; weapons and shields cannot be worn. Stow other items inside a container you carry.</p>
-        <table class="grid cardify"><tr><th>Item</th><th>Source</th><th>Enc</th><th>Location</th><th></th></tr>${inv}</table>
-        ${containerPanels(containers)}`, { count: `<span class="${total > D.enc ? "warn" : "ok"}">Enc ${total} / ${D.enc}</span>` })}</div>
-      ${section("gear.market", "Market", `
-        <p class="small muted"><b>Buy</b> pays from your purse. <b>Loot</b> adds the item for free (found, gifted or taken in play).</p>
-        ${shopChips}
-        <div class="shop-controls">
-          <input placeholder="Search…" value="${esc(shopFilter.q)}" data-shop="q">
-          <select data-shop="table">${opt("", "All tables")}${tables.map((t) => opt(t, t, shopFilter.table === t)).join("")}</select>
+        <div class="gear-cash-seg">
+          <button type="button" class="chip-btn${mode === "add" ? " active" : ""}" data-act="shopCashMode" data-arg="add">+ Add Cash</button>
+          <button type="button" class="chip-btn${mode === "loss" ? " active" : ""}" data-act="shopCashMode" data-arg="loss">− Record Loss</button>
         </div>
-        <table class="grid cardify"><tr><th>Item</th><th>Price</th><th>Enc</th><th>Avail.</th><th></th></tr>${rows}</table>
-        ${capped ? `<p class="small muted">Showing ${MOBILE_SHOP_LIMIT} of ${matches.length}. Search or pick a table to narrow the list. ${btn("shopShowAll", "Show all", "", "sm")}</p>` : ""}`,
-        { count: `${matches.length} items`, cls: "shop" })}
-    </div>${discardLog ? section("gear.discarded", "Discarded gear log", discardLog, { count: String(S.discardedLog.length), mobileOpen: false, cls: "discarded-log-panel" }) : ""}`;
+      </div>
+      ${formHtml}
+    </div>
+    <div class="box">
+      <h3>Cash Log</h3>
+      ${cashIn || cashOut ? `<ul class="gear-cash-log">${cashIn}${cashOut}</ul>` : `<p class="small muted">No cash additions or losses logged yet.</p>`}
+    </div>`;
+  }
+
+  return `<h1>Gear Shop ${pg(296)}</h1>${hud}${tabsBar}${panel}`;
 }
 
 /* ---------- step: background ---------- */
 function viewBackground() {
-  return `<h1>6. Personality and Background ${pg(41)}</h1>
-    ${section("bg.ambitions", "Name &amp; Ambitions", `<label class="wide">Name <input data-bind="name" value="${esc(S.name)}"></label>
+  const lock = activeSetupLockState();
+  return `<h1>7. Personality and Background ${pg(41)}</h1>
+    ${section("bg.ambitions", "Ambitions", `<label class="wide">Name${lock.locked ? ` <span class="tag">🔒 Locked</span>` : ""} <input data-bind="name" value="${esc(S.name)}"${lock.locked ? " disabled" : ""}></label>
     <label class="wide">Long-term Ambition <input data-bind="ambition" value="${esc(S.ambition)}" placeholder="e.g. Owning your own coaching inn"></label>
     <p class="small">Real progress earns +50 XP per session; achieving it earns +250 XP.</p>
     <label class="wide">Party Ambition <input data-bind="partyAmbition" value="${esc(S.partyAmbition)}" placeholder="Agree this with your group and GM"></label>
@@ -1676,7 +1884,7 @@ function xpLogTables() {
     }).join("")
     : empty3;
   const usedRows = used.length
-    ? used.map(({ e }) => row(`<td>${esc(e.label)}</td><td class="xp-spend tabular-nums">${e.cost > 0 ? "−" + e.cost : "—"}</td>`)).join("")
+    ? used.map(({ e }) => row(`<td>${e.type === "setup" ? `<span class="tag gm-src-tag">GM</span> ` : ""}${esc(e.label)}</td><td class="${e.type === "setup" ? "muted" : "xp-spend"} tabular-nums">${e.type === "setup" ? "🔒" : (e.cost > 0 ? "−" + e.cost : "—")}</td>`)).join("")
     : empty2;
   return `<div class="cols tight xp-log-cols">
     <div><h4>Awarded</h4><table class="grid small"><tr><th>Note</th><th>XP</th><th></th></tr>${awardedRows}</table></div>
@@ -2033,6 +2241,30 @@ function renderGmInspectSheet(p) {
     <div class="gm-readonly-sheet">${fullSheetHtml}</div>
   </div>`;
 }
+function gmCharCardWrap(tab, slotId, extraCls, summaryHtml, bodyHtml) {
+  const key = `${tab}:${slotId}`;
+  const isOpen = !gmUi.collapsedCards[key];
+  return `<details class="gm-char-card ${extraCls}" data-gm-card="${esc(key)}"${isOpen ? " open" : ""}>
+    <summary class="gm-card-head gm-char-summary">${summaryHtml}</summary>
+    <div class="gm-char-body">${bodyHtml}</div>
+  </details>`;
+}
+function gmSlotLockState(p) {
+  const cmp = getActiveGmCampaign();
+  return effectiveSetupLock(p.st, {
+    campaignId: cmp?.id || "cmp",
+    campaignName: cmp?.name || "Campaign",
+    gmName: cmp?.gmName || "GM",
+    setupLock: p.slot?.setupLock || null,
+    unlockRequest: p.slot?.unlockRequest || null,
+  });
+}
+function renderGmLockPill(lock) {
+  if (lock.unlockRequest?.status === "pending") return `<span class="tag gm-lock-pill req">⏳ Unlock Req</span>`;
+  if (lock.locked) return `<span class="tag gm-lock-pill locked">🔒 Locked</span>`;
+  if (lock.mode === "gm-unlocked") return `<span class="tag gm-lock-pill unlocked">🔓 Unlocked</span>`;
+  return `<span class="tag gm-lock-pill draft">Draft</span>`;
+}
 function renderGmOverviewCard(p) {
   const { slotId, slot, secretKey, st, D, topSkills, languages, talents, totalXp, availXp } = p;
   if (!st || !D) {
@@ -2085,17 +2317,33 @@ function renderGmOverviewCard(p) {
     : "";
   const maxF = D.fortune ?? 0;
   const availF = Math.max(0, maxF - (st.fortuneSpent || 0));
-  return `<article class="gm-card">
-    <div class="gm-card-head">
-      <div class="gm-card-title">
-        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
+  const lock = gmSlotLockState(p);
+  const lockPill = renderGmLockPill(lock);
+  const unlockReqHtml = lock.unlockRequest?.status === "pending"
+    ? `<div class="gm-unlock-req-box">
+        <div class="small"><b>⏳ Unlock Requested:</b> “${esc(lock.unlockRequest.reason || "")}”</div>
+        <div class="gm-unlock-req-ctl">
+          ${btn("gmApproveUnlock", "✓ Approve & Unlock", slotId, "sm primary")}
+          ${btn("gmDenyUnlock", "✕ Deny", slotId, "sm")}
+        </div>
+      </div>`
+    : "";
+  const lockBarHtml = `<div class="gm-lock-row">
+      <span class="small muted">Setup: <b>${lock.locked ? (lock.mode === "auto" ? "Auto-locked" : "Locked by GM") : (lock.mode === "gm-unlocked" ? "Unlocked by GM" : "Draft (incomplete)")}</b></span>
+      ${lock.locked ? btn("gmUnlockSetup", "🔓 Unlock Setup", slotId, "sm") : btn("gmLockSetup", "🔒 Lock Setup", slotId, "sm")}
+    </div>`;
+  return gmCharCardWrap(
+    "overview",
+    slotId,
+    "gm-card",
+    `<div class="gm-card-title">
+        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""} ${lockPill}</h3>
         <div class="small muted">${esc(spShort)} · ${esc(carTitle)}</div>
-        ${multiCharPick}
       </div>
       <div class="gm-card-actions">
         ${btn("gmInspectSlot", "View Sheet", slotId, "sm")}
-      </div>
-    </div>
+      </div>`,
+    `${multiCharPick}${unlockReqHtml}${lockBarHtml}
     <div class="gm-stat-strip gm-stat-strip-4">
       <div class="gm-stat-box"><span class="lbl">Initiative</span><b class="tabular-nums">${p.init ?? "–"}</b></div>
       <div class="gm-stat-box gm-status-box">
@@ -2127,8 +2375,8 @@ function renderGmOverviewCard(p) {
       <div class="gm-sec-lbl">Talents (${visibleTals.length})</div>
       ${talentsHtml}
       ${hiddenTalentsHtml}
-    </div>
-  </article>`;
+    </div>`
+  );
 }
 function gmPartySkillStats(activeParty) {
   const bySkill = new Map();
@@ -2244,21 +2492,27 @@ function renderGmXpCard(p) {
       const act = isAward
         ? `<span class="xp-row-ctl">${btn("gmEditXpStart", "✎", `${slotId}|${idx}`, "sm")} ${btn("gmDeleteXpAward", "×", `${slotId}|${idx}`, "sm")}</span>`
         : "";
-      return `<tr><td>${srcTag}${esc(e.label || "")}${when}</td><td class="${isAward ? "xp-gain" : "xp-spend"} tabular-nums">${isAward ? `+${e.award}` : `−${e.cost}`}</td><td class="xp-act-cell">${act}</td></tr>`;
+      const valCls = e.type === "setup" ? "muted" : (isAward ? "xp-gain" : "xp-spend");
+      const valTxt = e.type === "setup" ? "🔒" : (isAward ? `+${e.award}` : `−${e.cost}`);
+      return `<tr><td>${srcTag}${esc(e.label || "")}${when}</td><td class="${valCls} tabular-nums">${valTxt}</td><td class="xp-act-cell">${act}</td></tr>`;
     }).join("")
     : `<tr><td colspan="3" class="muted">No XP activity yet.</td></tr>`;
   const single = gmUi.singleXpInputs[slotId] || { amt: "", note: "" };
   const fateNote = gmUi.fateNotes[slotId] || "";
   const maxF = D.fortune ?? 0;
   const availF = Math.max(0, maxF - (st.fortuneSpent || 0));
-  return `<article class="gm-card">
-    <div class="gm-card-head">
-      <div class="gm-card-title">
+  return gmCharCardWrap(
+    "xp",
+    slotId,
+    "gm-card",
+    `<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}${xpMismatch ? ` · <span class="warn">unlogged XP edit</span>` : ""}</div>
       </div>
-    </div>
-    <div class="gm-stat-strip">
+      <div class="gm-combat-badges">
+        <span class="gm-tb-pill">XP <b class="${availXp < 0 ? "xp-neg" : ""}">${availXp}</b>/${totalXp}</span>
+      </div>`,
+    `<div class="gm-stat-strip">
       <div class="gm-stat-box"><span class="lbl">Unspent XP</span><b class="tabular-nums${availXp < 0 ? " xp-neg" : ""}">${availXp}</b></div>
       <div class="gm-stat-box"><span class="lbl">Spent XP</span><b class="tabular-nums">${spentXp}</b></div>
       <div class="gm-stat-box"><span class="lbl">Total XP</span><b class="tabular-nums">${totalXp}</b></div>
@@ -2299,8 +2553,8 @@ function renderGmXpCard(p) {
     <div class="gm-section">
       <div class="gm-sec-lbl">XP Audit Log (${logIndexed.length})</div>
       <div class="gm-xp-log-wrap"><table class="grid small"><tr><th>Event</th><th>XP</th><th></th></tr>${logRows}</table></div>
-    </div>
-  </article>`;
+    </div>`
+  );
 }
 function renderGmCombatCard(p) {
   const { slotId, slot, secretKey, st, D, maxW, curW, secretDmg, secretW, init, tb, armour } = p;
@@ -2330,18 +2584,20 @@ function renderGmCombatCard(p) {
       </div>`).join("")}</div>`
     : `<p class="small muted" style="margin:2px 0">No weapons.</p>`;
   const secVal = gmUi.secretInputs[slotId] ?? "";
-  return `<article class="gm-combat-card${secretDmg !== 0 ? " has-secret" : ""}">
-    <div class="gm-card-head">
-      <div class="gm-card-title">
+  return gmCharCardWrap(
+    "combat",
+    slotId,
+    `gm-combat-card${secretDmg !== 0 ? " has-secret" : ""}`,
+    `<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
       </div>
       <div class="gm-combat-badges">
+        <span class="gm-tb-pill${secretDmg !== 0 ? " is-secret" : ""}">HP <b>${secretW}/${maxW}</b>${secretDmg !== 0 ? ` (${deltaTxt})` : ""}</span>
         <span class="gm-tb-pill">TB <b>${tb ?? "–"}</b></span>
         <span class="gm-init-pill">I <b>${init ?? "–"}</b></span>
-      </div>
-    </div>
-    <div class="gm-combat-hp">
+      </div>`,
+    `<div class="gm-combat-hp">
       <div class="gm-hp-row">
         <span class="small"><b>Visible HP:</b> <span class="tabular-nums">${curW} / ${maxW}</span></span>
         ${secretDmg !== 0 ? `<span class="gm-secret-badge tabular-nums">Secret HP: <b>${secretW}/${maxW}</b> (${deltaTxt})</span>` : `<span class="small muted">No hidden damage</span>`}
@@ -2377,8 +2633,8 @@ function renderGmCombatCard(p) {
     <div class="gm-section">
       <div class="gm-sec-lbl">Weapons (${weapons.length})</div>
       ${weaponsHtml}
-    </div>
-  </article>`;
+    </div>`
+  );
 }
 function renderGmCorruptionCard(p) {
   const { slotId, slot, secretKey, st, D } = p;
@@ -2415,18 +2671,19 @@ function renderGmCorruptionCard(p) {
         <td class="xp-act-cell">${btn("gmDeleteCorrLog", "×", `${encodeURIComponent(secretKey)}|${idx}`, "sm")}</td>
       </tr>`).join("")
     : `<tr><td colspan="3" class="muted">No corruption sources logged yet.</td></tr>`;
-  return `<article class="gm-combat-card gm-corr-card${secretOff !== 0 || overThresh ? " has-secret" : ""}">
-    <div class="gm-card-head">
-      <div class="gm-card-title">
+  return gmCharCardWrap(
+    "corruption",
+    slotId,
+    `gm-combat-card gm-corr-card${secretOff !== 0 || overThresh ? " has-secret" : ""}`,
+    `<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Threshold (TB+WPB): <b>${corrMax}</b></div>
       </div>
       <div class="gm-combat-badges">
         ${overThresh ? `<span class="crit-pill"><b>Mutation Test!</b></span>` : ""}
-        <span class="gm-tb-pill">Max <b>${corrMax}</b></span>
-      </div>
-    </div>
-    <div class="gm-combat-hp">
+        <span class="gm-tb-pill${secretOff !== 0 ? " is-secret" : ""}">Corr <b>${secretC}/${corrMax}</b>${secretOff !== 0 ? ` (${deltaTxt})` : ""}</span>
+      </div>`,
+    `<div class="gm-combat-hp">
       <div class="gm-hp-row">
         <span class="small"><b>Visible Corruption:</b> <span class="tabular-nums">${curC} / ${corrMax}</span></span>
         ${secretOff !== 0 ? `<span class="gm-secret-badge tabular-nums">Secret Corr: <b>${secretC}/${corrMax}</b> (${deltaTxt})</span>` : `<span class="small muted">No hidden corruption</span>`}
@@ -2468,19 +2725,23 @@ function renderGmCorruptionCard(p) {
         <summary class="small">Corruption Sources &amp; Notes (${rec.log.length})</summary>
         <div class="gm-xp-log-wrap"><table class="grid small"><tr><th>Δ</th><th>Source / Note</th><th></th></tr>${logRows}</table></div>
       </details>
-    </div>
-  </article>`;
+    </div>`
+  );
 }
 function renderGmVaultsManager(party) {
   const rows = party.length
     ? party.map((p, idx) => {
       const { slot, st, D } = p;
+      const lock = st ? gmSlotLockState(p) : null;
       const charInfo = st
-        ? `<span class="small"><b>${esc(st.name || "Unnamed")}</b> · ${esc(D?.career ? D.career.name : "No career")}</span>`
+        ? `<span class="small"><b>${esc(st.name || "Unnamed")}</b> · ${esc(D?.career ? D.career.name : "No career")} ${renderGmLockPill(lock)}</span>`
         : `<span class="small muted">${slot.error ? esc(slot.error) : "No character linked yet"}</span>`;
       const stat = slot.status === "error"
         ? `<span class="warn small">${esc(slot.error)}</span>`
         : `<span class="ok small">Synced${slot.lastSync ? ` (${esc(fmtShortTime(slot.lastSync))})` : ""}</span>`;
+      const lockBtn = st
+        ? (lock.locked ? btn("gmUnlockSetup", "🔓 Unlock", slot.slotId, "sm") : btn("gmLockSetup", "🔒 Lock", slot.slotId, "sm"))
+        : "";
       return `<div class="gm-vault-row">
         <div class="gm-vault-meta">
           <span class="tag">#${idx + 1}</span>
@@ -2489,6 +2750,7 @@ function renderGmVaultsManager(party) {
         </div>
         <div class="gm-vault-ctl">
           <div class="grow">${charInfo}</div>
+          ${lockBtn}
           ${btn("gmMoveVault", "↑", `${slot.slotId}|-1`, "sm", idx === 0)}
           ${btn("gmMoveVault", "↓", `${slot.slotId}|1`, "sm", idx === party.length - 1)}
           ${btn("gmRemoveVault", "Remove", slot.slotId, "sm")}
@@ -2498,10 +2760,14 @@ function renderGmVaultsManager(party) {
     : `<p class="small muted">No players have joined this campaign yet. Share the Invite Code above with your players.</p>`;
   const cmp = getActiveGmCampaign();
   const user = getAuthUser();
+  const hasActiveChars = party.some((p) => p.st);
   return `${renderGmInviteBanner()}
     <div class="box">
-      <h3>Joined Players (${party.length})</h3>
-      <p class="small muted">Use <b>↑</b> / <b>↓</b> to set the exact display order across Characters, XP &amp; Audit, Combat, and Corruption tabs.</p>
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+        <h3 style="margin:0">Joined Players (${party.length})</h3>
+        ${hasActiveChars ? `<div class="row" style="gap:6px">${btn("gmLockAllSetup", "🔒 Lock All Setup", "", "sm")}${btn("gmUnlockAllSetup", "🔓 Unlock All", "", "sm")}</div>` : ""}
+      </div>
+      <p class="small muted">Completed characters auto-lock setup on join. Use <b>↑</b> / <b>↓</b> to set display order across GM tabs.</p>
       <div class="gm-vault-list">${rows}</div>
     </div>
     <div class="box">
@@ -2517,9 +2783,22 @@ function renderGmVaultsManager(party) {
 function viewGmApp() {
   const party = gmPartyRows();
   const activeParty = party.filter((p) => p.st && p.D);
+  const hasCardGrid = ["overview", "xp", "combat", "corruption"].includes(gmUi.tab) && activeParty.length > 0 && !gmUi.inspectSlotId;
+  const allMin = hasCardGrid && activeParty.every((p) => !!gmUi.collapsedCards[`${gmUi.tab}:${p.slotId}`]);
+  const pendingUnlocks = activeParty.filter((p) => p.slot?.unlockRequest?.status === "pending");
+  const unlockAlertBar = pendingUnlocks.length && !gmUi.inspectSlotId ? `<div class="box gm-unlock-alert">
+    <div class="gm-unlock-alert-head"><b>⏳ Setup Unlock Requests (${pendingUnlocks.length})</b></div>
+    ${pendingUnlocks.map((p) => `<div class="gm-unlock-alert-row">
+      <div class="grow small"><b>${esc(p.st.name || "Unnamed")}</b>${p.slot.playerLabel ? ` <span class="muted">(${esc(p.slot.playerLabel)})</span>` : ""}: “${esc(p.slot.unlockRequest.reason || "")}”</div>
+      <div class="gm-unlock-req-ctl">
+        ${btn("gmApproveUnlock", "✓ Approve & Unlock", p.slotId, "sm primary")}
+        ${btn("gmDenyUnlock", "✕ Deny", p.slotId, "sm")}
+      </div>
+    </div>`).join("")}
+  </div>` : "";
   const topBar = `<div class="gm-topbar box">
     <div class="gm-subtabs">
-      <button type="button" class="chip-btn${gmUi.tab === "overview" ? " active" : ""}" data-act="gmTab" data-arg="overview">Characters (${activeParty.length})</button>
+      <button type="button" class="chip-btn${gmUi.tab === "overview" ? " active" : ""}" data-act="gmTab" data-arg="overview">Characters (${activeParty.length})${pendingUnlocks.length ? ` <span class="badge">${pendingUnlocks.length}</span>` : ""}</button>
       <button type="button" class="chip-btn${gmUi.tab === "party" ? " active" : ""}" data-act="gmTab" data-arg="party">📊 Party Overview</button>
       <button type="button" class="chip-btn${gmUi.tab === "xp" ? " active" : ""}" data-act="gmTab" data-arg="xp">★ XP &amp; Audit</button>
       <button type="button" class="chip-btn${gmUi.tab === "combat" ? " active" : ""}" data-act="gmTab" data-arg="combat">⚔ Combat &amp; Secret HP</button>
@@ -2527,9 +2806,10 @@ function viewGmApp() {
       <button type="button" class="chip-btn${gmUi.tab === "vaults" ? " active" : ""}" data-act="gmTab" data-arg="vaults">👥 Players &amp; Invite (${party.length})</button>
     </div>
     <div class="gm-sync-row">
+      ${hasCardGrid ? btn("gmToggleAllCards", allMin ? "▾ Expand All" : "▸ Minimize All", gmUi.tab, "sm") : ""}
       ${btn("gmSyncNow", "↻ Sync Party", "", "sm primary")}
     </div>
-  </div>`;
+  </div>${unlockAlertBar}`;
   if (gmUi.inspectSlotId) {
     const target = activeParty.find((p) => p.slotId === gmUi.inspectSlotId);
     if (target) return `<h1>GM View — Character Sheet</h1>${topBar}${renderGmInspectSheet(target)}`;
@@ -2568,15 +2848,16 @@ function viewGmApp() {
   if (gmUi.tab === "xp") {
     const targetOpts = `<option value="all"${gmUi.xpTarget === "all" ? " selected" : ""}>All Party (${activeParty.length})</option>`
       + activeParty.map((p) => `<option value="${esc(p.slotId)}"${gmUi.xpTarget === p.slotId ? " selected" : ""}>${esc(p.st.name || "Unnamed")}${p.slot.playerLabel ? ` (${esc(p.slot.playerLabel)})` : ""}</option>`).join("");
-    const xpAwardBar = activeParty.length ? `<div class="box gm-xp-award-bar">
-      <div class="gm-xp-award-head"><b>Award Experience Points (XP)</b> <span class="small muted">Immediately pushes to each player's account &amp; audit log.</span></div>
-      <div class="row">
+    const xpAwardOpen = !gmUi.collapsedCards["box:xp-award"];
+    const xpAwardBar = activeParty.length ? `<details class="box gm-xp-award-bar gm-collapse-box" data-gm-card="box:xp-award"${xpAwardOpen ? " open" : ""}>
+      <summary class="gm-collapse-summary"><span class="gm-xp-award-head"><b>Award Experience Points (XP)</b> <span class="small muted">Immediately pushes to each player's account &amp; audit log.</span></span></summary>
+      <div class="row gm-collapse-body">
         <label>Recipient <select data-gm="xpTarget">${targetOpts}</select></label>
         <label>XP <input type="number" class="num" min="1" step="5" data-gm="xpAmount" value="${esc(gmUi.xpAmount)}"></label>
         <label class="grow">Reason / Note <input type="text" data-gm="xpNote" value="${esc(gmUi.xpNote)}" placeholder="e.g. Session 4 — Jungle Ambush"></label>
         ${btn("gmAwardXp", "+ Award XP", "", "primary")}
       </div>
-    </div>` : "";
+    </details>` : "";
     return `<h1>GM View — XP &amp; Audit</h1>${topBar}${xpAwardBar}
       ${activeParty.length ? `<div class="gm-grid">${activeParty.map(renderGmXpCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from joined players yet. Click <b>↻ Sync Party</b>.</p></div>`}`;
   }
@@ -2585,7 +2866,7 @@ function viewGmApp() {
 }
 
 /* ---------- render ---------- */
-const VIEWS = { species: viewSpecies, career: viewCareer, chars: viewChars, skills: viewSkills, talents: viewTalents,
+const VIEWS = { species: viewSpecies, appearance: viewAppearance, career: viewCareer, chars: viewChars, skills: viewSkills, talents: viewTalents,
   magic: viewMagic, gear: viewGear, background: viewBackground, sheet: viewSheet, advance: viewAdvance, modifiers: viewModifiers };
 function magicStepOptional(st) {
   const M = magicProfile(st, derive(st));
@@ -2968,6 +3249,7 @@ function renderGlobalLookup() {
 function renderGlobalLookupIntoDom() {
   const el = document.getElementById("globalLookup");
   if (el) el.innerHTML = renderGlobalLookup();
+  renderMobileBottomNavIntoDom();
 }
 
 function stepNavMark(k) {
@@ -2991,7 +3273,7 @@ function isPastCreation(st) {
 }
 function defaultStepForCharacter(st) {
   if (isPastCreation(st)) return "sheet";
-  const order = ["species", "career", "chars", "skills", "talents", "background"];
+  const order = ["species", "appearance", "career", "chars", "skills", "talents", "background"];
   return order.find((k) => issues(st, k).length > 0) || "sheet";
 }
 function applySyncedActiveCharacter(st) {
@@ -3005,13 +3287,15 @@ function renderMobileBottomNavIntoDom() {
   const el = document.getElementById("mobileBottomNav");
   if (!el) return;
   if (appRole === "player") {
-    const inSetup = CREATION_STEPS.has(step) || step === "magic";
+    const searchOn = !!lookupFilter.open;
+    const inSetup = !searchOn && (CREATION_STEPS.has(step) || step === "magic");
+    const setupLocked = activeSetupLockState().locked;
     const items = [
-      { act: "go", arg: "sheet", icon: "📋", label: "Sheet", on: step === "sheet" },
-      { act: "go", arg: "advance", icon: "★", label: "XP", on: step === "advance" },
-      { act: "go", arg: "gear", icon: "🎒", label: "Gear", on: step === "gear" },
-      { act: "mobileSetup", arg: "", icon: "✎", label: "Setup", on: inSetup || navShowCompleted },
-      { act: "mobileSearch", arg: "", icon: "🔍", label: "Search", on: !!lookupFilter.open },
+      { act: "go", arg: "sheet", icon: "📋", label: "Sheet", on: !searchOn && step === "sheet" },
+      { act: "go", arg: "advance", icon: "★", label: "XP", on: !searchOn && step === "advance" },
+      { act: "go", arg: "gear", icon: "🎒", label: "Gear", on: !searchOn && step === "gear" },
+      { act: "mobileSetup", arg: "", icon: setupLocked ? "🔒" : "✎", label: "Setup", on: inSetup },
+      { act: "mobileSearch", arg: "", icon: "🔍", label: "Search", on: searchOn },
     ];
     el.innerHTML = items.map((it) =>
       `<button type="button" class="mbn-btn${it.on ? " active" : ""}" data-act="${it.act}" data-arg="${it.arg}"><span class="mbn-ico" aria-hidden="true">${it.icon}</span><span class="mbn-lbl">${it.label}</span></button>`
@@ -3096,12 +3380,14 @@ function render() {
   const toggleBtn = collapsible.length
     ? `<button type="button" class="step step-toggle" data-act="toggleNavDone"><span class="step-lbl">${navShowCompleted ? "▾ Hide done" : `✔ Creation (${collapsible.length}) ▸`}</span></button>`
     : "";
+  const setupLock = activeSetupLockState();
   const nav = toggleBtn + STEPS.map(([k, l]) => {
     const mark = stepNavMark(k);
+    const lockIco = setupLock.locked && LOCKABLE_SETUP_STEPS.has(k) ? `<span class="nav-lock" title="Locked by GM">🔒</span>` : "";
     const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
     const hiddenCls = isHidden(k) ? " step-hidden" : "";
     const sheetCls = k === "sheet" ? " step-sheet" : "";
-    return `${sep}<button class="step ${k === step ? "active" : ""}${hiddenCls}${sheetCls}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${mark}</button>`;
+    return `${sep}<button class="step ${k === step ? "active" : ""}${hiddenCls}${sheetCls}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${lockIco}${mark}</button>`;
   }).join("");
   const visibleSteps = STEPS.filter(([k]) => !isHidden(k));
   const idx = visibleSteps.findIndex(([k]) => k === step);
@@ -3114,9 +3400,29 @@ function render() {
   renderModalIntoDom();
   renderToastIntoDom();
   document.getElementById("nav").innerHTML = nav;
-  document.getElementById("main").innerHTML = VIEWS[step]()
+  let bodyHtml = VIEWS[step]();
+  if (LOCKABLE_SETUP_STEPS.has(step) && step !== "appearance" && (setupLock.locked || setupLock.mode === "gm-unlocked")) {
+    const banner = renderSetupLockBanner(setupLock);
+    const m = bodyHtml.match(/^(\s*<h1[^>]*>[\s\S]*?<\/h1>)([\s\S]*)$/i);
+    if (m) {
+      bodyHtml = setupLock.locked
+        ? `${m[1]}${banner}<div class="setup-locked-body" data-setup-locked="1">${m[2]}</div>`
+        : `${m[1]}${banner}${m[2]}`;
+    } else if (setupLock.locked) {
+      bodyHtml = `${banner}<div class="setup-locked-body" data-setup-locked="1">${bodyHtml}</div>`;
+    } else {
+      bodyHtml = `${banner}${bodyHtml}`;
+    }
+  }
+  const mainEl = document.getElementById("main");
+  mainEl.innerHTML = bodyHtml
     + (stepIssues.length ? `<div class="box issues">${stepIssues.map((i) => `<p class="warn">• ${esc(i)}</p>`).join("")}</div>` : "")
     + `<div class="pager no-print">${idx > 0 ? btn("go", "← Back", visibleSteps[idx - 1][0]) : ""}${idx >= 0 && idx < visibleSteps.length - 1 ? btn("go", "Next →", visibleSteps[idx + 1][0], "primary") : ""}</div>`;
+  if (mainEl && typeof mainEl.querySelectorAll === "function") {
+    mainEl.querySelectorAll('[data-setup-locked="1"] button, [data-setup-locked="1"] input, [data-setup-locked="1"] select, [data-setup-locked="1"] textarea').forEach((n) => {
+      n.disabled = true;
+    });
+  }
   centerActiveStep();
   updateGmPolling();
   save();
@@ -3146,7 +3452,14 @@ function resetSpeciesDependent() {
   resetCareerDependent();
 }
 const ACTIONS = {
-  go: (k) => { step = k; safeSessionSet(STEP_KEY, k); window.scrollTo(0, 0); },
+  go: (k) => {
+    step = k;
+    safeSessionSet(STEP_KEY, k);
+    lookupFilter.open = false;
+    lookupFilter.q = "";
+    if (!CREATION_STEPS.has(k) && k !== "magic") navShowCompleted = false;
+    window.scrollTo(0, 0);
+  },
   rollSpecies: () => { S.speciesRoll = d100(); },
   keepSpecies: () => { const id = speciesFromRoll(S.speciesRoll); if (S.species !== id) resetSpeciesDependent(); S.species = id; S.speciesMode = "first"; },
   chooseSpecies: (id) => { if (S.species !== id) resetSpeciesDependent(); S.species = id; S.speciesMode = "choose"; },
@@ -3159,6 +3472,14 @@ const ACTIONS = {
   },
   rollEyes: () => { S.appearance.eyes = pick(SPECIES[S.species].eyes); },
   rollHair: () => { S.appearance.hair = pick(SPECIES[S.species].hair); },
+  rollAllAppearance: () => {
+    if (!SPECIES[S.species]) return;
+    ACTIONS.randomName();
+    ACTIONS.rollAge();
+    ACTIONS.rollHeight();
+    ACTIONS.rollEyes();
+    ACTIONS.rollHair();
+  },
   rollCareer: () => { if (!S.careerRolls.length) { S.careerRolls = [d100()]; } },
   keepCareer: () => { const n = careerFromRoll(S.species, S.careerRolls[0]); resetCareerDependent(); S.career = n; S.careerMode = "first"; S.ticks = 0; },
   rollCareer2: () => {
@@ -3369,8 +3690,18 @@ const ACTIONS = {
     const p = trappingsPrefs();
     if (key in p) { p[key] = !p[key]; saveTrappingsPrefs(p); }
   },
-  buyItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: g.price, enc: g.enc }); },
-  lootItem: (gi) => { const g = gearIndex()[+gi]; S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true }); },
+  buyItem: (gi) => {
+    const g = gearIndex()[+gi];
+    if (!g) return;
+    S.inventory.push({ name: g.name, price: g.price, enc: g.enc });
+    showToast(`Bought ${g.name} (${g.priceText})`, "ok");
+  },
+  lootItem: (gi) => {
+    const g = gearIndex()[+gi];
+    if (!g) return;
+    S.inventory.push({ name: g.name, price: 0, enc: g.enc, loot: true });
+    showToast(`Looted ${g.name}`, "ok");
+  },
   toggleNavDone: () => { navShowCompleted = !navShowCompleted; },
   toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
   rosterOpen: (id) => {
@@ -3571,22 +3902,23 @@ const ACTIONS = {
   },
   sheetSkillTrained: () => { sheetUi.trainedOnly = !sheetUi.trainedOnly; },
   mobileSetup: () => {
+    lookupFilter.open = false;
+    lookupFilter.q = "";
     const inSetup = CREATION_STEPS.has(step) || step === "magic";
-    if (inSetup && isPastCreation(S)) {
-      navShowCompleted = !navShowCompleted;
-    } else {
-      navShowCompleted = true;
-      if (!inSetup) {
-        const order = ["species", "career", "chars", "skills", "talents", "background"];
-        step = order.find((k) => issues(S, k).length > 0) || "species";
-        safeSessionSet(STEP_KEY, step);
-        window.scrollTo(0, 0);
-      }
+    navShowCompleted = true;
+    if (!inSetup) {
+      const order = ["species", "appearance", "career", "chars", "skills", "talents", "background"];
+      step = order.find((k) => issues(S, k).length > 0) || "species";
+      safeSessionSet(STEP_KEY, step);
+      window.scrollTo(0, 0);
     }
   },
   mobileSearch: () => {
-    lookupFilter.open = !lookupFilter.open;
-    if (lookupFilter.open) {
+    const isOpen = !!lookupFilter.open || (lookupFilter.q || "").trim().length > 0;
+    lookupFilter.open = !isOpen;
+    if (!lookupFilter.open) {
+      lookupFilter.q = "";
+    } else {
       window.scrollTo(0, 0);
       setTimeout(() => {
         const n = document.querySelector(`[data-lookup="q"]`);
@@ -3594,7 +3926,20 @@ const ACTIONS = {
       }, 40);
     }
   },
+  shopTab: (t) => { shopFilter.tab = ["market", "owned", "purse"].includes(t) ? t : "market"; },
   shopCat: (cat) => { shopFilter.cat = cat; shopFilter.table = ""; shopFilter.all = false; },
+  shopAffordable: () => { shopFilter.affordable = !shopFilter.affordable; shopFilter.all = false; },
+  shopToggleCustom: () => { shopFilter.customOpen = !shopFilter.customOpen; },
+  shopCashMode: (m) => { shopFilter.cashMode = m === "loss" ? "loss" : "add"; },
+  gearToggleNote: (key) => {
+    shopFilter.noteKey = shopFilter.noteKey === key ? "" : key;
+    if (shopFilter.noteKey) {
+      setTimeout(() => {
+        const inp = document.querySelector(`.gear-note-edit input[data-item-note]`);
+        if (inp && inp.focus) inp.focus();
+      }, 20);
+    }
+  },
   shopShowAll: () => { shopFilter.all = true; },
   sellItem: (i) => { returnBuyItem(S, +i); },
   discardGear: (key) => {
@@ -3633,6 +3978,8 @@ const ACTIONS = {
     S._customWeaponGroup = ""; S._customReach = ""; S._customRange = "";
     S._customDamage = ""; S._customQualities = "";
     S._customLocations = ""; S._customAp = ""; S._customPenalty = "";
+    shopFilter.customOpen = false;
+    showToast(`Added custom item "${name}"`, "ok");
   },
   addMoney: () => {
     const gc = +S._addGC || 0; const ss = +S._addSS || 0; const dd = +S._addDD || 0;
@@ -4038,6 +4385,11 @@ const ACTIONS = {
     gmUi.tab = ["overview", "party", "xp", "combat", "corruption", "vaults"].includes(tab) ? tab : "overview";
     gmUi.inspectSlotId = null;
   },
+  gmToggleAllCards: (tab) => {
+    const active = gmPartyRows().filter((p) => p.st && p.D);
+    const allMin = active.every((p) => !!gmUi.collapsedCards[`${tab}:${p.slotId}`]);
+    active.forEach((p) => { gmUi.collapsedCards[`${tab}:${p.slotId}`] = !allMin; });
+  },
   gmRemoveVault: (slotId) => {
     if (!confirm("Remove this character from the campaign? (The player's own character data is NOT deleted.)")) return;
     gmRemovePlayerVault(slotId).then(() => {
@@ -4347,6 +4699,93 @@ const ACTIONS = {
       render();
     });
   },
+  playerRequestUnlock: () => {
+    const reason = (setupLockUi.reason || "").trim();
+    if (!reason) { showToast("Enter a short reason for your GM first.", "error"); return; }
+    const cid = rosterActiveId();
+    setupLockUi.busy = true;
+    render();
+    playerRequestSetupUnlock(cid, reason).then(() => {
+      setupLockUi.busy = false;
+      setupLockUi.reason = "";
+      showToast("Unlock request sent to your GM.", "ok");
+      render();
+    }).catch((err) => {
+      setupLockUi.busy = false;
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
+  playerCancelUnlock: () => {
+    const cid = rosterActiveId();
+    setupLockUi.busy = true;
+    render();
+    playerCancelSetupUnlockRequest(cid).then(() => {
+      setupLockUi.busy = false;
+      showToast("Unlock request cancelled.", "info");
+      render();
+    }).catch((err) => {
+      setupLockUi.busy = false;
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
+  gmLockSetup: (slotId) => {
+    gmSetCharSetupLock(slotId, true, "").then(() => {
+      showToast("Character setup locked.", "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Lock failed: ${err.message || err}`, "error");
+      render();
+    });
+  },
+  gmUnlockSetup: (slotId) => {
+    gmSetCharSetupLock(slotId, false, "Unlocked by GM").then(() => {
+      showToast("Character setup unlocked for edits.", "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Unlock failed: ${err.message || err}`, "error");
+      render();
+    });
+  },
+  gmApproveUnlock: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    const reason = row?.slot?.unlockRequest?.reason || "Approved by GM";
+    gmSetCharSetupLock(slotId, false, reason).then(() => {
+      showToast(`Approved & unlocked setup for ${row?.st?.name || "character"}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Approve failed: ${err.message || err}`, "error");
+      render();
+    });
+  },
+  gmDenyUnlock: (slotId) => {
+    gmDenySetupUnlockRequest(slotId, "").then(() => {
+      showToast("Unlock request declined.", "info");
+      render();
+    }).catch((err) => {
+      showToast(`Decline failed: ${err.message || err}`, "error");
+      render();
+    });
+  },
+  gmLockAllSetup: () => {
+    gmBulkSetSetupLock(true, "Party setup locked by GM").then(() => {
+      showToast("Locked setup for all campaign characters.", "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Bulk lock failed: ${err.message || err}`, "error");
+      render();
+    });
+  },
+  gmUnlockAllSetup: () => {
+    gmBulkSetSetupLock(false, "Party setup unlocked by GM").then(() => {
+      showToast("Unlocked setup for all campaign characters.", "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Bulk unlock failed: ${err.message || err}`, "error");
+      render();
+    });
+  },
 };
 function bytesToBase64(bytes) {
   let bin = "";
@@ -4382,10 +4821,11 @@ document.addEventListener("click", (ev) => {
   }
   if (!ev.target.closest("header .actions")) setMenuOpen(false);
   if (!el || el.tagName === "SELECT") return;
-  if (el.disabled) return;
+  if (el.disabled || el.closest('[data-setup-locked="1"]')) return;
   const fn = ACTIONS[el.dataset.act];
   if (!fn) return;
   if (el.closest("header .actions")) setMenuOpen(false);
+  if (el.closest("summary")) ev.preventDefault();
   fn(el.dataset.arg, el);
   render();
 });
@@ -4433,6 +4873,17 @@ function applyBind(el) {
   if (el.dataset.bind.startsWith("careerSkillChoice") || el.dataset.bind.startsWith("speciesSkills")) onCareerSkillChoiceChanged();
 }
 document.addEventListener("toggle", (ev) => {
+  const gmKey = ev.target?.dataset?.gmCard;
+  if (gmKey) {
+    gmUi.collapsedCards[gmKey] = !ev.target.open;
+    const togAll = document.querySelector('button[data-act="gmToggleAllCards"]');
+    if (togAll) {
+      const cards = Array.from(document.querySelectorAll("details.gm-char-card"));
+      const allMin = cards.length > 0 && cards.every((c) => !c.open);
+      togAll.textContent = allMin ? "▾ Expand All" : "▸ Minimize All";
+    }
+    return;
+  }
   const key = ev.target?.dataset?.ui;
   if (!key) return;
   const st = uiOpenState();
@@ -4500,6 +4951,11 @@ document.addEventListener("input", (ev) => {
     advEditXp[el.dataset.advXp] = el.value;
     return;
   }
+  if (el.closest('[data-setup-locked="1"]')) return;
+  if (el.dataset.unlockReason !== undefined) {
+    setupLockUi.reason = el.value;
+    return;
+  }
   if (el.dataset.sheetSk === "q") {
     sheetUi.skillQ = el.value;
     const pos = el.selectionStart;
@@ -4539,6 +4995,7 @@ document.addEventListener("input", (ev) => {
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;
+  if (el.closest('[data-setup-locked="1"]')) return;
   if (el.dataset.shop === "table") { shopFilter.table = el.value; shopFilter.cat = "All"; shopFilter.all = false; render(); return; }
   if (el.dataset.gm) { gmUi[el.dataset.gm] = el.value; return; }
   if (el.dataset.gmCorrF) {

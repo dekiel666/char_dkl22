@@ -927,19 +927,34 @@ function fromCampaignDoc(doc) {
   };
 }
 
+function parseJsonMap(raw) {
+  if (!raw || typeof raw !== "string") return {};
+  try {
+    const obj = JSON.parse(raw);
+    return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : {};
+  } catch { return {}; }
+}
+
 function toMemberDoc(m) {
   const cleanIds = [...new Set((Array.isArray(m.charIds) ? m.charIds : (m.charId ? [m.charId] : []))
     .filter((id) => typeof id === "string" && /^[a-zA-Z0-9_-]{8,40}$/.test(id)))].slice(0, 10);
-  return {
-    fields: {
-      uid: fsStr(String(m.uid || "")),
-      playerLabel: fsStr(String(m.playerLabel || "").slice(0, 60)),
-      charIds: fsStrArr(cleanIds),
-      inviteCode: fsStr(String(m.inviteCode || "")),
-      joinedAt: fsInt(m.joinedAt || Date.now()),
-      updatedAt: fsInt(m.updatedAt || Date.now()),
-    },
+  const fields = {
+    uid: fsStr(String(m.uid || "")),
+    playerLabel: fsStr(String(m.playerLabel || "").slice(0, 60)),
+    charIds: fsStrArr(cleanIds),
+    inviteCode: fsStr(String(m.inviteCode || "")),
+    joinedAt: fsInt(m.joinedAt || Date.now()),
+    updatedAt: fsInt(m.updatedAt || Date.now()),
   };
+  const locksStr = typeof m.setupLocksRaw === "string"
+    ? m.setupLocksRaw
+    : (m.setupLocks && typeof m.setupLocks === "object" && Object.keys(m.setupLocks).length ? JSON.stringify(m.setupLocks) : "");
+  if (locksStr) fields.setupLocks = fsStr(locksStr.slice(0, 8000));
+  const reqStr = typeof m.unlockRequestsRaw === "string"
+    ? m.unlockRequestsRaw
+    : (m.unlockRequests && typeof m.unlockRequests === "object" && Object.keys(m.unlockRequests).length ? JSON.stringify(m.unlockRequests) : "");
+  if (reqStr) fields.unlockRequests = fsStr(reqStr.slice(0, 4000));
+  return { fields };
 }
 
 function fromMemberDoc(doc) {
@@ -951,6 +966,8 @@ function fromMemberDoc(doc) {
     const legacy = readFsStr(f, "charId");
     if (legacy) charIds = [legacy];
   }
+  const setupLocksRaw = readFsStr(f, "setupLocks");
+  const unlockRequestsRaw = readFsStr(f, "unlockRequests");
   return {
     uid,
     slotId: uid,
@@ -960,6 +977,10 @@ function fromMemberDoc(doc) {
     inviteCode: readFsStr(f, "inviteCode"),
     joinedAt: readFsInt(f, "joinedAt") || 1,
     updatedAt: readFsInt(f, "updatedAt") || 1,
+    setupLocksRaw,
+    setupLocks: parseJsonMap(setupLocksRaw),
+    unlockRequestsRaw,
+    unlockRequests: parseJsonMap(unlockRequestsRaw),
   };
 }
 
@@ -1219,6 +1240,8 @@ async function syncPlayerCampaigns() {
       inviteCode: c.inviteCode,
       charIds: mem?.charIds || [],
       playerLabel: mem?.playerLabel || user.displayName || "",
+      setupLocks: mem?.setupLocks || {},
+      unlockRequests: mem?.unlockRequests || {},
     });
   }
   savePlayerJoinedCampaigns(out);
@@ -1269,7 +1292,7 @@ async function playerJoinCampaign(rawCode, charId, playerLabel = "") {
 
   const nextCharIds = [...new Set([...(existingMember?.charIds || []), ...(chosenCharId ? [chosenCharId] : [])])].slice(0, 10);
 
-  // 1. Create or update member slot (proves knowledge of inviteCode on create)
+  // 1. Create or update member slot (proves knowledge of inviteCode on create; preserves GM setupLocks on update)
   const memberPayload = toMemberDoc({
     uid: user.uid,
     playerLabel: label,
@@ -1277,6 +1300,8 @@ async function playerJoinCampaign(rawCode, charId, playerLabel = "") {
     inviteCode: existingMember ? existingMember.inviteCode : code,
     joinedAt: existingMember ? existingMember.joinedAt : now,
     updatedAt: now,
+    setupLocksRaw: existingMember ? existingMember.setupLocksRaw : "",
+    unlockRequestsRaw: existingMember ? existingMember.unlockRequestsRaw : "",
   });
   const mRes = await authFetch(memberUrl, {
     method: "PATCH",
@@ -1369,6 +1394,83 @@ async function playerToggleCampaignChar(campaignId, charId, shouldLink) {
   if (!pRes.ok) throw new Error(`Could not update campaign characters (HTTP ${pRes.status})`);
   await setSingleCharacterCampaignId(charId, shouldLink ? campaignId : "");
   await syncPlayerCampaigns();
+}
+
+function getPlayerCharCampaignLockInfo(charId) {
+  if (!charId) return null;
+  const roster = loadRoster();
+  const cid = roster.chars[charId]?.campaignId || "";
+  if (!cid) return null;
+  const joined = loadPlayerJoinedCampaigns();
+  const cmp = joined.find((c) => c.campaignId === cid);
+  return {
+    campaignId: cid,
+    campaignName: cmp?.name || "Campaign",
+    gmName: cmp?.gmName || "GM",
+    setupLock: cmp?.setupLocks?.[charId] || null,
+    unlockRequest: cmp?.unlockRequests?.[charId] || null,
+  };
+}
+
+async function playerRequestSetupUnlock(charId, reason) {
+  const user = getAuthUser();
+  if (!user) throw new Error("Sign in first.");
+  const info = getPlayerCharCampaignLockInfo(charId);
+  if (!info) throw new Error("Character is not linked to a campaign.");
+  const cleanReason = String(reason || "").trim().slice(0, 200);
+  if (!cleanReason) throw new Error("Please enter a short reason for your GM.");
+  const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(info.campaignId)}/members/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`;
+  const getRes = await authFetch(memberUrl);
+  if (!getRes.ok) throw new Error(`Could not read campaign membership (HTTP ${getRes.status})`);
+  const cur = fromMemberDoc(await getRes.json());
+  if (!cur) throw new Error("Campaign membership not found.");
+  const reqs = Object.assign({}, cur.unlockRequests || {});
+  reqs[charId] = { status: "pending", reason: cleanReason, at: Date.now() };
+  cur.unlockRequests = reqs;
+  cur.unlockRequestsRaw = JSON.stringify(reqs);
+  cur.updatedAt = Date.now();
+  const pRes = await authFetch(memberUrl, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toMemberDoc(cur)),
+  });
+  if (!pRes.ok) throw new Error(`Could not send unlock request (HTTP ${pRes.status})`);
+  const joined = loadPlayerJoinedCampaigns();
+  const hit = joined.find((c) => c.campaignId === info.campaignId);
+  if (hit) {
+    hit.unlockRequests = reqs;
+    savePlayerJoinedCampaigns(joined);
+  }
+  return reqs[charId];
+}
+
+async function playerCancelSetupUnlockRequest(charId) {
+  const user = getAuthUser();
+  if (!user) throw new Error("Sign in first.");
+  const info = getPlayerCharCampaignLockInfo(charId);
+  if (!info) return;
+  const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(info.campaignId)}/members/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`;
+  const getRes = await authFetch(memberUrl);
+  if (!getRes.ok) throw new Error(`Could not read campaign membership (HTTP ${getRes.status})`);
+  const cur = fromMemberDoc(await getRes.json());
+  if (!cur) return;
+  const reqs = Object.assign({}, cur.unlockRequests || {});
+  delete reqs[charId];
+  cur.unlockRequests = reqs;
+  cur.unlockRequestsRaw = Object.keys(reqs).length ? JSON.stringify(reqs) : "";
+  cur.updatedAt = Date.now();
+  const pRes = await authFetch(memberUrl, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toMemberDoc(cur)),
+  });
+  if (!pRes.ok) throw new Error(`Could not cancel unlock request (HTTP ${pRes.status})`);
+  const joined = loadPlayerJoinedCampaigns();
+  const hit = joined.find((c) => c.campaignId === info.campaignId);
+  if (hit) {
+    hit.unlockRequests = reqs;
+    savePlayerJoinedCampaigns(joined);
+  }
 }
 
 async function playerLeaveCampaign(campaignId) {
@@ -1545,6 +1647,8 @@ async function fetchCampaignMembersWithChars(cmp) {
         inviteCode: m.inviteCode,
         joinedAt: m.joinedAt,
         updatedAt: m.updatedAt,
+        setupLock: (m.setupLocks && m.setupLocks[cid]) || null,
+        unlockRequest: (m.unlockRequests && m.unlockRequests[cid]) || null,
         chars: [],
       });
     });
@@ -1958,6 +2062,152 @@ async function gmSaveSlotCharacter(slotId, charId, stateObj) {
     }
   }
   return updated;
+}
+
+async function gmSetCharSetupLock(slotId, locked, reason = "") {
+  const cmp = getActiveGmCampaign();
+  if (!cmp || !isSignedIn()) throw new Error("No active campaign.");
+  const party = (cmp.party || []).slice();
+  const slot = party.find((s) => s.slotId === slotId);
+  if (!slot || !slot.charId) throw new Error("Character slot not found.");
+  const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/members/${encodeURIComponent(slot.uid)}?key=${FIREBASE_API_KEY}`;
+  const getRes = await authFetch(memberUrl);
+  if (!getRes.ok) throw new Error(`Could not read member record (HTTP ${getRes.status})`);
+  const cur = fromMemberDoc(await getRes.json());
+  if (!cur) throw new Error("Member record not found.");
+  const cleanReason = String(reason || "").trim().slice(0, 200);
+  const locks = Object.assign({}, cur.setupLocks || {});
+  locks[slot.charId] = { locked: !!locked, reason: cleanReason, by: cmp.gmName || "GM", at: Date.now() };
+  const reqs = Object.assign({}, cur.unlockRequests || {});
+  delete reqs[slot.charId];
+  cur.setupLocks = locks;
+  cur.setupLocksRaw = JSON.stringify(locks);
+  cur.unlockRequests = reqs;
+  cur.unlockRequestsRaw = Object.keys(reqs).length ? JSON.stringify(reqs) : "";
+  cur.updatedAt = Date.now();
+  const pRes = await authFetch(memberUrl, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toMemberDoc(cur)),
+  });
+  if (!pRes.ok) throw new Error(`Failed to update setup lock (HTTP ${pRes.status})`);
+  slot.setupLock = locks[slot.charId];
+  slot.unlockRequest = null;
+  updateActiveGmCampaign((c) => { c.party = party; }, { syncSecrets: false });
+  // Append transparent audit trail entry to the character's log (0 XP impact)
+  const ch = (slot.chars || []).find((c) => c.id === slot.charId) || slot.chars?.[0];
+  if (ch?.data) {
+    try {
+      const st = migrateState(JSON.parse(ch.data));
+      st.xp = st.xp || { total: 0, spent: 0, log: [] };
+      st.xp.log = Array.isArray(st.xp.log) ? st.xp.log : [];
+      st.xp.log.push({
+        type: "setup",
+        source: "gm",
+        label: `${locked ? "Setup locked by GM" : "Setup unlocked by GM"}${cleanReason ? ` — ${cleanReason}` : ""}`,
+        cost: 0,
+        award: 0,
+        ts: Date.now(),
+      });
+      await gmSaveSlotCharacter(slotId, slot.charId, st).catch(() => {});
+    } catch { /* ignore audit write failure */ }
+  }
+  // Mirror into local player joined-campaigns cache if GM is also the player
+  const me = getAuthUser();
+  if (me && me.uid === slot.uid) {
+    const joined = loadPlayerJoinedCampaigns();
+    const hit = joined.find((c) => c.campaignId === cmp.id);
+    if (hit) {
+      hit.setupLocks = locks;
+      hit.unlockRequests = reqs;
+      savePlayerJoinedCampaigns(joined);
+    }
+  }
+  return locks[slot.charId];
+}
+
+async function gmDenySetupUnlockRequest(slotId, denyReason = "") {
+  const cmp = getActiveGmCampaign();
+  if (!cmp || !isSignedIn()) throw new Error("No active campaign.");
+  const party = (cmp.party || []).slice();
+  const slot = party.find((s) => s.slotId === slotId);
+  if (!slot || !slot.charId) throw new Error("Character slot not found.");
+  const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/members/${encodeURIComponent(slot.uid)}?key=${FIREBASE_API_KEY}`;
+  const getRes = await authFetch(memberUrl);
+  if (!getRes.ok) throw new Error(`Could not read member record (HTTP ${getRes.status})`);
+  const cur = fromMemberDoc(await getRes.json());
+  if (!cur) throw new Error("Member record not found.");
+  const reqs = Object.assign({}, cur.unlockRequests || {});
+  const prev = reqs[slot.charId] || {};
+  const cleanReason = String(denyReason || "").trim().slice(0, 200);
+  reqs[slot.charId] = {
+    status: "denied",
+    reason: prev.reason || "",
+    at: prev.at || Date.now(),
+    deniedReason: cleanReason,
+    deniedAt: Date.now(),
+  };
+  cur.unlockRequests = reqs;
+  cur.unlockRequestsRaw = JSON.stringify(reqs);
+  cur.updatedAt = Date.now();
+  const pRes = await authFetch(memberUrl, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toMemberDoc(cur)),
+  });
+  if (!pRes.ok) throw new Error(`Failed to deny unlock request (HTTP ${pRes.status})`);
+  slot.unlockRequest = reqs[slot.charId];
+  updateActiveGmCampaign((c) => { c.party = party; }, { syncSecrets: false });
+  const me = getAuthUser();
+  if (me && me.uid === slot.uid) {
+    const joined = loadPlayerJoinedCampaigns();
+    const hit = joined.find((c) => c.campaignId === cmp.id);
+    if (hit) {
+      hit.unlockRequests = reqs;
+      savePlayerJoinedCampaigns(joined);
+    }
+  }
+  return reqs[slot.charId];
+}
+
+async function gmBulkSetSetupLock(locked, reason = "") {
+  const cmp = getActiveGmCampaign();
+  if (!cmp || !isSignedIn()) throw new Error("No active campaign.");
+  const party = (cmp.party || []).slice();
+  const byUid = new Map();
+  party.forEach((s) => {
+    if (!s.uid || !s.charId) return;
+    if (!byUid.has(s.uid)) byUid.set(s.uid, []);
+    byUid.get(s.uid).push(s);
+  });
+  const cleanReason = String(reason || "").trim().slice(0, 200);
+  const now = Date.now();
+  await Promise.all([...byUid.entries()].map(async ([uid, slots]) => {
+    const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/members/${encodeURIComponent(uid)}?key=${FIREBASE_API_KEY}`;
+    const getRes = await authFetch(memberUrl);
+    if (!getRes.ok) return;
+    const cur = fromMemberDoc(await getRes.json());
+    if (!cur) return;
+    const locks = Object.assign({}, cur.setupLocks || {});
+    const reqs = Object.assign({}, cur.unlockRequests || {});
+    slots.forEach((s) => {
+      locks[s.charId] = { locked: !!locked, reason: cleanReason, by: cmp.gmName || "GM", at: now };
+      delete reqs[s.charId];
+      s.setupLock = locks[s.charId];
+      s.unlockRequest = null;
+    });
+    cur.setupLocks = locks;
+    cur.setupLocksRaw = JSON.stringify(locks);
+    cur.unlockRequests = reqs;
+    cur.unlockRequestsRaw = Object.keys(reqs).length ? JSON.stringify(reqs) : "";
+    cur.updatedAt = now;
+    await authFetch(memberUrl, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(toMemberDoc(cur)),
+    });
+  }));
+  updateActiveGmCampaign((c) => { c.party = party; }, { syncSecrets: false });
 }
 
 function updateSyncUiOnly() {
