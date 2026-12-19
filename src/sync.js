@@ -955,11 +955,13 @@ function fromCampaignDoc(doc) {
 }
 
 function toMemberDoc(m) {
+  const cleanIds = [...new Set((Array.isArray(m.charIds) ? m.charIds : (m.charId ? [m.charId] : []))
+    .filter((id) => typeof id === "string" && /^[a-zA-Z0-9_-]{8,40}$/.test(id)))].slice(0, 10);
   return {
     fields: {
       uid: fsStr(String(m.uid || "")),
       playerLabel: fsStr(String(m.playerLabel || "").slice(0, 60)),
-      charId: fsStr(String(m.charId || "")),
+      charIds: fsStrArr(cleanIds),
       inviteCode: fsStr(String(m.inviteCode || "")),
       joinedAt: fsInt(m.joinedAt || Date.now()),
       updatedAt: fsInt(m.updatedAt || Date.now()),
@@ -971,13 +973,17 @@ function fromMemberDoc(doc) {
   const f = doc?.fields || {};
   const uid = readFsStr(f, "uid") || String(doc?.name || "").split("/").pop();
   if (!uid) return null;
+  let charIds = readFsStrArr(f, "charIds");
+  if (!charIds.length) {
+    const legacy = readFsStr(f, "charId");
+    if (legacy) charIds = [legacy];
+  }
   return {
     uid,
     slotId: uid,
     memberUid: uid,
     playerLabel: readFsStr(f, "playerLabel"),
-    charId: readFsStr(f, "charId"),
-    selectedCharId: readFsStr(f, "charId") || null,
+    charIds,
     inviteCode: readFsStr(f, "inviteCode"),
     joinedAt: readFsInt(f, "joinedAt") || 1,
     updatedAt: readFsInt(f, "updatedAt") || 1,
@@ -1238,7 +1244,7 @@ async function syncPlayerCampaigns() {
       name: c.name,
       gmName: c.gmName,
       inviteCode: c.inviteCode,
-      charId: mem?.charId || "",
+      charIds: mem?.charIds || [],
       playerLabel: mem?.playerLabel || user.displayName || "",
     });
   }
@@ -1246,28 +1252,15 @@ async function syncPlayerCampaigns() {
   return out;
 }
 
-async function setCharacterCampaignLink(charId, campaignId) {
+async function setSingleCharacterCampaignId(charId, campaignId) {
   const roster = loadRoster();
-  const changed = [];
-  if (campaignId) {
-    // Unlink any other character currently linked to the same campaign
-    Object.values(roster.chars).forEach((c) => {
-      if (!c.deleted && c.id !== charId && c.campaignId === campaignId) {
-        c.campaignId = "";
-        c.updatedAt = Date.now();
-        c.dirty = true;
-        changed.push(c.id);
-      }
-    });
-  }
-  if (charId && roster.chars[charId] && !roster.chars[charId].deleted) {
-    roster.chars[charId].campaignId = campaignId || "";
-    roster.chars[charId].updatedAt = Date.now();
-    roster.chars[charId].dirty = true;
-    changed.push(charId);
-  }
+  if (!charId || !roster.chars[charId] || roster.chars[charId].deleted) return;
+  if ((roster.chars[charId].campaignId || "") === (campaignId || "")) return;
+  roster.chars[charId].campaignId = campaignId || "";
+  roster.chars[charId].updatedAt = Date.now();
+  roster.chars[charId].dirty = true;
   saveRoster(roster);
-  for (const id of [...new Set(changed)]) await pushSingleUserChar(id);
+  await pushSingleUserChar(charId);
 }
 
 async function playerJoinCampaign(rawCode, charId, playerLabel = "") {
@@ -1294,11 +1287,20 @@ async function playerJoinCampaign(rawCode, charId, playerLabel = "") {
     if (checkRes.ok) existingMember = fromMemberDoc(await checkRes.json());
   } catch { /* not yet member */ }
 
+  // If chosen character was linked to a different campaign, cleanly remove it from that old campaign's member charIds
+  const roster = loadRoster();
+  const prevCmpId = chosenCharId ? (roster.chars[chosenCharId]?.campaignId || "") : "";
+  if (prevCmpId && prevCmpId !== cid) {
+    await removeCharFromMemberDoc(prevCmpId, user.uid, chosenCharId).catch(() => {});
+  }
+
+  const nextCharIds = [...new Set([...(existingMember?.charIds || []), ...(chosenCharId ? [chosenCharId] : [])])].slice(0, 10);
+
   // 1. Create or update member slot (proves knowledge of inviteCode on create)
   const memberPayload = toMemberDoc({
     uid: user.uid,
     playerLabel: label,
-    charId: chosenCharId,
+    charIds: nextCharIds,
     inviteCode: existingMember ? existingMember.inviteCode : code,
     joinedAt: existingMember ? existingMember.joinedAt : now,
     updatedAt: now,
@@ -1340,36 +1342,66 @@ async function playerJoinCampaign(rawCode, charId, playerLabel = "") {
     if (!cRes.ok) throw new Error(`Could not join campaign (HTTP ${cRes.status})`);
   }
 
-  // 3. Link chosen character so GM gets mutual-consent access to it
-  if (chosenCharId) await setCharacterCampaignLink(chosenCharId, cid);
+  // 3. Link chosen character so GM gets mutual-consent access to it (keeping any other already-linked chars!)
+  if (chosenCharId) await setSingleCharacterCampaignId(chosenCharId, cid);
   await syncPlayerCampaigns();
   return inv;
 }
 
-async function playerSwitchCampaignChar(campaignId, newCharId) {
+async function removeCharFromMemberDoc(campaignId, uid, charId) {
+  const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/members/${encodeURIComponent(uid)}?key=${FIREBASE_API_KEY}`;
+  const getRes = await authFetch(memberUrl);
+  if (!getRes.ok) return;
+  const cur = fromMemberDoc(await getRes.json());
+  if (!cur) return;
+  const nextIds = (cur.charIds || []).filter((id) => id !== charId);
+  if (nextIds.length === (cur.charIds || []).length) return;
+  cur.charIds = nextIds;
+  cur.updatedAt = Date.now();
+  await authFetch(memberUrl, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toMemberDoc(cur)),
+  });
+}
+
+async function playerToggleCampaignChar(campaignId, charId, shouldLink) {
   const user = getAuthUser();
-  if (!user || !campaignId) throw new Error("Sign in first.");
+  if (!user || !campaignId || !charId) throw new Error("Sign in first.");
   const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/members/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`;
   const getRes = await authFetch(memberUrl);
   if (!getRes.ok) throw new Error(`Could not read membership (HTTP ${getRes.status})`);
   const cur = fromMemberDoc(await getRes.json());
   if (!cur) throw new Error("Membership not found.");
-  cur.charId = newCharId || "";
+
+  if (shouldLink) {
+    if ((cur.charIds || []).length >= 10 && !cur.charIds.includes(charId)) {
+      throw new Error("Maximum 10 characters per account in one campaign.");
+    }
+    const roster = loadRoster();
+    const prevCmpId = roster.chars[charId]?.campaignId || "";
+    if (prevCmpId && prevCmpId !== campaignId) {
+      await removeCharFromMemberDoc(prevCmpId, user.uid, charId).catch(() => {});
+    }
+    cur.charIds = [...new Set([...(cur.charIds || []), charId])];
+  } else {
+    cur.charIds = (cur.charIds || []).filter((id) => id !== charId);
+  }
   cur.updatedAt = Date.now();
   const pRes = await authFetch(memberUrl, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(toMemberDoc(cur)),
   });
-  if (!pRes.ok) throw new Error(`Could not update linked character (HTTP ${pRes.status})`);
-  await setCharacterCampaignLink(newCharId, campaignId);
+  if (!pRes.ok) throw new Error(`Could not update campaign characters (HTTP ${pRes.status})`);
+  await setSingleCharacterCampaignId(charId, shouldLink ? campaignId : "");
   await syncPlayerCampaigns();
 }
 
 async function playerLeaveCampaign(campaignId) {
   const user = getAuthUser();
   if (!user || !campaignId) return;
-  // 1. Unlink any local character attached to this campaign
+  // 1. Unlink all local characters attached to this campaign
   const roster = loadRoster();
   const toUnlink = Object.values(roster.chars).filter((c) => !c.deleted && c.campaignId === campaignId).map((c) => c.id);
   for (const cid of toUnlink) {
@@ -1380,7 +1412,16 @@ async function playerLeaveCampaign(campaignId) {
   saveRoster(roster);
   for (const cid of toUnlink) await pushSingleUserChar(cid);
 
-  // 2. Remove self from campaigns/{id}.memberUids and .order
+  // 2. Remove self (uid + any uid:charId slot keys) from campaigns/{id}.memberUids and .order
+  const orderRemovals = [{ stringValue: user.uid }];
+  toUnlink.forEach((cid) => orderRemovals.push({ stringValue: `${user.uid}:${cid}` }));
+  const joinedEntry = loadPlayerJoinedCampaigns().find((j) => j.campaignId === campaignId);
+  (joinedEntry?.charIds || []).forEach((cid) => {
+    const k = `${user.uid}:${cid}`;
+    if (!orderRemovals.some((v) => v.stringValue === k)) orderRemovals.push({ stringValue: k });
+  });
+  orderRemovals.push({ stringValue: `${user.uid}:` });
+
   const commitUrl = `${FIRESTORE_ROOT}:commit?key=${FIREBASE_API_KEY}`;
   const docPath = `projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/campaigns/${campaignId}`;
   await authFetch(commitUrl, {
@@ -1392,7 +1433,7 @@ async function playerLeaveCampaign(campaignId) {
         updateMask: { fieldPaths: ["updatedAt"] },
         updateTransforms: [
           { fieldPath: "memberUids", removeAllFromArray: { values: [{ stringValue: user.uid }] } },
-          { fieldPath: "order", removeAllFromArray: { values: [{ stringValue: user.uid }] } },
+          { fieldPath: "order", removeAllFromArray: { values: orderRemovals } },
         ],
       }],
     }),
@@ -1515,16 +1556,37 @@ async function fetchCampaignMembersWithChars(cmp) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = await res.json();
   const rawMembers = (body.documents || []).map(fromMemberDoc).filter(Boolean);
-  const byUid = new Map(rawMembers.map((m) => [m.uid, m]));
-  // Respect cmp.order, then any remaining members
-  const ordered = [];
-  const seen = new Set();
-  (cmp.order || []).forEach((uid) => {
-    if (byUid.has(uid) && !seen.has(uid)) { ordered.push(byUid.get(uid)); seen.add(uid); }
-  });
+
+  // Expand each member's linked charIds into individual character slots (supports multiple characters per account!)
+  const expanded = [];
   rawMembers.forEach((m) => {
-    if (!seen.has(m.uid)) { ordered.push(m); seen.add(m.uid); }
+    const ids = Array.isArray(m.charIds) && m.charIds.length ? m.charIds : [""];
+    ids.forEach((cid) => {
+      expanded.push({
+        slotId: `${m.uid}:${cid}`,
+        uid: m.uid,
+        memberUid: m.uid,
+        playerLabel: m.playerLabel,
+        charId: cid,
+        selectedCharId: cid || null,
+        inviteCode: m.inviteCode,
+        joinedAt: m.joinedAt,
+        updatedAt: m.updatedAt,
+        chars: [],
+      });
+    });
   });
+
+  // Sort by cmp.order: prefer exact slotId (`uid:charId`), fall back to `uid` position, then join order
+  const orderArr = Array.isArray(cmp.order) ? cmp.order : [];
+  const rankOf = (slot) => {
+    const exact = orderArr.indexOf(slot.slotId);
+    if (exact >= 0) return exact * 100;
+    const byUid = orderArr.indexOf(slot.uid);
+    if (byUid >= 0) return byUid * 100 + 50;
+    return 100000;
+  };
+  const ordered = expanded.map((s, idx) => ({ s, idx })).sort((a, b) => (rankOf(a.s) - rankOf(b.s)) || (a.idx - b.idx)).map((x) => x.s);
 
   await Promise.all(ordered.map(async (slot) => {
     slot.chars = [];
@@ -1828,12 +1890,12 @@ async function gmMovePlayerVault(slotId, delta) {
   const cmp = getActiveGmCampaign();
   if (!cmp) return false;
   const party = (cmp.party || []).slice();
-  const idx = party.findIndex((s) => s.slotId === slotId || s.uid === slotId);
+  const idx = party.findIndex((s) => s.slotId === slotId);
   const nextIdx = idx + (+delta || 0);
   if (idx < 0 || nextIdx < 0 || nextIdx >= party.length || nextIdx === idx) return false;
   const [item] = party.splice(idx, 1);
   party.splice(nextIdx, 0, item);
-  const newOrder = party.map((s) => s.uid || s.slotId);
+  const newOrder = party.map((s) => s.slotId).slice(0, 40);
   updateActiveGmCampaign((c) => {
     c.party = party;
     c.order = newOrder;
@@ -1851,18 +1913,23 @@ async function gmMovePlayerVault(slotId, delta) {
 async function gmRemovePlayerVault(slotId) {
   const cmp = getActiveGmCampaign();
   if (!cmp) return;
-  const uid = slotId;
-  const nextMembers = (cmp.memberUids || []).filter((u) => u !== uid);
-  const nextOrder = (cmp.order || []).filter((u) => u !== uid);
-  const nextParty = (cmp.party || []).filter((s) => s.uid !== uid && s.slotId !== uid);
+  const slot = (cmp.party || []).find((s) => s.slotId === slotId);
+  if (!slot) return;
+  const uid = slot.uid;
+  const nextParty = (cmp.party || []).filter((s) => s.slotId !== slotId);
+  const remainingSameUid = nextParty.filter((s) => s.uid === uid && s.charId);
+  const removeEntireMember = remainingSameUid.length === 0;
+  const nextMembers = removeEntireMember ? (cmp.memberUids || []).filter((u) => u !== uid) : (cmp.memberUids || []);
+  const nextOrder = (cmp.order || []).filter((k) => k !== slotId && (!removeEntireMember || (k !== uid && !k.startsWith(`${uid}:`))));
+
   updateActiveGmCampaign((c) => {
     c.memberUids = nextMembers;
     c.order = nextOrder;
     c.party = nextParty;
     c.updatedAt = Date.now();
-    Object.keys(c.secrets || {}).forEach((k) => { if (k.startsWith(`${uid}:`)) delete c.secrets[k]; });
-    Object.keys(c.hiddenTalents || {}).forEach((k) => { if (k.startsWith(`${uid}:`)) delete c.hiddenTalents[k]; });
-    Object.keys(c.corruptionData || {}).forEach((k) => { if (k.startsWith(`${uid}:`)) delete c.corruptionData[k]; });
+    if (c.secrets) delete c.secrets[slotId];
+    if (c.hiddenTalents) delete c.hiddenTalents[slotId];
+    if (c.corruptionData) delete c.corruptionData[slotId];
   });
   const latest = getActiveGmCampaign();
   await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(latest.id)}?key=${FIREBASE_API_KEY}`, {
@@ -1870,16 +1937,20 @@ async function gmRemovePlayerVault(slotId) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(toCampaignDoc(latest)),
   }).catch(() => {});
-  await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(latest.id)}/members/${encodeURIComponent(uid)}?key=${FIREBASE_API_KEY}`, {
-    method: "DELETE",
-  }).catch(() => {});
+  if (removeEntireMember) {
+    await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(latest.id)}/members/${encodeURIComponent(uid)}?key=${FIREBASE_API_KEY}`, {
+      method: "DELETE",
+    }).catch(() => {});
+  } else {
+    await removeCharFromMemberDoc(latest.id, uid, slot.charId).catch(() => {});
+  }
 }
 
 async function gmSaveSlotCharacter(slotId, charId, stateObj) {
   const cmp = getActiveGmCampaign();
   if (!cmp) throw new Error("No active campaign.");
   const party = (cmp.party || []).slice();
-  const slot = party.find((s) => s.slotId === slotId || s.uid === slotId);
+  const slot = party.find((s) => s.slotId === slotId);
   if (!slot) throw new Error("Player slot not found.");
   const sum = charSummaryFromState(stateObj);
   const updated = {

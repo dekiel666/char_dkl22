@@ -71,7 +71,7 @@ rules_version = '2';
 //      - gmName:     string (required, 0..60 chars)
 //      - inviteCode: string (required, 6..24 chars, ^[A-Z0-9-]{6,24}$)
 //      - memberUids: list   (required, 0..20 items)
-//      - order:      list   (required, 0..20 items)
+//      - order:      list   (required, 0..40 items; <uid> or <uid>:<charId> slot keys)
 //      - createdAt:  int    (required, 1..9999999999999, immutable)
 //      - updatedAt:  int    (required, 1..9999999999999)
 //    Access:
@@ -88,7 +88,7 @@ rules_version = '2';
 //    Fields (exact required set):
 //      - uid:         string (required, must equal memberUid, immutable)
 //      - playerLabel: string (required, 0..60 chars)
-//      - charId:      string (required, 0..40 chars; "" or ^[a-zA-Z0-9_-]{8,40}$)
+//      - charIds:     list   (required, 0..10 items; each ^[a-zA-Z0-9_-]{8,40}$)
 //      - inviteCode:  string (required, 6..24 chars, ^[A-Z0-9-]{6,24}$)
 //      - joinedAt:    int    (required, 1..9999999999999, immutable)
 //      - updatedAt:   int    (required, 1..9999999999999)
@@ -162,6 +162,21 @@ service cloud.firestore {
       return id is string && id.matches('^[a-zA-Z0-9_-]{8,40}$');
     }
 
+    function isValidCharIdList(items) {
+      return items is list &&
+             items.size() <= 10 &&
+             (items.size() <= 0 || isValidDocCharId(items[0])) &&
+             (items.size() <= 1 || isValidDocCharId(items[1])) &&
+             (items.size() <= 2 || isValidDocCharId(items[2])) &&
+             (items.size() <= 3 || isValidDocCharId(items[3])) &&
+             (items.size() <= 4 || isValidDocCharId(items[4])) &&
+             (items.size() <= 5 || isValidDocCharId(items[5])) &&
+             (items.size() <= 6 || isValidDocCharId(items[6])) &&
+             (items.size() <= 7 || isValidDocCharId(items[7])) &&
+             (items.size() <= 8 || isValidDocCharId(items[8])) &&
+             (items.size() <= 9 || isValidDocCharId(items[9]));
+    }
+
     function isValidCampaignId(id) {
       return id is string && id.matches('^cmp_[a-z0-9]{8,20}$');
     }
@@ -233,18 +248,17 @@ service cloud.firestore {
              data.gmName is string && data.gmName.size() <= 60 &&
              isValidInviteCode(data.inviteCode) &&
              data.memberUids is list && data.memberUids.size() <= 20 &&
-             data.order is list && data.order.size() <= 20 &&
+             data.order is list && data.order.size() <= 40 &&
              isValidEpochInt(data.createdAt) &&
              isValidEpochInt(data.updatedAt);
     }
 
     function isValidCampaignMember(data, memberUid) {
-      return hasExactFields(data, ['uid', 'playerLabel', 'charId', 'inviteCode', 'joinedAt', 'updatedAt']) &&
+      return hasExactFields(data, ['uid', 'playerLabel', 'charIds', 'inviteCode', 'joinedAt', 'updatedAt']) &&
              data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
              data.uid == memberUid &&
              data.playerLabel is string && data.playerLabel.size() <= 60 &&
-             data.charId is string && data.charId.size() <= 40 &&
-             (data.charId == '' || isValidDocCharId(data.charId)) &&
+             isValidCharIdList(data.charIds) &&
              isValidInviteCode(data.inviteCode) &&
              isValidEpochInt(data.joinedAt) &&
              isValidEpochInt(data.updatedAt);
@@ -300,9 +314,7 @@ service cloud.firestore {
              oldMembers.hasAll(newMembers) &&
              !(request.auth.uid in newOrder) &&
              oldOrder.hasAll(newOrder) &&
-             (request.auth.uid in oldOrder
-               ? newOrder.size() == oldOrder.size() - 1
-               : newOrder.size() == oldOrder.size());
+             newOrder.size() <= oldOrder.size();
     }
 
     // ===============================================================

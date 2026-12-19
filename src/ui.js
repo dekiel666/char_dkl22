@@ -26,7 +26,7 @@
    authSignUpEmail, authSignInEmail, authSendPasswordReset, authStartGoogleSignIn,
    authHandleOAuthCallbackOnBoot, authSignOut, authDeleteAccount,
    syncAccountNow, importFromLegacyVault, loadPlayerJoinedCampaigns,
-   playerJoinCampaign, playerSwitchCampaignChar, playerLeaveCampaign */
+   playerJoinCampaign, playerToggleCampaignChar, playerLeaveCampaign */
 
 const STORE_KEY = "dkl-character-v1";
 const STEP_KEY = "dkl-step";
@@ -2604,18 +2604,25 @@ function renderVaultDrawer() {
           ? `<span class="small ok">Synced${syncState.lastSync ? ` (${esc(fmtShortTime(syncState.lastSync))})` : ""}</span>`
           : `<span class="small muted">Offline local mode — sign in to sync across devices &amp; join GM campaigns.</span>`;
   const joinedHtml = joined.length
-    ? joined.map((j) => `<div class="joined-cmp-row">
+    ? joined.map((j) => {
+      const linkedSet = new Set(Array.isArray(j.charIds) ? j.charIds : (j.charId ? [j.charId] : []));
+      const charChecks = list.map((c) => {
+        const isIn = linkedSet.has(c.id);
+        const otherCmp = !isIn && c.campaignId && c.campaignId !== j.campaignId ? joinedByCmp.get(c.campaignId) : null;
+        return `<label class="chk small joined-char-chk">
+          <input type="checkbox" data-act-change="playerToggleCmpChar" data-arg="${esc(j.campaignId)}|${esc(c.id)}" ${isIn ? "checked" : ""}>
+          <span><b>${esc(c.name || "(Unnamed)")}</b>${c.career ? ` <span class="muted">· ${esc(c.career)}</span>` : ""}${otherCmp ? ` <span class="tag">in ${esc(otherCmp.name)}</span>` : ""}</span>
+        </label>`;
+      }).join("");
+      return `<div class="joined-cmp-row">
         <div class="joined-cmp-head">
           <div><b>${esc(j.name)}</b>${j.gmName ? ` <span class="small muted">GM: ${esc(j.gmName)}</span>` : ""}</div>
           ${btn("playerLeaveCmp", "Leave", j.campaignId, "sm")}
         </div>
-        <label class="small">Character in this campaign
-          <select data-act-change="playerPickCmpChar" data-arg="${esc(j.campaignId)}">
-            ${opt("", "— none linked —", !j.charId)}
-            ${list.map((c) => opt(c.id, `${c.name || "(Unnamed)"}${c.career ? ` · ${c.career}` : ""}`, c.id === j.charId)).join("")}
-          </select>
-        </label>
-      </div>`).join("")
+        <div class="small muted">Characters in this campaign (select one or more):</div>
+        <div class="joined-char-list">${charChecks}</div>
+      </div>`;
+    }).join("")
     : `<p class="small muted" style="margin:4px 0">Not in any GM campaigns yet. Enter an Invite Code from your GM below.</p>`;
   const cloudHtml = user
     ? `<div class="vault-code-box">
@@ -3396,9 +3403,12 @@ const ACTIONS = {
       render();
     });
   },
-  playerPickCmpChar: (campaignId, el) => {
-    playerSwitchCampaignChar(campaignId, el.value).then(() => {
-      showToast("Updated character linked to this campaign.", "ok");
+  playerToggleCmpChar: (arg, el) => {
+    const [campaignId, charId] = String(arg || "").split("|");
+    if (!campaignId || !charId) return;
+    const checked = !!el?.checked;
+    playerToggleCampaignChar(campaignId, charId, checked).then(() => {
+      showToast(checked ? "Character added to campaign." : "Character removed from campaign.", "ok");
       render();
     }).catch((err) => {
       showToast(err.message || String(err), "error");
@@ -3406,7 +3416,7 @@ const ACTIONS = {
     });
   },
   playerLeaveCmp: (campaignId) => {
-    if (!confirm("Leave this GM campaign? Your character will NOT be deleted, only unlinked from the GM.")) return;
+    if (!confirm("Leave this GM campaign? Your characters will NOT be deleted, only unlinked from the GM.")) return;
     playerLeaveCampaign(campaignId).then(() => {
       showToast("Left campaign.", "info");
       render();
@@ -3875,11 +3885,11 @@ const ACTIONS = {
     gmUi.inspectSlotId = null;
   },
   gmRemoveVault: (slotId) => {
-    if (!confirm("Remove this player from the campaign? (Their own characters are NOT deleted.)")) return;
+    if (!confirm("Remove this character from the campaign? (The player's own character data is NOT deleted.)")) return;
     gmRemovePlayerVault(slotId).then(() => {
       if (gmUi.inspectSlotId === slotId) gmUi.inspectSlotId = null;
       if (gmUi.xpTarget === slotId) gmUi.xpTarget = "all";
-      showToast("Player removed from campaign.", "info");
+      showToast("Character removed from campaign.", "info");
       render();
     });
   },
