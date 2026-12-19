@@ -7,7 +7,7 @@ val generatedWebAssets = layout.buildDirectory.dir("generated/webAssets")
 
 val syncWebAssets by tasks.registering(Sync::class) {
     from(rootProject.file("../docs")) {
-        include("index.html", "Character_Template.xlsx", "lib/exceljs.min.js")
+        include("index.html")
     }
     into(generatedWebAssets)
 }
@@ -20,13 +20,33 @@ android {
         applicationId = "com.dkl.charactercreator"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.0.1-auth"
+        versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 5
+        versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "2.1.0"
+    }
+
+    val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val ksPass = System.getenv("ANDROID_KEYSTORE_PASS")
+    val ksAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val ksKeyPass = System.getenv("ANDROID_KEY_PASS")
+    val hasReleaseSigning = !ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && !ksAlias.isNullOrBlank() && !ksKeyPass.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(ksPath!!)
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = ksKeyPass
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
