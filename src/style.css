@@ -530,6 +530,25 @@ td.lv4 { background: var(--lv4); color: #1b1714; }
 .pm-ctl .btn.sm { min-width: 28px; padding: 2px 0; text-align: center; line-height: 1.2; flex: 0 0 auto; }
 .pm-val { min-width: 1.4em; text-align: center; display: inline-block; font-weight: 700; }
 table.char-assign th, table.char-assign td, table.career-skills-tbl th, table.career-skills-tbl td { vertical-align: middle; }
+.char-pool-bar {
+  background: var(--card-sub);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  margin: 8px 0 10px;
+}
+.char-pool-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.char-pool-ctl { display: inline-flex; gap: 6px; flex-shrink: 0; }
+.char-pool-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.char-pool-chip { min-width: 40px; font-weight: 800; font-variant-numeric: tabular-nums; justify-content: center; border-color: var(--accent2); }
+.char-pool-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+.char-assign-ctl { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
+.char-roll-sel { min-width: 64px; max-width: 155px; }
+.char-swap-btn { min-width: 30px; padding: 3px 7px; }
+.char-swap-src { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 800; }
+tr.char-row-swapping td, tr.char-row-swapping th { background: var(--accent-soft); }
+tr.char-row-empty td { background: rgba(173, 124, 40, 0.06); }
+.char-place-btn { white-space: nowrap; }
 .sk-adv-ctl { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sk-pips { display: inline-flex; gap: 4px; flex-shrink: 0; }
 .sk-pip { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--line-strong); background: var(--input-bg); padding: 0; cursor: pointer; }
@@ -1512,8 +1531,12 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   table.char-assign th { font-size: 10px; letter-spacing: 0; padding: 5px 2px; vertical-align: middle; }
   table.char-assign td { padding: 5px 2px; vertical-align: middle; }
   table.char-assign td:nth-child(4) { white-space: nowrap; }
-  table.char-assign .btn.sm, .pm-ctl .btn.sm { min-width: 32px; min-height: 32px; padding: 0; font-size: 15px; }
-  table.char-assign select, table.char-assign input.num { width: 52px; padding: 4px 2px; }
+  table.char-assign .btn.sm, .pm-ctl .btn.sm { min-width: 32px; min-height: 32px; padding: 0 6px; font-size: 14px; }
+  table.char-assign select, table.char-assign input.num { width: 58px; max-width: 68px; padding: 4px 2px; font-size: 14px; }
+  .char-assign-ctl { gap: 4px; }
+  .char-swap-btn { min-width: 28px !important; padding: 0 4px !important; }
+  .char-pool-ctl { width: 100%; }
+  .char-pool-ctl .btn { flex: 1 1 0; }
   table.career-skills-tbl th, table.career-skills-tbl td { padding: 6px 4px; }
   table.career-skills-tbl td:first-child select, table.career-skills-tbl td:first-child input.spec { width: 100%; max-width: 145px; }
   table.career-skills-tbl td:nth-child(3) { white-space: nowrap; }

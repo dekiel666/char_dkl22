@@ -79,6 +79,7 @@ let devUi = {
   feedback: { items: [], filter: "open", loading: false, loaded: false, error: "" },
 };
 let feedbackUi = { open: false, kind: "bug", title: "", details: "", author: "", busy: false, error: "" };
+let charAssignUi = { pickIdx: null, swapCh: null };
 let toastState = { msg: "", kind: "info", timer: null };
 let gmPollTimer = null;
 function showToast(msg, kind = "info") {
@@ -615,6 +616,13 @@ function manualCharRollPoolEditor(poolKey) {
   return `<p class="small">Enter each 2d10 total (2–20). ${poolKey === "rollsC" ? "These are your new set for method C." : "For method B, assign them below."}</p>
     ${charInputTiles((_, i) => charRollInput(i, poolKey))}`;
 }
+function unassignedRollIndices(rolls, assign) {
+  if (!Array.isArray(rolls)) return [];
+  const used = new Set(CHARS.map((c) => assign?.[c]).filter((v) => v != null && v !== ""));
+  return rolls.map((_, idx) => idx)
+    .filter((idx) => !used.has(idx))
+    .sort((a, b) => (rolls[b] ?? -1) - (rolls[a] ?? -1) || a - b);
+}
 function viewChars() {
   if (!S.species || !S.career) return `<h1>4. Characteristics</h1><p class="warn">Choose Species and Career first.</p>`;
   const sp = SPECIES[S.species];
@@ -636,27 +644,100 @@ function viewChars() {
   ].map(([k, l]) => btn("charMethod", l, k, m === k ? "primary" : "")).join(" ");
   const methodsBar = `<div class="methods">${methods}</div>`;
   const rolls = m === "C" ? S.rollsC : S.rollsA;
-  const base = baseChars(S) || {};
+  const canRearrange = (m === "B" || m === "C") && Array.isArray(rolls);
+  if (canRearrange && !S.assign) S.assign = Object.fromEntries(CHARS.map((ch, idx) => [ch, idx]));
+  const freeIndices = canRearrange ? unassignedRollIndices(rolls, S.assign) : [];
+  if (charAssignUi.pickIdx != null && !freeIndices.includes(charAssignUi.pickIdx)) charAssignUi.pickIdx = null;
+  if (charAssignUi.swapCh && (!canRearrange || !CHARS.includes(charAssignUi.swapCh))) charAssignUi.swapCh = null;
+  const ownerByIdx = {};
+  if (canRearrange) {
+    CHARS.forEach((ch) => {
+      const idx = S.assign[ch];
+      if (idx != null && idx !== "") ownerByIdx[idx] = ch;
+    });
+  }
   const limit = charBonusLimit(S);
   const used = Object.values(S.charBonus).reduce((a, b) => a + b, 0);
   const D = derive(S);
   const rollCol = S.manualChars ? "2d10 (manual)" : "2d10";
+  const pickVal = charAssignUi.pickIdx != null && canRearrange ? (rolls[charAssignUi.pickIdx] ?? "?") : null;
   const rows = CHARS.map((ch, i) => {
     let rollCell;
+    const assignedIdx = canRearrange ? S.assign[ch] : null;
+    const curRollVal = canRearrange && assignedIdx != null ? rolls[assignedIdx] : null;
     if (m === "A") rollCell = S.manualChars ? charRollInput(i, "rollsA") : S.rollsA[i];
     else if (m === "P") rollCell = `<input type="number" min="4" max="16" class="num" data-bind="points.${ch}" data-num data-rerender value="${S.points[ch]}">`;
-    else if (rolls) {
-      rollCell = `<select data-act-change="assignRoll" data-arg="${ch}">${rolls.map((r, ri) => opt(ri, `${r ?? "?"}`, S.assign[ch] === ri)).join("")}</select>`;
+    else if (canRearrange) {
+      if (charAssignUi.pickIdx != null) {
+        rollCell = curRollVal == null
+          ? btn("placeRollFromPool", `+ Place ${pickVal}`, ch, "sm primary char-place-btn")
+          : `<div class="char-assign-ctl"><b class="tabular-nums">${curRollVal}</b>${btn("placeRollFromPool", `⇄ ${pickVal}`, ch, "sm")}</div>`;
+      } else if (charAssignUi.swapCh) {
+        if (charAssignUi.swapCh === ch) {
+          rollCell = `<div class="char-assign-ctl"><span class="tag char-swap-src">${curRollVal ?? "—"}</span>${btn("startCharSwap", "×", ch, "sm")}</div>`;
+        } else {
+          rollCell = `<div class="char-assign-ctl"><span class="tabular-nums">${curRollVal ?? "—"}</span>${btn("swapCharWith", "⇄ Swap", ch, "sm primary")}</div>`;
+        }
+      } else {
+        const opts = [];
+        if (assignedIdx != null) opts.push(opt(assignedIdx, `${curRollVal ?? "?"}`, true));
+        opts.push(opt("", assignedIdx == null ? "— Pick —" : "— Unassign —", assignedIdx == null));
+        freeIndices.forEach((ri) => {
+          opts.push(opt(ri, `${rolls[ri] ?? "?"} (free)`, false));
+        });
+        CHARS.forEach((otherCh) => {
+          if (otherCh === ch) return;
+          const ri = S.assign[otherCh];
+          if (ri == null) return;
+          opts.push(opt(ri, `${rolls[ri] ?? "?"} (from ${otherCh})`, false));
+        });
+        rollCell = `<div class="char-assign-ctl">
+          <select class="char-roll-sel" data-act-change="assignRoll" data-arg="${ch}" aria-label="Roll for ${CHAR_NAMES[ch]}">${opts.join("")}</select>
+          <button type="button" class="btn sm char-swap-btn" data-act="startCharSwap" data-arg="${ch}" title="Swap ${ch} with another characteristic" aria-label="Swap ${CHAR_NAMES[ch]}">⇄</button>
+        </div>`;
+      }
     } else rollCell = "–";
     const isCareer = careerChars.includes(ch);
     const b = S.charBonus[ch] || 0;
     const bonusCell = isCareer && limit ? `<div class="pm-ctl">${btn("charBonus", "−", `${ch}|-1`, "sm", b <= 0)}<b class="pm-val tabular-nums">${b}</b>${btn("charBonus", "+", `${ch}|1`, "sm", used >= limit)}</div>` : "";
-    return `<tr class="${isCareer ? "hl" : ""}"><th title="${CHAR_NAMES[ch]}">${ch}</th><td>${rollCell}</td><td>+${sp.mods[ch]}</td>
-      <td>${bonusCell}</td><td><b>${D.chars[ch].initial ?? "–"}</b></td><td>${D.chars[ch].bonus ?? ""}</td></tr>`;
+    const previewInit = D.chars[ch].initial ?? (curRollVal != null ? (curRollVal + sp.mods[ch] + b) : null);
+    const previewBonus = D.chars[ch].bonus ?? (previewInit != null ? Math.floor(previewInit / 10) : "");
+    const rowCls = [
+      isCareer ? "hl" : "",
+      charAssignUi.swapCh === ch ? "char-row-swapping" : "",
+      canRearrange && assignedIdx == null ? "char-row-empty" : "",
+    ].filter(Boolean).join(" ");
+    return `<tr class="${rowCls}"><th title="${CHAR_NAMES[ch]}">${ch}</th><td>${rollCell}</td><td>+${sp.mods[ch]}</td>
+      <td>${bonusCell}</td><td><b>${previewInit ?? "–"}</b></td><td>${previewBonus}</td></tr>`;
   }).join("");
   const pointsSum = m === "P" ? CHARS.reduce((a, ch) => a + (S.points[ch] || 0), 0) : null;
   const poolEdit = S.manualChars && m === "B" ? `<div class="manual-chars">${manualCharRollPoolEditor("rollsA")}</div>` : "";
   const poolEditC = S.manualChars && m === "C" && S.rollsC ? `<div class="manual-chars">${manualCharRollPoolEditor("rollsC")}</div>` : "";
+  let poolBar = "";
+  if (canRearrange) {
+    const swapHint = charAssignUi.swapCh
+      ? `<span class="small">Swapping <b>${charAssignUi.swapCh}</b> (${S.assign[charAssignUi.swapCh] != null ? rolls[S.assign[charAssignUi.swapCh]] : "empty"}) — tap <b>⇄ Swap</b> on another row, or ${btn("startCharSwap", "Cancel", charAssignUi.swapCh, "sm")}</span>`
+      : charAssignUi.pickIdx != null
+        ? `<span class="small">Placing <b>${pickVal}</b> — tap <b>+ Place ${pickVal}</b> on any row (auto-advances to next roll).</span>`
+        : freeIndices.length
+          ? `<span class="small"><b>${freeIndices.length} unassigned roll${freeIndices.length === 1 ? "" : "s"}</b> — tap a roll below to place it, or pick from any row.</span>`
+          : `<span class="small ok">All 10 rolls assigned ✔ · Tap <b>⇄</b> to swap two rows, or <b>Clear all</b> to place from scratch.</span>`;
+    const chipsHtml = freeIndices.length
+      ? `<div class="char-pool-chips">${freeIndices.map((ri) =>
+          `<button type="button" class="chip-btn char-pool-chip${charAssignUi.pickIdx === ri ? " active" : ""}" data-act="pickPoolRoll" data-arg="${ri}">${rolls[ri] ?? "?"}</button>`
+        ).join("")}</div>`
+      : "";
+    poolBar = `<div class="char-pool-bar">
+      <div class="char-pool-head">
+        <div class="grow">${swapHint}</div>
+        <div class="char-pool-ctl">
+          ${btn("clearCharAssign", "Clear all", "", "sm", freeIndices.length === rolls.length)}
+          ${btn("resetCharAssign", "Reset order", "", "sm")}
+        </div>
+      </div>
+      ${chipsHtml}
+    </div>`;
+  }
   return `<h1>4. Characteristics ${pg(38)}</h1>
     <div class="box">${methodsBar} ${manualToggle}
     <p class="small">${m === "A" ? "Rolls kept in order. Distribute up to 6 points among your highlighted Career Characteristics." :
@@ -664,7 +745,7 @@ function viewChars() {
       m === "C" ? "A brand new set, assigned as you like. No other increases." : "Distribute 100 points, minimum 4 and maximum 16 each. No other increases."}
       Talent bonuses (e.g. Savvy) are included in the total.</p>
     ${m === "C" && !S.rollsC ? `<p>${S.manualChars ? btn("initManualRollsC", "Start manual set (2d10 × 10)", "", "primary") : btn("rollCharsC", "Roll a new set of 2d10 × 10", "", "primary")}</p>` : ""}
-    ${poolEdit}${poolEditC}
+    ${poolEdit}${poolEditC}${poolBar}
     ${pointsSum != null ? `<p>Points used: <b class="${pointsSum === 100 ? "ok" : "warn"}">${pointsSum} / 100</b></p>
       <div class="trap-enc-bar step-prog"><div class="trap-enc-fill${pointsSum > 100 ? " over" : ""}" style="width:${Math.min(100, pointsSum)}%"></div></div>` : ""}
     ${limit ? `<p>Career points used: <b>${used} / ${limit}</b> (Career Characteristics: ${careerChars.join(", ")})</p>
@@ -3598,7 +3679,7 @@ const ACTIONS = {
     if (i >= 0) S.l2Trappings.splice(i, 1); else S.l2Trappings.push(t);
     S.ticks = S.l2Trappings.length;
   },
-  rollChars: () => { S.manualChars = false; S.rollsA = CHARS.map(() => rollDice(2, 10)); S.charMethod = "A"; S.charBonus = {}; },
+  rollChars: () => { S.manualChars = false; S.rollsA = CHARS.map(() => rollDice(2, 10)); S.charMethod = "A"; S.charBonus = {}; charAssignUi = { pickIdx: null, swapCh: null }; },
   confirmManualChars: () => {
     S.rollsA = S.rollsA || CHARS.map(() => null);
     if (!manualCharRollsValid({ ...S, charMethod: "A" })) {
@@ -3607,23 +3688,68 @@ const ACTIONS = {
     }
     S.charMethod = "A";
     S.charBonus = {};
+    charAssignUi = { pickIdx: null, swapCh: null };
   },
   initManualRollsC: () => {
     S.rollsC = CHARS.map(() => null);
     S.assign = Object.fromEntries(CHARS.map((c, i) => [c, i]));
+    charAssignUi = { pickIdx: null, swapCh: null };
   },
   charMethod: (m) => {
     S.charMethod = m; S.charBonus = {};
+    charAssignUi = { pickIdx: null, swapCh: null };
     if (m === "B") S.assign = Object.fromEntries(CHARS.map((c, i) => [c, i]));
     if (m === "C") S.assign = S.rollsC ? Object.fromEntries(CHARS.map((c, i) => [c, i])) : null;
     if (m === "P" && !S.points) S.points = Object.fromEntries(CHARS.map((c) => [c, 10]));
   },
-  rollCharsC: () => { S.manualChars = false; S.rollsC = CHARS.map(() => rollDice(2, 10)); S.assign = Object.fromEntries(CHARS.map((c, i) => [c, i])); },
+  rollCharsC: () => { S.manualChars = false; S.rollsC = CHARS.map(() => rollDice(2, 10)); S.assign = Object.fromEntries(CHARS.map((c, i) => [c, i])); charAssignUi = { pickIdx: null, swapCh: null }; },
   assignRoll: (ch, el) => {
+    charAssignUi = { pickIdx: null, swapCh: null };
+    if (el.value === "") {
+      S.assign[ch] = null;
+      return;
+    }
     const idx = +el.value;
-    const other = CHARS.find((c) => S.assign[c] === idx);
-    if (other) S.assign[other] = S.assign[ch];
+    const other = CHARS.find((c) => c !== ch && S.assign[c] === idx);
+    if (other) S.assign[other] = S.assign[ch] ?? null;
     S.assign[ch] = idx;
+  },
+  clearCharAssign: () => {
+    const rolls = S.charMethod === "C" ? S.rollsC : S.rollsA;
+    S.assign = Object.fromEntries(CHARS.map((c) => [c, null]));
+    const free = unassignedRollIndices(rolls, S.assign);
+    charAssignUi = { pickIdx: free.length ? free[0] : null, swapCh: null };
+  },
+  resetCharAssign: () => {
+    S.assign = Object.fromEntries(CHARS.map((c, i) => [c, i]));
+    charAssignUi = { pickIdx: null, swapCh: null };
+  },
+  pickPoolRoll: (idxStr) => {
+    const idx = +idxStr;
+    charAssignUi.swapCh = null;
+    charAssignUi.pickIdx = charAssignUi.pickIdx === idx ? null : idx;
+  },
+  placeRollFromPool: (ch) => {
+    if (charAssignUi.pickIdx == null) return;
+    const rolls = S.charMethod === "C" ? S.rollsC : S.rollsA;
+    const idx = charAssignUi.pickIdx;
+    const other = CHARS.find((c) => c !== ch && S.assign[c] === idx);
+    if (other) S.assign[other] = null;
+    S.assign[ch] = idx;
+    const nextFree = unassignedRollIndices(rolls, S.assign);
+    charAssignUi.pickIdx = nextFree.length ? nextFree[0] : null;
+  },
+  startCharSwap: (ch) => {
+    charAssignUi.pickIdx = null;
+    charAssignUi.swapCh = charAssignUi.swapCh === ch ? null : ch;
+  },
+  swapCharWith: (targetCh) => {
+    const srcCh = charAssignUi.swapCh;
+    if (!srcCh || srcCh === targetCh) { charAssignUi.swapCh = null; return; }
+    const tmp = S.assign[srcCh] ?? null;
+    S.assign[srcCh] = S.assign[targetCh] ?? null;
+    S.assign[targetCh] = tmp;
+    charAssignUi.swapCh = null;
   },
   charBonus: (arg) => {
     const [ch, d] = arg.split("|"); const v = (S.charBonus[ch] || 0) + +d;
