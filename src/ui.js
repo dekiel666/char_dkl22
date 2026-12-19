@@ -37,6 +37,7 @@ const undoStack = [];
 let shopFilter = { q: "", table: "", cat: "All", all: false };
 let careerFilter = { cls: "All", q: "" };
 let lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
+let sheetUi = { mobileTab: "combat", skillQ: "", trainedOnly: false };
 let navShowCompleted = false;
 let liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
 let appRole = loadAppRole(); // null (pick) | "player" | "gm"
@@ -798,7 +799,7 @@ function viewGear() {
         .filter(Boolean).join(" · ");
       return `<tr><td class="c-name"><b>${esc(g.name)}</b>${g.twoHanded ? " <span class='tag'>2H</span>" : ""}${owned ? ` <span class="tag owned">Owned ×${owned}</span>` : ""}<div class="small muted">${esc(g.group || "")} ${esc(extra)}</div></td>
         <td class="c-price">${esc(g.priceText)}</td><td class="c-meta" data-l="Enc">${esc(g.enc)}</td><td class="small c-meta">${esc(g.avail)}</td>
-        <td class="c-ctl">${g.price != null ? btn("buyItem", "Buy", String(gi), "sm", g.price > money) : ""}${btn("lootItem", "Loot", String(gi), "sm")}</td></tr>`;
+        <td class="c-ctl"><span class="shop-act-grp">${g.price != null ? btn("buyItem", "Buy", String(gi), "sm", g.price > money) : ""}${btn("lootItem", "Loot", String(gi), "sm")}</span></td></tr>`;
     }).join("");
   const discardLog = discardedGearPanel();
   const customCat = S._customCat || "trap";
@@ -1238,7 +1239,6 @@ function armourSilhouette(locs, shieldAp) {
       <path class="zone shield${shWorn}" d="M 4 78 L 4 134 Q 4 154 22 158 L 28 102 Q 22 84 4 78 Z"/>
       <text class="ap-label shield-ap" x="14" y="116">${shLbl}</text>
     </svg>
-    <figcaption class="small muted">Body armour when <b>Worn</b> · Shield when <b>Carried</b></figcaption>
   </figure>`;
 }
 function skillTableCompact(list) {
@@ -1312,11 +1312,23 @@ function sheetMobile(D, { readonly = false } = {}) {
     <div><span class="lbl">Enc</span><b class="${total > D.enc ? "warn" : ""}">${total}/${D.enc}</b></div>
     <div><span class="lbl">XP</span><b class="${S.xp.total - xpSpent(S) < 0 ? "xp-neg" : ""}">${S.xp.total - xpSpent(S)}</b><small>${xpSpent(S)} spent · ${S.xp.total} total</small></div>
   </div>`;
+  const filterSkillsList = (arr) => {
+    const q = (sheetUi.skillQ || "").trim().toLowerCase();
+    return arr.filter((s) => {
+      if (sheetUi.trainedOnly && !s.career && !(s.adv > 0)) return false;
+      if (q && !s.name.toLowerCase().includes(q) && !String(s.char || "").toLowerCase().includes(q)) return false;
+      return true;
+    });
+  };
   const skRow = (s) => `<div class="m-sk${s.career ? " car" : ""}"><span>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</span><span class="n">${s.char}</span><span class="n">${s.adv || ""}</span><span class="t">${s.value ?? ""}</span></div>`;
-  const basic = D.skills.filter((s) => !s.advanced);
-  const advanced = D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career));
-  const skills = `<div class="m-sk m-sk-head"><span>Skill</span><span class="n">Char</span><span class="n">Adv</span><span class="t">Total</span></div>
-    ${basic.map(skRow).join("")}${advanced.length ? `<div class="m-sub">Advanced</div>${advanced.map(skRow).join("")}` : ""}`;
+  const basic = filterSkillsList(D.skills.filter((s) => !s.advanced));
+  const advanced = filterSkillsList(D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career)));
+  const skillFilterBar = `<div class="sheet-sk-filter">
+    <input type="search" class="sheet-sk-in" data-sheet-sk="q" value="${esc(sheetUi.skillQ)}" placeholder="Filter skills…" aria-label="Filter skills">
+    <button type="button" class="chip-btn${sheetUi.trainedOnly ? " active" : ""}" data-act="sheetSkillTrained">${sheetUi.trainedOnly ? "★ Trained / Career" : "All Skills"}</button>
+  </div>`;
+  const skills = `${skillFilterBar}<div class="m-sk m-sk-head"><span>Skill</span><span class="n">Char</span><span class="n">Adv</span><span class="t">Total</span></div>
+    ${basic.map(skRow).join("")}${advanced.length ? `<div class="m-sub">Advanced</div>${advanced.map(skRow).join("")}` : ""}${!basic.length && !advanced.length ? `<p class="small muted" style="padding:8px 4px;margin:0">No skills match "${esc(sheetUi.skillQ)}".</p>` : ""}`;
   const talents = D.talents.length ? D.talents.map((t) => {
     const info = findTalent(t.name);
     const desc = talentDisplayDesc(t.name, S);
@@ -1382,19 +1394,30 @@ function sheetMobile(D, { readonly = false } = {}) {
     ${S.dooming?.text ? `<p><b>Dooming:</b> <i>${esc(S.dooming.text)}</i></p>` : ""}`;
   const bg = S.bg && Object.values(S.bg).some(Boolean)
     ? BACKGROUND_QUESTIONS.filter(([k]) => S.bg[k]).map(([k, q]) => `<p class="small"><b>${esc(q)}</b> ${esc(S.bg[k])}</p>`).join("") : "";
+  const mTab = readonly ? "all" : (sheetUi.mobileTab || "combat");
+  const showSec = (group) => mTab === "all" || mTab === group;
+  const mTabBar = readonly ? "" : `<div class="m-sheet-tabs" role="tablist" aria-label="Sheet sections">
+    ${[
+      ["combat", "⚔ Combat"],
+      ["skills", "🎯 Skills"],
+      ["talents", "✦ Talents"],
+      ["gear", "🎒 Gear"],
+      ["story", "📜 Story"],
+      ["all", "All"],
+    ].map(([id, lbl]) => `<button type="button" role="tab" aria-selected="${mTab === id ? "true" : "false"}" class="m-stab${mTab === id ? " active" : ""}" data-act="sheetTab" data-arg="${id}">${lbl}</button>`).join("")}
+  </div>`;
+  const mSecForce = (id, title, body, count = "") => {
+    if (mTab !== "all") return `<section class="m-panel"><div class="m-panel-head"><h3>${title}</h3>${count ? `<span class="m-cnt">${count}</span>` : ""}</div><div class="m-panel-body">${body}</div></section>`;
+    return sec(id, title, body, count);
+  };
   return `<div class="sheet-mobile">
     ${head}${chars}${stats}${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
-    ${sec("skills", "Skills", skills, "bold = career")}
-    ${sec("talents", "Talents", talents, String(D.talents.length))}
-    ${sec("weapons", "Weapons", weaponHtml)}
-    ${sec("armour", "Armour", armourHtml)}
-    ${sec("trappings", "Trappings", trappings)}
-    ${magic ? sec("magic", "Spells and Prayers", magic) : ""}
-    ${sec("ambitions", "Ambitions", amb)}
-    ${sec("career", "Career path", path)}
-    ${bg ? sec("background", "Background", bg) : ""}
-    ${S.characterNotes ? sec("notes", "Character notes", `<p class="small sheet-notes">${esc(S.characterNotes)}</p>`) : ""}
-    ${S.notes ? sec("bgnotes", "Background notes", `<p class="small">${esc(S.notes)}</p>`) : ""}
+    ${mTabBar}
+    ${showSec("combat") ? `${mSecForce("weapons", "Weapons", weaponHtml, String(weapons.length))}${mSecForce("armour", "Armour", armourHtml)}${magic ? mSecForce("magic", "Spells & Prayers", magic) : ""}` : ""}
+    ${showSec("skills") ? mSecForce("skills", "Skills", skills, "bold = career") : ""}
+    ${showSec("talents") ? mSecForce("talents", "Talents", talents, String(D.talents.length)) : ""}
+    ${showSec("gear") ? mSecForce("trappings", "Trappings & Encumbrance", trappings, `${total}/${D.enc} Enc`) : ""}
+    ${showSec("story") ? `${mSecForce("ambitions", "Ambitions", amb)}${mSecForce("career", "Career Path", path)}${bg ? mSecForce("background", "Background", bg) : ""}${S.characterNotes ? mSecForce("notes", "Character Notes", `<p class="small sheet-notes">${esc(S.characterNotes)}</p>`) : ""}${S.notes ? mSecForce("bgnotes", "Background Notes", `<p class="small">${esc(S.notes)}</p>`) : ""}` : ""}
   </div>`;
 }
 function viewSheet({ readonly = false } = {}) {
@@ -1402,8 +1425,16 @@ function viewSheet({ readonly = false } = {}) {
   const c = D.career;
   if (!D.sp || !c || !baseChars(S)) return `<h1>Character Sheet</h1><p class="warn">Complete Species, Career and Characteristics first.</p>`;
   const lv = D.level;
-  const basicSkills = D.skills.filter((s) => !s.advanced);
-  const advancedSkills = D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career));
+  const skFilterFn = (arr) => {
+    const q = (sheetUi.skillQ || "").trim().toLowerCase();
+    return arr.filter((s) => {
+      if (sheetUi.trainedOnly && !s.career && !(s.adv > 0)) return false;
+      if (q && !s.name.toLowerCase().includes(q) && !String(s.char || "").toLowerCase().includes(q)) return false;
+      return true;
+    });
+  };
+  const basicSkills = skFilterFn(D.skills.filter((s) => !s.advanced));
+  const advancedSkills = skFilterFn(D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career)));
   const basicCols = skillColumns(basicSkills, 3);
   const advancedCols = skillColumns(advancedSkills, 3);
   const { locs, rows: armour, shieldAp } = armourByLocation();
@@ -1450,7 +1481,8 @@ function viewSheet({ readonly = false } = {}) {
       <div><span class="lbl">Class</span>${esc(c.class)}</div>
       <div><span class="lbl">Career</span>${esc(c.name)} (${esc(lv.title)})</div>
       <div><span class="lbl">Status</span>${esc(D.status)}${D.statusMod && D.baseStatus && D.status !== D.baseStatus ? ` <span class="small muted">(base ${esc(D.baseStatus)})</span>` : ""}</div>
-      <div class="wide"><span class="lbl">Appearance</span>${esc([S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].filter(Boolean).join(", "))}</div>
+      ${[S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].some(Boolean)
+        ? `<div class="wide"><span class="lbl">Appearance</span>${esc([S.appearance.age && `Age ${S.appearance.age}`, S.appearance.height, S.appearance.eyes && `${S.appearance.eyes} eyes`, S.appearance.hair && `${S.appearance.hair} hair`, S.appearance.desc].filter(Boolean).join(", "))}</div>` : ""}
     </div>
     ${charTilesHtml}
     <div class="sheet-stats">
@@ -1462,9 +1494,15 @@ function viewSheet({ readonly = false } = {}) {
       <div><span class="lbl">XP</span><span class="xp-line"><span class="${S.xp.total - xpSpent(S) < 0 ? "xp-neg" : ""}">${S.xp.total - xpSpent(S)} avail</span> · ${xpSpent(S)} spent · ${S.xp.total} total</span></div>
     </div>
     ${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
-    <h3>Skills <span class="sheet-hint small muted">(★ bold = career skill)</span></h3>
-    <h4 class="sheet-skills-sub">Basic</h4>
-    <div class="sheet-skills-cols sheet-skills-basic">${basicCols.map((col) => skillTableCompact(col)).join("")}</div>
+    <div class="sheet-sec-head">
+      <h3>Skills <span class="sheet-hint small muted">(★ bold = career)</span></h3>
+      ${readonly ? "" : `<div class="sheet-sk-filter no-print">
+        <input type="search" class="sheet-sk-in" data-sheet-sk="q" value="${esc(sheetUi.skillQ)}" placeholder="Filter skills…" aria-label="Filter skills">
+        <button type="button" class="chip-btn${sheetUi.trainedOnly ? " active" : ""}" data-act="sheetSkillTrained">${sheetUi.trainedOnly ? "★ Trained / Career" : "All Skills"}</button>
+      </div>`}
+    </div>
+    ${basicSkills.length ? `<h4 class="sheet-skills-sub">Basic</h4>
+    <div class="sheet-skills-cols sheet-skills-basic">${basicCols.map((col) => skillTableCompact(col)).join("")}</div>` : (!advancedSkills.length ? `<p class="small muted">No skills match "${esc(sheetUi.skillQ)}".</p>` : "")}
     ${advancedSkills.length ? `<h4 class="sheet-skills-sub">Advanced</h4>
     <div class="sheet-skills-cols sheet-skills-advanced">${advancedCols.map((col) => skillTableCompact(col)).join("")}</div>` : ""}
     <h3>Talents</h3>
@@ -1683,13 +1721,14 @@ function renderAuthCard({ compact = false, note = "" } = {}) {
     ${note ? `<p class="small muted" style="margin:0 0 8px">${note}</p>` : ""}
     ${authUi.error ? `<p class="warn small" style="margin:0 0 8px">${esc(authUi.error)}</p>` : ""}
     <button type="button" class="btn google-btn" data-act="authGoogle" ${authUi.busy || !googleOk ? "disabled" : ""}>
-      <span class="g-mark" aria-hidden="true">G</span> ${authUi.busy ? "Signing in…" : "Continue with Google"}
+      <svg class="g-svg" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M12 5.04c1.94 0 3.51.68 4.75 1.81l3.48-3.48C18.14 1.44 15.34 0 12 0 7.31 0 3.25 2.69 1.28 6.6l4.06 3.15C6.3 6.86 8.92 5.04 12 5.04z"/><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.72 2.89c2.18-2.01 3.7-4.96 3.7-8.71z"/><path fill="#FBBC05" d="M5.34 14.25c-.24-.71-.38-1.47-.38-2.25s.14-1.54.38-2.25L1.28 6.6C.46 8.24 0 10.06 0 12s.46 3.76 1.28 5.4l4.06-3.15z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.72-2.89c-1.08.72-2.45 1.16-4.21 1.16-3.08 0-5.7-1.82-6.66-4.41L1.28 17.4C3.25 21.31 7.31 24 12 24z"/></svg>
+      <span>${authUi.busy ? "Signing in…" : "Continue with Google"}</span>
     </button>
     ${googleHint}
     <div class="auth-sep"><span>or with Email &amp; Password</span></div>
-    <div class="auth-tabs">
-      <button type="button" class="chip-btn${!isUp ? " active" : ""}" data-act="authMode" data-arg="signin">Sign In</button>
-      <button type="button" class="chip-btn${isUp ? " active" : ""}" data-act="authMode" data-arg="signup">Create Account</button>
+    <div class="auth-tabs" role="tablist">
+      <button type="button" class="auth-tab-btn${!isUp ? " active" : ""}" data-act="authMode" data-arg="signin">Sign In</button>
+      <button type="button" class="auth-tab-btn${isUp ? " active" : ""}" data-act="authMode" data-arg="signup">Create Account</button>
     </div>
     <div class="gm-lock-fields" style="margin:8px 0">
       ${isUp ? `<label>Display Name <input type="text" data-auth="displayName" value="${esc(authUi.displayName)}" placeholder="e.g. Mateusz" autocomplete="name"></label>` : ""}
@@ -1721,21 +1760,21 @@ function viewRolePicker() {
     <div class="role-gate-head">
       <div class="role-sigil">☩</div>
       <h1>Choose Your Role</h1>
-      <p class="muted">Select whether you are playing a character or running the session as Game Master.</p>
+      <p class="muted">Play a character or run your campaign as Game Master.</p>
     </div>
-    ${acctBanner}
     <div class="role-cards">
       <button type="button" class="role-card" data-act="setRole" data-arg="player">
         <span class="role-icon">🎲</span>
         <b>Player</b>
-        <span class="small muted">Create &amp; manage characters, sync across devices with your account, and join a GM campaign via Invite Code.${!user ? " (Also works offline locally.)" : ""}</span>
+        <span class="small muted">Create &amp; manage characters, sync across devices, and join a GM campaign via Invite Code.${!user ? " Works offline too." : ""}</span>
       </button>
       <button type="button" class="role-card role-card-gm" data-act="setRole" data-arg="gm">
         <span class="role-icon">🛡</span>
         <b>Game Master (GM)</b>
-        <span class="small muted">Private campaigns tied to your account. Share a short Invite Code with players, award XP, and track secret combat HP &amp; corruption.</span>
+        <span class="small muted">Private campaigns tied to your account. Share an Invite Code, award XP, and track secret combat HP &amp; corruption.</span>
       </button>
     </div>
+    ${acctBanner}
     <div class="role-dev-foot">
       <button type="button" class="btn sm dev-entry-btn" data-act="setRole" data-arg="dev">⚙ Developer View</button>
     </div>
@@ -2919,7 +2958,7 @@ function renderGlobalLookup() {
   }
   return `<div class="global-lookup-wrap">
     <div class="global-lookup-bar">
-      <input type="search" class="lookup-input" data-lookup="q" value="${esc(q)}" placeholder="Search skills &amp; talents by name, keyword, or characteristic (e.g. fear, climb, WP)…" aria-label="Search skills and talents">
+      <input type="search" class="lookup-input" data-lookup="q" value="${esc(q)}" placeholder="Search skills &amp; talents…" aria-label="Search skills and talents">
       <button type="button" class="btn sm" data-act="lookupToggle">${active ? "Hide" : "Browse"}</button>
       ${q || lookupFilter.open ? `<button type="button" class="btn sm" data-act="lookupClear">Clear</button>` : ""}
     </div>
@@ -2962,15 +3001,50 @@ function applySyncedActiveCharacter(st) {
   }
   render();
 }
+function renderMobileBottomNavIntoDom() {
+  const el = document.getElementById("mobileBottomNav");
+  if (!el) return;
+  if (appRole === "player") {
+    const inSetup = CREATION_STEPS.has(step) || step === "magic";
+    const items = [
+      { act: "go", arg: "sheet", icon: "📋", label: "Sheet", on: step === "sheet" },
+      { act: "go", arg: "advance", icon: "★", label: "XP", on: step === "advance" },
+      { act: "go", arg: "gear", icon: "🎒", label: "Gear", on: step === "gear" },
+      { act: "mobileSetup", arg: "", icon: "✎", label: "Setup", on: inSetup || navShowCompleted },
+      { act: "mobileSearch", arg: "", icon: "🔍", label: "Search", on: !!lookupFilter.open },
+    ];
+    el.innerHTML = items.map((it) =>
+      `<button type="button" class="mbn-btn${it.on ? " active" : ""}" data-act="${it.act}" data-arg="${it.arg}"><span class="mbn-ico" aria-hidden="true">${it.icon}</span><span class="mbn-lbl">${it.label}</span></button>`
+    ).join("");
+    return;
+  }
+  if (appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher) {
+    const items = [
+      { arg: "overview", icon: "👥", label: "Chars" },
+      { arg: "party", icon: "📊", label: "Party" },
+      { arg: "xp", icon: "★", label: "XP" },
+      { arg: "combat", icon: "⚔", label: "Combat" },
+      { arg: "corruption", icon: "☣", label: "Corr" },
+      { arg: "vaults", icon: "🔗", label: "Invite" },
+    ];
+    el.innerHTML = items.map((it) =>
+      `<button type="button" class="mbn-btn${gmUi.tab === it.arg ? " active" : ""}" data-act="gmTab" data-arg="${it.arg}"><span class="mbn-ico" aria-hidden="true">${it.icon}</span><span class="mbn-lbl">${it.label}</span></button>`
+    ).join("");
+    return;
+  }
+  el.innerHTML = "";
+}
 function render() {
   const brand = document.getElementById("brandTitle");
   if (!appRole) {
     document.body?.setAttribute?.("data-role", "pick");
+    document.body?.setAttribute?.("data-nav-mode", "hidden");
     if (brand) brand.innerHTML = `WFRP <small>Companion</small>`;
     document.getElementById("nav").innerHTML = "";
     const vd = document.getElementById("vaultDrawer"); if (vd) vd.innerHTML = "";
     const gl = document.getElementById("globalLookup"); if (gl) gl.innerHTML = "";
     document.getElementById("main").innerHTML = viewRolePicker();
+    renderMobileBottomNavIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
     updateGmPolling();
@@ -2979,11 +3053,13 @@ function render() {
   if (appRole === "dev") {
     const unlocked = isDevUnlocked();
     document.body?.setAttribute?.("data-role", unlocked ? "dev" : "dev-lock");
+    document.body?.setAttribute?.("data-nav-mode", "hidden");
     if (brand) brand.innerHTML = `DEV <small>Console</small>`;
     document.getElementById("nav").innerHTML = "";
     const vd = document.getElementById("vaultDrawer"); if (vd) vd.innerHTML = "";
     const gl = document.getElementById("globalLookup"); if (gl) gl.innerHTML = "";
     document.getElementById("main").innerHTML = unlocked ? viewDevApp() : viewDevLock();
+    renderMobileBottomNavIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
     updateGmPolling();
@@ -2994,19 +3070,27 @@ function render() {
     const activeCmp = signedIn ? getActiveGmCampaign() : null;
     const inDashboard = signedIn && !!activeCmp && !gmUi.showSwitcher;
     document.body?.setAttribute?.("data-role", inDashboard ? "gm" : "gm-lock");
+    document.body?.setAttribute?.("data-nav-mode", "hidden");
     if (brand) brand.innerHTML = inDashboard ? `GM <small>${esc(activeCmp.name)}</small>` : `GM <small>Campaigns</small>`;
     document.getElementById("nav").innerHTML = "";
     const vd = document.getElementById("vaultDrawer"); if (vd) vd.innerHTML = "";
     const gl = document.getElementById("globalLookup"); if (gl) gl.innerHTML = "";
     document.getElementById("main").innerHTML = inDashboard ? viewGmApp() : viewGmLock();
+    renderMobileBottomNavIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
     updateGmPolling();
     return;
   }
   document.body?.setAttribute?.("data-role", "player");
-  if (brand) brand.innerHTML = `Character <small>Creator</small>`;
   if (!step || !VIEWS[step]) step = defaultStepForCharacter(S);
+  const inCreationStep = CREATION_STEPS.has(step) || step === "magic";
+  document.body?.setAttribute?.("data-nav-mode", (inCreationStep || navShowCompleted || !isPastCreation(S)) ? "show" : "compact");
+  if (brand) {
+    brand.innerHTML = S.name
+      ? `${esc(S.name)}${S.career ? ` <small>${esc(S.career)}</small>` : ""}`
+      : `Character <small>Creator</small>`;
+  }
   const collapsible = STEPS.filter(([k]) => isStepDoneCreation(k) && k !== step);
   const isHidden = (k) => !navShowCompleted && isStepDoneCreation(k) && k !== step;
   const toggleBtn = collapsible.length
@@ -3026,6 +3110,7 @@ function render() {
   if (sheetBtn) sheetBtn.classList.toggle("active", step === "sheet");
   renderVaultDrawerIntoDom();
   renderGlobalLookupIntoDom();
+  renderMobileBottomNavIntoDom();
   renderModalIntoDom();
   renderToastIntoDom();
   document.getElementById("nav").innerHTML = nav;
@@ -3481,6 +3566,34 @@ const ACTIONS = {
   lookupOwned: () => { lookupFilter.ownedOnly = !lookupFilter.ownedOnly; lookupFilter.open = true; },
   lookupToggle: () => { lookupFilter.open = !lookupFilter.open; if (!lookupFilter.open) lookupFilter.q = ""; },
   lookupClear: () => { lookupFilter = { q: "", type: "all", ownedOnly: false, open: false }; },
+  sheetTab: (t) => {
+    sheetUi.mobileTab = ["combat", "skills", "talents", "gear", "story", "all"].includes(t) ? t : "combat";
+  },
+  sheetSkillTrained: () => { sheetUi.trainedOnly = !sheetUi.trainedOnly; },
+  mobileSetup: () => {
+    const inSetup = CREATION_STEPS.has(step) || step === "magic";
+    if (inSetup && isPastCreation(S)) {
+      navShowCompleted = !navShowCompleted;
+    } else {
+      navShowCompleted = true;
+      if (!inSetup) {
+        const order = ["species", "career", "chars", "skills", "talents", "background"];
+        step = order.find((k) => issues(S, k).length > 0) || "species";
+        safeSessionSet(STEP_KEY, step);
+        window.scrollTo(0, 0);
+      }
+    }
+  },
+  mobileSearch: () => {
+    lookupFilter.open = !lookupFilter.open;
+    if (lookupFilter.open) {
+      window.scrollTo(0, 0);
+      setTimeout(() => {
+        const n = document.querySelector(`[data-lookup="q"]`);
+        if (n && n.focus) n.focus();
+      }, 40);
+    }
+  },
   shopCat: (cat) => { shopFilter.cat = cat; shopFilter.table = ""; shopFilter.all = false; },
   shopShowAll: () => { shopFilter.all = true; },
   sellItem: (i) => { returnBuyItem(S, +i); },
@@ -4385,6 +4498,15 @@ document.addEventListener("input", (ev) => {
   }
   if (el.dataset.advXp && advEditXp) {
     advEditXp[el.dataset.advXp] = el.value;
+    return;
+  }
+  if (el.dataset.sheetSk === "q") {
+    sheetUi.skillQ = el.value;
+    const pos = el.selectionStart;
+    render();
+    const sel = isMobile() ? `.sheet-mobile [data-sheet-sk="q"]` : `.sheet [data-sheet-sk="q"]`;
+    const n = document.querySelector(sel) || document.querySelector(`[data-sheet-sk="q"]`);
+    if (n && n.focus) { n.focus(); if (n.setSelectionRange) n.setSelectionRange(pos, pos); }
     return;
   }
   if (el.dataset.lookup === "q") {
