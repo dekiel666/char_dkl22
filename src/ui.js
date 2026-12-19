@@ -3319,6 +3319,12 @@ function renderMobileBottomNavIntoDom() {
   el.innerHTML = "";
 }
 function render() {
+  if (typeof NATIVE_OAUTH_HANDOFF === "string" && NATIVE_OAUTH_HANDOFF) {
+    document.body?.setAttribute?.("data-role", "pick");
+    const m = document.getElementById("main");
+    if (m) m.innerHTML = `<div class="box" style="max-width:420px;margin:24px auto;text-align:center"><h2>Signing you in…</h2><p class="small muted">Returning to WFRP Character Creator app.</p><p><a class="btn primary" href="${esc(NATIVE_OAUTH_HANDOFF)}">Return to App</a></p></div>`;
+    return;
+  }
   const brand = document.getElementById("brandTitle");
   if (!appRole) {
     document.body?.setAttribute?.("data-role", "pick");
@@ -5029,6 +5035,26 @@ if (typeof window !== "undefined" && window.addEventListener) {
       syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
     }
   });
+}
+if (typeof window !== "undefined") {
+  window.__onColdNativeOAuthDone = (sess, err, reopenDrawer) => {
+    authUi.busy = false;
+    if (err || !sess) {
+      authUi.error = err?.message || "Google Sign-In cancelled.";
+      showToast(authUi.error, "error");
+      render();
+      return;
+    }
+    authUi.error = "";
+    if (reopenDrawer && appRole === "player") syncState.drawerOpen = true;
+    showToast(`Signed in as ${sess.displayName || sess.email}.`, "ok");
+    render();
+    if (appRole === "gm") {
+      syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
+    } else if (appRole === "player") {
+      syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
+    }
+  };
 }
 authHandleOAuthCallbackOnBoot().then((res) => {
   if (res && res.session) {

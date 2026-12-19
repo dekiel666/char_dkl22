@@ -7,6 +7,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.util.Base64
@@ -34,6 +36,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.webkit.WebViewAssetLoader
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -63,6 +66,10 @@ class MainActivity : AppCompatActivity() {
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingSaveBytes: ByteArray? = null
     private var pendingSaveName: String = "character"
+    private var awaitingCustomTabOAuth: Boolean = false
+    private var pendingOAuthCallbackUrl: String? = null
+    private var webPageLoaded: Boolean = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val openFileLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -134,6 +141,16 @@ class MainActivity : AppCompatActivity() {
                     request: WebResourceRequest
                 ): WebResourceResponse? {
                     return assetLoader.shouldInterceptRequest(request.url)
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    webPageLoaded = true
+                    val pending = pendingOAuthCallbackUrl
+                    if (pending != null) {
+                        pendingOAuthCallbackUrl = null
+                        deliverCustomTabCallback(pending)
+                    }
                 }
             }
 
@@ -222,8 +239,48 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        handleOAuthIntent(intent)
         webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
         checkForWebUpdates()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (awaitingCustomTabOAuth) {
+            mainHandler.postDelayed({
+                if (awaitingCustomTabOAuth && !isFinishing && !isDestroyed) {
+                    awaitingCustomTabOAuth = false
+                    webView.evaluateJavascript("window.__onNativeOAuthCancelled && window.__onNativeOAuthCancelled();", null)
+                }
+            }, 800)
+        }
+    }
+
+    private fun handleOAuthIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "dklchar" || data.host != "oauth") return
+        val cb = data.getQueryParameter("cb")?.trim() ?: return
+        if (!cb.startsWith(REMOTE_BASE_URL)) return
+        awaitingCustomTabOAuth = false
+        if (webPageLoaded) {
+            deliverCustomTabCallback(cb)
+        } else {
+            pendingOAuthCallbackUrl = cb
+        }
+    }
+
+    private fun deliverCustomTabCallback(callbackUrl: String) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            val cbJs = JSONObject.quote(callbackUrl)
+            webView.evaluateJavascript("window.__onNativeOAuthCallback && window.__onNativeOAuthCallback($cbJs);", null)
+        }
     }
 
     override fun onDestroy() {
@@ -409,6 +466,32 @@ class MainActivity : AppCompatActivity() {
                     .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                     .build()
                 printManager.print(title, adapter, attrs)
+            }
+        }
+
+        @JavascriptInterface
+        fun openCustomTabAuth(authUrl: String) {
+            runOnUiThread {
+                val url = authUrl.trim()
+                if (!url.startsWith("https://")) {
+                    deliverNativeGoogleResult(null, "Invalid Google Sign-In URL.")
+                    return@runOnUiThread
+                }
+                try {
+                    awaitingCustomTabOAuth = true
+                    val uri = Uri.parse(url)
+                    try {
+                        val customTabsIntent = CustomTabsIntent.Builder()
+                            .setShowTitle(true)
+                            .build()
+                        customTabsIntent.launchUrl(this@MainActivity, uri)
+                    } catch (_: Exception) {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    }
+                } catch (e: Exception) {
+                    awaitingCustomTabOAuth = false
+                    deliverNativeGoogleResult(null, e.message ?: "Could not open browser for Google Sign-In.")
+                }
             }
         }
 

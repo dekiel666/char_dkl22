@@ -20,8 +20,8 @@ android {
         applicationId = "com.dkl.charactercreator"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.0.0-auth"
+        versionCode = 4
+        versionName = "2.0.1-auth"
     }
 
     buildTypes {
@@ -59,6 +59,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")

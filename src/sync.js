@@ -1,5 +1,19 @@
 /* global S, newState, migrateState, SPECIES, render */
 
+const NATIVE_OAUTH_HANDOFF = (() => {
+  try {
+    if (typeof window === "undefined" || !window.location || window.AndroidBridge) return "";
+    const search = String(window.location.search || "");
+    const href = String(window.location.href || "");
+    if (!search.includes("native_oauth=1")) return "";
+    if (!(href.includes("id_token=") || href.includes("code=") || href.includes("state=") || href.includes("error=") || href.includes("oauth_error="))) return "";
+    const appUri = `dklchar://oauth?cb=${encodeURIComponent(href)}`;
+    if (typeof window.location.replace === "function") window.location.replace(appUri);
+    else window.location.href = appUri;
+    return appUri;
+  } catch { return ""; }
+})();
+
 const FIREBASE_PROJECT_ID = "char-dkl22-vault";
 const FIREBASE_API_KEY = "AIzaSyC6DjnkjYW1ZXlhs8v3zFgbT9_cOz2Wz_Y";
 const GOOGLE_WEB_CLIENT_ID = "259916370635-9vo4pue9pijunl7pcl5cgtdpuke5e1lk.apps.googleusercontent.com";
@@ -239,6 +253,10 @@ function isSignedIn() {
   return !!loadAuthSession();
 }
 
+function hasCustomTabGoogleSignIn() {
+  return typeof window !== "undefined" && !!(window.AndroidBridge && typeof window.AndroidBridge.openCustomTabAuth === "function");
+}
+
 function hasNativeGoogleSignIn() {
   return typeof window !== "undefined" && !!(window.AndroidBridge && typeof window.AndroidBridge.signInWithGoogle === "function");
 }
@@ -432,20 +450,35 @@ async function authCompleteGoogleRedirect(callbackHref, sessionId) {
   return sess;
 }
 
+const NATIVE_OAUTH_CONTINUE_URI = "https://dekiel666.github.io/char_dkl22/?native_oauth=1";
+let nativeCustomTabPending = null;
+
 async function authStartGoogleSignIn() {
-  if (hasNativeGoogleSignIn()) {
+  if (hasCustomTabGoogleSignIn()) {
+    const res = await idToolkitPost("accounts:createAuthUri", {
+      providerId: "google.com",
+      continueUri: NATIVE_OAUTH_CONTINUE_URI,
+    });
+    if (!res.authUri || !res.sessionId) throw new Error("Could not initialize Google Sign-In.");
+    safeLocalSet(OAUTH_PENDING_KEY, JSON.stringify({
+      sessionId: res.sessionId,
+      continueUri: NATIVE_OAUTH_CONTINUE_URI,
+      reopenDrawer: !!syncState.drawerOpen,
+      ts: Date.now(),
+    }));
     return new Promise((resolve, reject) => {
-      nativeGooglePending = { resolve, reject };
+      nativeCustomTabPending = { resolve, reject, sessionId: res.sessionId };
       try {
-        window.AndroidBridge.signInWithGoogle(GOOGLE_WEB_CLIENT_ID);
+        window.AndroidBridge.openCustomTabAuth(res.authUri);
       } catch (err) {
-        nativeGooglePending = null;
-        reject(new Error(err?.message || "Failed to launch Google Sign-In on Android."));
+        nativeCustomTabPending = null;
+        safeLocalRemove(OAUTH_PENDING_KEY);
+        reject(new Error(err?.message || "Failed to open browser for Google Sign-In."));
       }
     });
   }
-  if (isLegacyAndroidWebView()) {
-    throw new Error("Update the Android app (APK) to use Google Sign-In, or sign in with Email & Password below.");
+  if (hasNativeGoogleSignIn() || isLegacyAndroidWebView()) {
+    throw new Error("Install the latest Android APK (2.0.1-auth) for Google Sign-In, or sign in with Email & Password below.");
   }
   if (!canUseWebGoogleSignIn()) {
     throw new Error("Google Sign-In requires https:// or http://localhost (not file://). Use Email & Password when opening the local HTML file directly.");
@@ -470,7 +503,10 @@ async function authStartGoogleSignIn() {
 async function authHandleOAuthCallbackOnBoot() {
   if (typeof window === "undefined" || !window.location) return null;
   const href = String(window.location.href || "");
-  const hasOAuthParams = href.includes("id_token=") || href.includes("oauth_error=") || (href.includes("error=") && href.includes("state="));
+  if (!window.AndroidBridge && window.location.search.includes("native_oauth=1")) return null;
+  const hasOAuthParams = href.includes("id_token=") || href.includes("oauth_error=")
+    || (href.includes("code=") && href.includes("state="))
+    || (href.includes("error=") && href.includes("state="));
   if (!hasOAuthParams) return null;
   let pending = null;
   try { pending = JSON.parse(safeLocalGet(OAUTH_PENDING_KEY) || safeSessionGet(OAUTH_PENDING_KEY) || "null"); } catch { /* ignore */ }
@@ -490,6 +526,42 @@ async function authHandleOAuthCallbackOnBoot() {
 }
 
 if (typeof window !== "undefined") {
+  window.__onNativeOAuthCallback = async (callbackHref) => {
+    const p = nativeCustomTabPending;
+    nativeCustomTabPending = null;
+    let stored = null;
+    try { stored = JSON.parse(safeLocalGet(OAUTH_PENDING_KEY) || "null"); } catch { /* ignore */ }
+    safeLocalRemove(OAUTH_PENDING_KEY);
+    const href = String(callbackHref || "");
+    const sessionId = p?.sessionId || stored?.sessionId || "";
+    const finishErr = (msg) => {
+      const err = new Error(msg);
+      if (p) p.reject(err);
+      else if (typeof window.__onColdNativeOAuthDone === "function") window.__onColdNativeOAuthDone(null, err);
+    };
+    if (!href || href.includes("error=access_denied")) {
+      finishErr("Google Sign-In was cancelled.");
+      return;
+    }
+    if (!sessionId) {
+      finishErr("Google Sign-In session expired. Please try again.");
+      return;
+    }
+    try {
+      const sess = await authCompleteGoogleRedirect(href, sessionId);
+      if (p) p.resolve(sess);
+      else if (typeof window.__onColdNativeOAuthDone === "function") window.__onColdNativeOAuthDone(sess, null, !!stored?.reopenDrawer);
+    } catch (err) {
+      if (p) p.reject(err);
+      else if (typeof window.__onColdNativeOAuthDone === "function") window.__onColdNativeOAuthDone(null, err);
+    }
+  };
+  window.__onNativeOAuthCancelled = () => {
+    const p = nativeCustomTabPending;
+    nativeCustomTabPending = null;
+    safeLocalRemove(OAUTH_PENDING_KEY);
+    if (p) p.reject(new Error("Google Sign-In was cancelled."));
+  };
   window.__onNativeGoogleSignIn = async (idToken, errorMsg) => {
     const p = nativeGooglePending;
     nativeGooglePending = null;
