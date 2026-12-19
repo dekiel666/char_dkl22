@@ -76,7 +76,7 @@ function renderPortraitThumb(st, sizeCls = "md", { editable = false } = {}) {
 }
 function compressPortraitFile(file) {
   return new Promise((resolve, reject) => {
-    if (!file || !file.type || !file.type.startsWith("image/")) {
+    if (!file || (file.type && !file.type.startsWith("image/"))) {
       reject(new Error("Please pick an image file (PNG, JPG, or WebP)."));
       return;
     }

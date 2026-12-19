@@ -162,13 +162,29 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     pendingFileCallback?.onReceiveValue(null)
                     pendingFileCallback = filePathCallback
-                    val accepts = fileChooserParams.acceptTypes.filter { it.isNotBlank() }
-                    val wantsImage = accepts.any { it.startsWith("image/") }
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        if (wantsImage) {
+                    val accepts = fileChooserParams.acceptTypes
+                        .flatMap { it.split(",") }
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                    val wantsImage = accepts.any {
+                        it.startsWith("image/", ignoreCase = true) ||
+                        it.equals(".jpg", ignoreCase = true) ||
+                        it.equals(".jpeg", ignoreCase = true) ||
+                        it.equals(".png", ignoreCase = true) ||
+                        it.equals(".webp", ignoreCase = true)
+                    }
+                    val intent = if (wantsImage) {
+                        Intent(Intent.ACTION_GET_CONTENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
                             type = "image/*"
-                        } else {
+                            putExtra(
+                                Intent.EXTRA_MIME_TYPES,
+                                arrayOf("image/jpeg", "image/png", "image/webp", "image/*")
+                            )
+                        }
+                    } else {
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
                             putExtra(
                                 Intent.EXTRA_MIME_TYPES,
