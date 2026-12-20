@@ -61,6 +61,7 @@ let syncState = {
   drawerOpen: false,
   inviteInput: "",
   joinNote: "",
+  joinCharId: "",
 };
 const syncPushTimers = Object.create(null);
 let syncInFlightPromise = null;
@@ -951,7 +952,7 @@ function rosterDuplicateById(id) {
   migrateState(st);
   st.shareId = "";
   st.shareOwnerUid = "";
-  st.name = st.name ? `${st.name} (Copy)` : "Copy";
+  st.name = st.name ? `${st.name} (Copy)` : "Unnamed (Copy)";
   return rosterCreateNew(st, { ignoreLimit: true });
 }
 

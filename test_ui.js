@@ -1165,6 +1165,181 @@ if (!isMainThread) {
         Object.entries(drop3Res).forEach(([k, v]) => {
           if (!v) failures.push(`drop3: failed check ${k}`);
         });
+
+        // Drop 4 (P3-1..P3-3, P3-6..P3-13) UX polish & routing regression tests
+        const drop4Res = await w.eval(`(() => {
+          const origConfirm = window.confirm;
+          const origFetch = window.fetch;
+
+          // --- P3-1: Character picker + confirm when moving character out of another campaign ---
+          saveAuthSession({ uid: "u1", email: "u1@test.com", displayName: "Player1", idToken: "tok", refreshToken: "ref", expiresAt: Date.now() + 3600000 });
+          saveRoster({ activeId: null, chars: {} });
+          appRole = "player";
+          S = rosterCreateNew(migrateState(Object.assign(newState(), { species: "human", career: "Soldier", name: "Dietrich" })));
+          const id1 = rosterActiveId();
+          const rTmp = loadRoster();
+          rTmp.chars[id1].campaignId = "cmp_old00001";
+          saveRoster(rTmp);
+          savePlayerJoinedCampaigns([{ campaignId: "cmp_old00001", name: "Campaign Alpha", gmName: "GM1", inviteCode: "WFRP-ALPH-1111", charIds: [id1] }]);
+          syncState.drawerOpen = true;
+          syncState.inviteInput = "WFRP-BETA-2222";
+          syncState.joinCharId = id1;
+          render();
+          const hasJoinCharPicker = !!document.querySelector('select[data-vault="joinChar"]');
+          let confirmPrompt = "";
+          let fetchCalled = false;
+          window.confirm = (msg) => { confirmPrompt = String(msg || ""); return false; };
+          window.fetch = async () => { fetchCalled = true; return { ok: true, status: 200, json: async () => ({}) }; };
+          ACTIONS.playerJoinCmp();
+          const p31JoinCharPickerAndConfirm = hasJoinCharPicker && confirmPrompt.includes("Campaign Alpha") && !fetchCalled;
+          syncState.drawerOpen = false;
+          syncState.inviteInput = "";
+
+          // --- P3-2 & P3-3: Empty GM campaign keeps per-tab headings + accurate invite copy ---
+          saveGmCampaigns([{
+            id: "cmp_empty001", name: "Fresh Campaign", gmUid: "u1", gmUids: ["u1"], gmName: "GM1",
+            inviteCode: "WFRP-EMPT-1111", memberUids: [], order: [], createdAt: 1000, updatedAt: Date.now(),
+            party: [], joinRequests: [], archives: [], secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_empty001");
+          appRole = "gm";
+          gmHubState.verified = true;
+          gmHubState.status = "synced";
+          gmUi.showSwitcher = false;
+          gmUi.tab = "party";
+          render();
+          const emptyPartyHeading = document.querySelector("#main h1")?.textContent === "GM View — Party Overview"
+            && !!document.querySelector('#main [data-act="gmTab"][data-arg="vaults"]');
+          gmUi.tab = "combat";
+          render();
+          const emptyCombatHeading = document.querySelector("#main h1")?.textContent === "GM View — Combat";
+          gmUi.tab = "vaults";
+          render();
+          const inviteCopyOk = document.getElementById("main").textContent.includes("approve every player");
+          const p32EmptyGmTabHeadings = emptyPartyHeading && emptyCombatHeading && inviteCopyOk;
+
+          // --- P3-6: Step 2 Roll All preserves typed name + live header update ---
+          appRole = "player";
+          S = migrateState(Object.assign(newState(), { species: "human", name: "" }));
+          step = "appearance";
+          render();
+          const nameIn = document.querySelector('input[data-bind="name"]');
+          nameIn.value = "Geralt";
+          nameIn.dispatchEvent(new Event("input", { bubbles: true }));
+          const liveBrandUpdated = document.getElementById("brandTitle").textContent.includes("Geralt");
+          ACTIONS.rollAllAppearance();
+          const rollAllKeptName = S.name === "Geralt" && !!S.appearance.age && !!S.appearance.height;
+          const p36RollAllPreservesNameAndLiveHeader = liveBrandUpdated && rollAllKeptName;
+
+          // --- P3-7: Next blocks blank Step 1 without species ---
+          S = newState();
+          step = "species";
+          render();
+          ACTIONS.nextStep("appearance");
+          const blockedOnBlankSpecies = step === "species";
+          S.species = "human";
+          ACTIONS.nextStep("appearance");
+          const advancedWithSpecies = step === "appearance";
+          const p37NextBlocksMissingSpecies = blockedOnBlankSpecies && advancedWithSpecies;
+
+          // --- P3-8: Age & Height validation ---
+          step = "appearance";
+          render();
+          const ageIn = document.querySelector('input[data-bind="appearance.age"]');
+          const hIn = document.querySelector('input[data-bind="appearance.height"]');
+          ageIn.value = "-42.5"; applyBind(ageIn);
+          const badAgeNegBlocked = S.appearance.age === "";
+          ageIn.value = "1500"; applyBind(ageIn);
+          const badAgeHighBlocked = S.appearance.age === "";
+          ageIn.value = "28"; applyBind(ageIn);
+          const goodAgeAccepted = S.appearance.age === "28";
+          hIn.value = "999999.99 cm <b>"; applyBind(hIn);
+          const badHeightBlocked = S.appearance.height === "";
+          hIn.value = "5'10\\""; applyBind(hIn);
+          const goodImpHeight = S.appearance.height === "5'10\\"";
+          hIn.value = "178 cm"; applyBind(hIn);
+          const goodCmHeight = S.appearance.height === "178 cm";
+          S.appearance.heightFreeText = true;
+          hIn.value = "Tall for a Halfling"; applyBind(hIn);
+          const freeTextOk = S.appearance.height === "Tall for a Halfling";
+          hIn.value = "<b>Tall</b>"; applyBind(hIn);
+          const freeTextBlocksHtml = S.appearance.height === "Tall for a Halfling";
+          const p38AgeHeightValidation = badAgeNegBlocked && badAgeHighBlocked && goodAgeAccepted && badHeightBlocked && goodImpHeight && goodCmHeight && freeTextOk && freeTextBlocksHtml;
+
+          // --- P3-9: Manual 2d10 roll validation ---
+          const rollEl = document.createElement("input");
+          rollEl.dataset.bind = "rollsA.0";
+          rollEl.value = "25"; applyBind(rollEl);
+          const badRollHigh = S.rollsA[0] == null;
+          rollEl.value = "10.5"; applyBind(rollEl);
+          const badRollDec = S.rollsA[0] == null;
+          rollEl.value = "14"; applyBind(rollEl);
+          const p39ManualRollValidation = badRollHigh && badRollDec && S.rollsA[0] === 14;
+
+          // --- P3-10: Vault Copy suffix always present ---
+          saveRoster({ activeId: null, chars: {} });
+          rosterCreateNew(migrateState(Object.assign(newState(), { name: "Hans" })));
+          const copyNamed = rosterDuplicateById(rosterActiveId());
+          rosterCreateNew(migrateState(Object.assign(newState(), { name: "" })));
+          const copyUnnamed = rosterDuplicateById(rosterActiveId());
+          const p310CopySuffixAlways = copyNamed?.name === "Hans (Copy)" && copyUnnamed?.name === "Unnamed (Copy)";
+
+          // --- P3-11: Persistent Undo last XP across reloads ---
+          saveRoster({ activeId: null, chars: {} });
+          S = rosterCreateNew(migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "UndoHero", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            xp: { total: 200, log: [] },
+          })));
+          const undoCid = rosterActiveId();
+          undoStack.length = 0;
+          spend(25, "WS +1", false);
+          S.adv.chars.WS = (S.adv.chars.WS || 0) + 1;
+          save();
+          // Simulate page reload by wiping in-memory undoStack and reloading from storage
+          undoStack.length = 0;
+          loadUndoStackForChar(undoCid);
+          const restoredUndoCount = undoStack.length;
+          ACTIONS.undo();
+          const p311PersistentXpUndo = restoredUndoCount === 1 && xpSpent(S) === 0 && !(S.adv.chars.WS > 0);
+
+          // --- P3-12: Escape closes Share modal, Feedback modal, GM More sheet, Drawer, and Lookup ---
+          const escKey = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          shareUi.open = true; escKey(); const escShare = !shareUi.open;
+          feedbackUi.open = true; escKey(); const escFb = !feedbackUi.open;
+          gmUi.moreOpen = true; escKey(); const escMore = !gmUi.moreOpen;
+          syncState.drawerOpen = true; escKey(); const escDrawer = !syncState.drawerOpen;
+          lookupFilter.open = true; escKey(); const escLookup = !lookupFilter.open;
+          const p312EscapeClosesAllModals = escShare && escFb && escMore && escDrawer && escLookup;
+
+          // --- P3-13: Hash URL routing ---
+          appRole = "player";
+          ACTIONS.go("gear");
+          const hashGearOk = window.location.hash === "#player/gear";
+          applyRouteFromHash("#gm/combat");
+          const hashGmOk = appRole === "gm" && gmUi.tab === "combat";
+          applyRouteFromHash("#player/skills");
+          const hashPlayerOk = appRole === "player" && step === "skills";
+          const p313HashRouting = hashGearOk && hashGmOk && hashPlayerOk;
+
+          window.confirm = origConfirm;
+          window.fetch = origFetch;
+          return {
+            p31JoinCharPickerAndConfirm,
+            p32EmptyGmTabHeadings,
+            p36RollAllPreservesNameAndLiveHeader,
+            p37NextBlocksMissingSpecies,
+            p38AgeHeightValidation,
+            p39ManualRollValidation,
+            p310CopySuffixAlways,
+            p311PersistentXpUndo,
+            p312EscapeClosesAllModals,
+            p313HashRouting,
+          };
+        })()`);
+        Object.entries(drop4Res).forEach(([k, v]) => {
+          if (!v) failures.push(`drop4: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

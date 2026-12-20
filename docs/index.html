@@ -3882,6 +3882,7 @@ let syncState = {
   drawerOpen: false,
   inviteInput: "",
   joinNote: "",
+  joinCharId: "",
 };
 const syncPushTimers = Object.create(null);
 let syncInFlightPromise = null;
@@ -4772,7 +4773,7 @@ function rosterDuplicateById(id) {
   migrateState(st);
   st.shareId = "";
   st.shareOwnerUid = "";
-  st.name = st.name ? `${st.name} (Copy)` : "Copy";
+  st.name = st.name ? `${st.name} (Copy)` : "Unnamed (Copy)";
   return rosterCreateNew(st, { ignoreLimit: true });
 }
 
@@ -7306,6 +7307,7 @@ function updateSyncUiOnly() {
 
 const STORE_KEY = "dkl-character-v1";
 const STEP_KEY = "dkl-step";
+const UNDO_STORE_KEY = "dkl-xp-undo-v1";
 const WH_ICONS = {
   sheet: `<path d="M6 3h11a2 2 0 0 1 2 2v13a3 3 0 0 1-3 3H7a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2z"/><path d="M9 8h6M9 12h6M9 16h4"/>`,
   xp: `<path d="M12 2.5l2.2 6.2L20.5 11l-6.3 2.3L12 19.5l-2.2-6.2L3.5 11l6.3-2.3z"/><circle cx="12" cy="11" r="1.4" fill="currentColor" stroke="none"/>`,
@@ -7397,6 +7399,30 @@ const legacyKey = (b64) => { try { return atob(b64); } catch { return ""; } };
 let S = load() || newState();
 let step = safeSessionGet(STEP_KEY) || safeSessionGet(legacyKey("d2ZycDZlLXN0ZXA=")) || "";
 const undoStack = [];
+function loadUndoMap() {
+  try {
+    const raw = JSON.parse(safeLocalGet(UNDO_STORE_KEY) || "{}");
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  } catch { return {}; }
+}
+function saveUndoStackForActive() {
+  const cid = typeof rosterActiveId === "function" ? rosterActiveId() : "";
+  if (!cid) return;
+  const map = loadUndoMap();
+  const tail = undoStack.slice(-10);
+  if (tail.length) map[cid] = tail;
+  else delete map[cid];
+  try { safeLocalSet(UNDO_STORE_KEY, JSON.stringify(map)); } catch { /* quota fallback */ }
+}
+function loadUndoStackForChar(charId) {
+  undoStack.length = 0;
+  if (!charId) return;
+  const arr = loadUndoMap()[charId];
+  if (Array.isArray(arr)) {
+    arr.slice(-10).forEach((snap) => { if (typeof snap === "string") undoStack.push(snap); });
+  }
+}
+loadUndoStackForChar(typeof rosterActiveId === "function" ? rosterActiveId() : "");
 let shopFilter = { q: "", table: "", cat: "All", all: false, tab: "market", affordable: false, customOpen: false, cashMode: "add", noteKey: "", restoreSel: {}, restoreReason: "" };
 let careerFilter = { cls: "All", q: "" };
 let lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
@@ -7978,10 +8004,11 @@ function viewAppearance() {
       </div>
       <div class="grid2">
         <label><span class="lbl-t">Name</span> <input data-bind="name" value="${esc(S.name)}" placeholder="Character name…"> ${btn("randomName", "Random")}</label>
-        <label><span class="lbl-t">Age</span> <input data-bind="appearance.age" value="${esc(S.appearance.age)}"> ${btn("rollAge", `Roll ${sp.age[0]}+${sp.age[1]}d10`)}</label>
-        <label><span class="lbl-t">Height</span> <input data-bind="appearance.height" value="${esc(S.appearance.height)}"> ${btn("rollHeight", "Roll")}</label>
+        <label><span class="lbl-t">Age</span> <input type="number" min="1" max="999" step="1" inputmode="numeric" data-bind="appearance.age" data-validate-on-change value="${esc(S.appearance.age)}" placeholder="e.g. 22"> ${btn("rollAge", `Roll ${sp.age[0]}+${sp.age[1]}d10`)}</label>
+        <label><span class="lbl-t">Height</span> <input type="text" maxlength="40" data-bind="appearance.height" data-validate-on-change value="${esc(S.appearance.height)}" placeholder="${S.appearance.heightFreeText ? "e.g. Tall for a Halfling" : "e.g. 5'10\" or 178 cm"}"> ${btn("rollHeight", "Roll")}</label>
         <label><span class="lbl-t">Eyes</span> <select data-bind="appearance.eyes">${opt("", "—")}${sp.eyes.map((e) => opt(e, e, S.appearance.eyes === e)).join("")}</select> ${btn("rollEyes", "Roll")}</label>
         <label><span class="lbl-t">Hair</span> <select data-bind="appearance.hair">${opt("", "—")}${sp.hair.map((e) => opt(e, e, S.appearance.hair === e)).join("")}</select> ${btn("rollHair", "Roll")}</label>
+        <label class="chk small wide" style="margin:2px 0 0"><input type="checkbox" data-bind="appearance.heightFreeText" data-bool data-rerender ${S.appearance.heightFreeText ? "checked" : ""}> Allow free-text height description</label>
       </div>
     </div>`;
   const descHtml = `<div class="box">
@@ -8079,7 +8106,7 @@ function viewCareer() {
 function charRollInput(i, key) {
   const arr = S[key];
   const v = arr?.[i];
-  return `<input type="number" min="2" max="20" class="num" data-bind="${key}.${i}" data-num data-rerender value="${v == null || v === "" ? "" : v}">`;
+  return `<input type="number" min="2" max="20" step="1" inputmode="numeric" class="num" data-bind="${key}.${i}" data-num data-rerender value="${v == null || v === "" ? "" : v}">`;
 }
 function manualCharRollPoolEditor(poolKey) {
   return `<p class="small">Enter each 2d10 total (2–20). ${poolKey === "rollsC" ? "These are your new set for method C." : "For method B, assign them below."}</p>
@@ -10095,7 +10122,7 @@ function renderGmInviteBanner() {
   const cmp = getActiveGmCampaign();
   if (!cmp) return "";
   return `<div class="box gm-add-vault-box">
-    <div class="gm-xp-award-head"><b>Campaign Invite Code</b> <span class="small muted">Share this code with your players. They enter it in their <b>☁ Account</b> drawer to send a join request for <b>${esc(cmp.name)}</b> — you approve every player before they join.</span></div>
+    <div class="gm-xp-award-head"><b>Campaign Invite Code</b> <span class="small muted">Share this code with your players. They enter it in their <b>☁ Account</b> drawer to send a join request for <b>${esc(cmp.name)}</b> — you approve every player before they join (your own GM account joins immediately when testing).</span></div>
     <div class="vault-code-row" style="margin-top:8px">
       <code class="vault-code-val invite-code-big">${esc(cmp.inviteCode || "—")}</code>
       ${btn("gmCopyInvite", "Copy Invite Code", "", "sm primary")}
@@ -11130,7 +11157,28 @@ function viewGmApp() {
     return `<h1>GM View — Players &amp; Invite</h1>${topBar}${renderGmVaultsManager(party)}`;
   }
   if (!party.length) {
-    return `<h1>GM View</h1>${topBar}${renderGmInviteBanner()}${renderGmArchivesSection(archives, cmp, { collapsible: true })}`;
+    const emptyTitles = {
+      overview: "GM View — Characters",
+      party: "GM View — Party Overview",
+      xp: "GM View — XP &amp; Audit",
+      combat: "GM View — Combat",
+      corruption: "GM View — Corruption &amp; Mutations",
+      gear: "GM View — Gear &amp; Secret Items",
+      vaults: "GM View — Players &amp; Invite",
+    };
+    const heading = emptyTitles[gmUi.tab] || "GM View";
+    if (gmUi.tab === "vaults") {
+      return `<h1>${heading}</h1>${topBar}${renderGmInviteBanner()}${renderGmJoinRequestsSection(joinRequests)}${renderGmArchivesSection(archives, cmp, { collapsible: false })}`;
+    }
+    return `<h1>${heading}</h1>${topBar}
+      <div class="box gm-empty-state">
+        <p style="margin-top:0"><b>No characters yet</b> — share the campaign invite code with your players to start building the party.</p>
+        <div class="row" style="gap:8px;margin-bottom:0">
+          ${btn("gmTab", "Open Players & Invite →", "vaults", "primary")}
+          ${btn("gmCopyInvite", "Copy Invite Code", "", "sm")}
+        </div>
+      </div>
+      ${renderGmArchivesSection(archives, cmp, { collapsible: true })}`;
   }
   if (gmUi.tab === "party") {
     return `<h1>GM View — Party Overview</h1>${topBar}${renderGmPartyOverviewTab(activeParty)}`;
@@ -11299,6 +11347,14 @@ function renderVaultDrawer() {
         ${joinedHtml}
         ${pendingJoinsHtml}
         <div class="vault-connect-stack" style="margin-top:8px">
+          ${list.length ? `<label class="small muted" style="margin:0">Character to join with:
+            <select data-vault="joinChar" style="width:100%;margin-top:3px">${list.map((c) => {
+              const selId = (syncState.joinCharId && list.some((x) => x.id === syncState.joinCharId)) ? syncState.joinCharId : activeId;
+              const lCmp = c.campaignId ? joinedByCmp.get(c.campaignId) : null;
+              const lbl = `${c.name || "(Unnamed)"}${c.career ? ` — ${c.career}` : ""}${lCmp ? ` (in ${lCmp.name})` : ""}`;
+              return opt(c.id, lbl, c.id === selId);
+            }).join("")}</select>
+          </label>` : ""}
           <div class="vault-connect-row">
             <input type="text" class="vault-code-input" data-vault="invite" value="${esc(syncState.inviteInput)}" placeholder="Invite Code (e.g. WFRP-4K9M-2X7P)" autocomplete="off">
             ${btn("playerJoinCmp", "Request Join", "", "sm primary", syncState.status === "syncing")}
@@ -11792,6 +11848,112 @@ function viewSharedCharacter() {
     <div class="gm-readonly-sheet">${fullSheetHtml}</div>
   </div>`;
 }
+function validateHeightInput(raw, allowFreeText = false) {
+  const s = String(raw ?? "").trim();
+  if (!s) return { ok: true, value: "" };
+  if (/[<>]/.test(s)) return { ok: false, error: "Height cannot contain HTML tags." };
+  if (allowFreeText) return { ok: true, value: s.slice(0, 40) };
+  const imp = s.match(/^(\d{1,2})\s*['’′]\s*(\d{1,2})?\s*["”″]?$/);
+  if (imp) {
+    const ft = parseInt(imp[1], 10);
+    const inc = imp[2] != null ? parseInt(imp[2], 10) : 0;
+    if (ft >= 1 && ft <= 12 && inc >= 0 && inc <= 11) {
+      return { ok: true, value: `${ft}'${inc}"` };
+    }
+    return { ok: false, error: "Imperial height must be between 1'0\" and 12'11\"." };
+  }
+  const cmMatch = s.match(/^(\d{1,4}(?:\.\d+)?)\s*cm$/i);
+  if (cmMatch) {
+    const cm = Number(cmMatch[1]);
+    if (Number.isFinite(cm) && cm >= 30 && cm <= 300) return { ok: true, value: `${Math.round(cm)} cm` };
+    return { ok: false, error: "Height in cm must be between 30 and 300 cm." };
+  }
+  const mMatch = s.match(/^(\d(?:\.\d{1,2})?)\s*m$/i);
+  if (mMatch) {
+    const m = Number(mMatch[1]);
+    if (Number.isFinite(m) && m >= 0.3 && m <= 3.0) return { ok: true, value: `${m} m` };
+    return { ok: false, error: "Height in metres must be between 0.3 and 3.0 m." };
+  }
+  if (/^\d{2,3}$/.test(s)) {
+    const cm = parseInt(s, 10);
+    if (cm >= 30 && cm <= 300) return { ok: true, value: `${cm} cm` };
+  }
+  return { ok: false, error: "Enter height as 5'10\" or 30–300 cm, or enable Free-text height." };
+}
+let suppressHashPush = false;
+function currentRouteHash() {
+  if (sharedView.shareId) return "";
+  if (appRole === "player") return `#player/${step || "sheet"}`;
+  if (appRole === "gm") {
+    const seg = (!isSignedIn() || !getActiveGmCampaign() || gmUi.showSwitcher) ? "campaigns" : (gmUi.tab || "overview");
+    return `#gm/${seg}`;
+  }
+  if (appRole === "dev") return "#dev";
+  return "#pick";
+}
+function syncHashFromState({ push = false } = {}) {
+  if (suppressHashPush || typeof window === "undefined" || !window.location || sharedView.shareId) return;
+  const href = String(window.location.href || "");
+  if (/[?#&](code|id_token|oauth_error|error)=/.test(href)) return;
+  const nextHash = currentRouteHash();
+  if (!nextHash || window.location.hash === nextHash) return;
+  try {
+    if (push && window.history && typeof window.history.pushState === "function") {
+      window.history.pushState(null, "", nextHash);
+    } else if (window.history && typeof window.history.replaceState === "function") {
+      window.history.replaceState(null, "", nextHash);
+    } else {
+      window.location.hash = nextHash;
+    }
+  } catch { /* ignore history restrictions on opaque origins */ }
+}
+function applyRouteFromHash(rawHash) {
+  if (sharedView.shareId) return false;
+  const clean = String(rawHash || "").replace(/^#\/?/, "").trim();
+  if (!clean || clean.includes("=")) return false;
+  const [roleSeg, subSeg] = clean.split("/");
+  if (roleSeg === "pick") {
+    if (appRole === null) return false;
+    appRole = null;
+    saveAppRole(null);
+    gmUi.moreOpen = false;
+    return true;
+  }
+  if (roleSeg === "dev") {
+    if (appRole === "dev") return false;
+    appRole = "dev";
+    saveAppRole("dev");
+    return true;
+  }
+  if (roleSeg === "gm") {
+    const validGmTabs = ["overview", "party", "xp", "combat", "corruption", "gear", "vaults"];
+    let changed = appRole !== "gm";
+    appRole = "gm";
+    saveAppRole("gm");
+    gmUi.moreOpen = false;
+    if (subSeg === "campaigns") {
+      if (!gmUi.showSwitcher) changed = true;
+      gmUi.showSwitcher = true;
+    } else if (validGmTabs.includes(subSeg)) {
+      if (gmUi.tab !== subSeg || gmUi.showSwitcher) changed = true;
+      gmUi.tab = subSeg;
+      gmUi.showSwitcher = false;
+    }
+    return changed;
+  }
+  if (roleSeg === "player") {
+    let changed = appRole !== "player";
+    appRole = "player";
+    saveAppRole("player");
+    if (subSeg && VIEWS[subSeg] && step !== subSeg) {
+      step = subSeg;
+      safeSessionSet(STEP_KEY, step);
+      changed = true;
+    }
+    return changed;
+  }
+  return false;
+}
 function render() {
   if (typeof NATIVE_OAUTH_HANDOFF === "string" && NATIVE_OAUTH_HANDOFF) {
     document.body?.setAttribute?.("data-role", "pick");
@@ -11831,6 +11993,8 @@ function render() {
     renderModalIntoDom();
     renderToastIntoDom();
     updateGmPolling();
+    syncHeaderHeightVar();
+    syncHashFromState({ push: false });
     return;
   }
   if (appRole === "dev") {
@@ -11846,6 +12010,8 @@ function render() {
     renderModalIntoDom();
     renderToastIntoDom();
     updateGmPolling();
+    syncHeaderHeightVar();
+    syncHashFromState({ push: false });
     return;
   }
   if (appRole === "gm") {
@@ -11870,6 +12036,7 @@ function render() {
     renderToastIntoDom();
     updateGmPolling();
     syncHeaderHeightVar();
+    syncHashFromState({ push: false });
     return;
   }
   document.body?.setAttribute?.("data-role", "player");
@@ -11927,7 +12094,7 @@ function render() {
     const mainEl = document.getElementById("main");
     mainEl.innerHTML = bodyHtml
       + (stepIssues.length ? `<div class="box issues">${stepIssues.map((i) => `<p class="warn">• ${esc(i)}</p>`).join("")}</div>` : "")
-      + `<div class="pager no-print">${idx > 0 ? btn("go", "← Back", visibleSteps[idx - 1][0]) : ""}${idx >= 0 && idx < visibleSteps.length - 1 ? btn("go", "Next →", visibleSteps[idx + 1][0], "primary") : ""}</div>`;
+      + `<div class="pager no-print">${idx > 0 ? btn("go", "← Back", visibleSteps[idx - 1][0]) : ""}${idx >= 0 && idx < visibleSteps.length - 1 ? btn("nextStep", "Next →", visibleSteps[idx + 1][0], "primary") : ""}</div>`;
     if (mainEl && typeof mainEl.querySelectorAll === "function") {
       mainEl.querySelectorAll('[data-setup-locked="1"] button, [data-setup-locked="1"] input, [data-setup-locked="1"] select, [data-setup-locked="1"] textarea').forEach((n) => {
         n.disabled = true;
@@ -11936,6 +12103,7 @@ function render() {
     centerActiveStep();
     updateGmPolling();
     syncHeaderHeightVar();
+    syncHashFromState({ push: false });
     save();
   } finally {
     renderIssuesCache = null;
@@ -11949,7 +12117,12 @@ function centerActiveStep() {
 }
 
 /* ---------- actions ---------- */
-function snapshot(label) { undoStack.push(JSON.stringify(S)); if (undoStack.length > 50) undoStack.shift(); return label; }
+function snapshot(label) {
+  undoStack.push(JSON.stringify(S));
+  if (undoStack.length > 50) undoStack.shift();
+  saveUndoStackForActive();
+  return label;
+}
 function spend(cost, label, careerTick) {
   const D = derive(S);
   if (S.xp.total - xpSpent(S) < cost) { alert("Not enough XP."); return false; }
@@ -11994,7 +12167,19 @@ const ACTIONS = {
     lookupFilter.open = false;
     lookupFilter.q = "";
     if (!CREATION_STEPS.has(k) && k !== "magic") navShowCompleted = false;
+    syncHashFromState({ push: true });
     window.scrollTo(0, 0);
+  },
+  nextStep: (nextK) => {
+    const curIssues = (CREATION_STEPS.has(step) || step === "magic") ? issues(S, step) : [];
+    if (curIssues.length) {
+      if ((step === "species" && !S.species) || (step === "career" && !S.career)) {
+        showToast(`Complete this step first: ${curIssues[0]}`, "error");
+        return;
+      }
+      showToast(`Reminder: ${curIssues[0]}`, "info");
+    }
+    ACTIONS.go(nextK);
   },
   goStepSelect: (_, el) => {
     if (el && el.value && VIEWS[el.value]) ACTIONS.go(el.value);
@@ -12036,7 +12221,7 @@ const ACTIONS = {
   },
   rollAllAppearance: () => {
     if (!SPECIES[S.species]) return;
-    ACTIONS.randomName();
+    if (!(S.name || "").trim()) ACTIONS.randomName();
     ACTIONS.rollAge();
     ACTIONS.rollHeight();
     ACTIONS.rollEyes();
@@ -12343,7 +12528,7 @@ const ACTIONS = {
       S = next;
       step = defaultStepForCharacter(S);
       safeSessionSet(STEP_KEY, step);
-      undoStack.length = 0;
+      loadUndoStackForChar(id);
       syncState.drawerOpen = false;
       liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
     }
@@ -12356,6 +12541,7 @@ const ACTIONS = {
       return;
     }
     undoStack.length = 0;
+    saveUndoStackForActive();
     step = "species";
     safeSessionSet(STEP_KEY, "species");
     navShowCompleted = false;
@@ -12370,16 +12556,22 @@ const ACTIONS = {
       showToast(err.message || String(err), "error");
       return;
     }
-    if (copy) { S = copy; undoStack.length = 0; }
+    if (copy) {
+      S = copy;
+      undoStack.length = 0;
+      saveUndoStackForActive();
+    }
   },
   rosterDel: (id) => {
     if (!confirm("Delete this character from your roster (and cloud vault if connected)?")) return;
+    const map = loadUndoMap();
+    if (map[id]) { delete map[id]; try { safeLocalSet(UNDO_STORE_KEY, JSON.stringify(map)); } catch { /* ignore */ } }
     const next = rosterDeleteById(id);
     if (next) {
       S = next;
       step = defaultStepForCharacter(S);
       safeSessionSet(STEP_KEY, step);
-      undoStack.length = 0;
+      loadUndoStackForChar(rosterActiveId());
     }
   },
   authMode: (m) => { authUi.mode = m === "signup" ? "signup" : "signin"; authUi.error = ""; },
@@ -12488,12 +12680,22 @@ const ACTIONS = {
     const code = (syncState.inviteInput || "").trim().toUpperCase();
     if (!code) { showToast("Enter a campaign Invite Code.", "error"); return; }
     const user = getAuthUser();
-    playerJoinCampaign(code, rosterActiveId(), user?.displayName || "", syncState.joinNote || "").then((inv) => {
+    const list = rosterEntries();
+    const chosenCharId = (syncState.joinCharId && list.some((c) => c.id === syncState.joinCharId))
+      ? syncState.joinCharId
+      : rosterActiveId();
+    const chosenEntry = list.find((c) => c.id === chosenCharId);
+    if (chosenEntry?.campaignId) {
+      const prevCmp = loadPlayerJoinedCampaigns().find((j) => j.campaignId === chosenEntry.campaignId);
+      const prevName = prevCmp?.name || "another campaign";
+      if (!confirm(`This will move "${chosenEntry.name || "Unnamed"}" out of "${prevName}" (a permanent snapshot will be archived for that GM). Continue?`)) return;
+    }
+    playerJoinCampaign(code, chosenCharId, user?.displayName || "", syncState.joinNote || "").then((inv) => {
       syncState.inviteInput = "";
       syncState.joinNote = "";
       const msg = inv.status === "pending"
         ? `Join request sent to the GM of "${inv.name}". Waiting for approval.`
-        : `Joined "${inv.name}" with your active character!`;
+        : `Joined "${inv.name}" with "${chosenEntry?.name || "your character"}"!`;
       showToast(msg, "ok");
       render();
     }).catch((err) => {
@@ -12518,6 +12720,17 @@ const ACTIONS = {
     const [campaignId, charId] = String(arg || "").split("|");
     if (!campaignId || !charId) return;
     const checked = !!el?.checked;
+    if (checked) {
+      const entry = rosterEntries().find((c) => c.id === charId);
+      if (entry?.campaignId && entry.campaignId !== campaignId) {
+        const prevCmp = loadPlayerJoinedCampaigns().find((j) => j.campaignId === entry.campaignId);
+        const prevName = prevCmp?.name || "another campaign";
+        if (!confirm(`This will move "${entry.name || "Unnamed"}" out of "${prevName}" (a permanent snapshot will be archived for that GM). Continue?`)) {
+          if (el) el.checked = false;
+          return;
+        }
+      }
+    }
     playerToggleCampaignChar(campaignId, charId, checked).then(() => {
       showToast(checked ? "Character added to campaign." : "Character left campaign — full editing restored & snapshot archived for GM.", "ok");
       render();
@@ -13088,7 +13301,11 @@ const ACTIONS = {
   },
   undo: () => {
     const s = undoStack.pop();
-    if (s) { S = Object.assign(newState(), JSON.parse(s)); migrateState(S); }
+    if (s) {
+      S = Object.assign(newState(), JSON.parse(s));
+      migrateState(S);
+      saveUndoStackForActive();
+    }
   },
   newChar: () => {
     if (!canCreateAnotherChar()) {
@@ -13188,6 +13405,7 @@ const ACTIONS = {
     } else if (role === "dev" && isDevUnlocked() && isSignedIn()) {
       syncGmCampaignsFromCloud().then(() => { if (appRole === "dev") render(); });
     }
+    syncHashFromState({ push: true });
   },
   gmRefreshCampaigns: () => {
     refreshGmHubFromCloud({ toastOnFinish: true });
@@ -13204,6 +13422,7 @@ const ACTIONS = {
     devUi.lockError = "";
     devUi.lockPass = "";
     devUi.lockPass2 = "";
+    syncHashFromState({ push: true });
   },
   devUnlock: () => {
     const pw = devUi.lockPass || "";
@@ -13317,6 +13536,7 @@ const ACTIONS = {
     gmUi.showNewCampaign = false;
     gmUi.inspectSlotId = null;
     gmUi.moreOpen = false;
+    syncHashFromState({ push: true });
   },
   gmOpenCampaign: (id) => {
     setActiveGmCampaignId(id);
@@ -13325,6 +13545,7 @@ const ACTIONS = {
     gmUi.inspectSlotId = null;
     gmUi.moreOpen = false;
     gmUi.tab = "overview";
+    syncHashFromState({ push: true });
     gmSyncAllVaults().then(() => { if (appRole === "gm") render(); });
   },
   gmToggleNewCampaign: () => {
@@ -13384,6 +13605,7 @@ const ACTIONS = {
     gmUi.inspectSlotId = null;
     gmUi.inspectArchiveCharId = null;
     gmUi.moreOpen = false;
+    syncHashFromState({ push: true });
   },
   gmToggleMore: () => {
     gmUi.moreOpen = !gmUi.moreOpen;
@@ -14346,11 +14568,59 @@ document.addEventListener("click", (ev) => {
   if (!fn) return;
   if (el.closest("header .actions")) setMenuOpen(false);
   if (el.closest("summary")) ev.preventDefault();
-  fn(el.dataset.arg, el);
+  const actName = el.dataset.act;
+  const actArg = el.dataset.arg;
+  const preserveClickFocus = ["charBonus", "careerAdv", "setCareerAdv", "toggleSpeciesSkill", "toggleSpell", "toggleMiracle"].includes(actName);
+  fn(actArg, el);
   render();
+  if (preserveClickFocus && actArg !== undefined) {
+    const match = [...document.querySelectorAll(`[data-act="${actName}"]`)].find((n) => n.dataset.arg === actArg && !n.disabled);
+    if (match && typeof match.focus === "function") match.focus({ preventScroll: true });
+  }
 });
 function applyBind(el) {
   let v = el.type === "checkbox" && el.dataset.bool !== undefined ? el.checked : el.value;
+  const bind = el.dataset.bind;
+  if (bind === "appearance.age") {
+    const raw = String(v ?? "").trim();
+    if (!raw) { S.appearance.age = ""; return; }
+    const parsed = parseAmount(raw, { min: 1, max: 999, integer: true, label: "Age" });
+    if (!parsed.ok) {
+      showToast(parsed.error, "error");
+      el.value = S.appearance.age || "";
+      return;
+    }
+    S.appearance.age = String(parsed.value);
+    el.value = S.appearance.age;
+    return;
+  }
+  if (bind === "appearance.height") {
+    const res = validateHeightInput(v, !!S.appearance?.heightFreeText);
+    if (!res.ok) {
+      showToast(res.error, "error");
+      el.value = S.appearance.height || "";
+      return;
+    }
+    S.appearance.height = res.value;
+    el.value = S.appearance.height;
+    return;
+  }
+  if (/^rollsA\.\d+$/.test(bind) || /^rollsC\.\d+$/.test(bind)) {
+    const key = bind.startsWith("rollsC") ? "rollsC" : "rollsA";
+    const i = +bind.split(".")[1];
+    if (!S[key]) S[key] = CHARS.map(() => null);
+    const raw = String(v ?? "").trim();
+    if (!raw) { S[key][i] = null; return; }
+    const parsed = parseAmount(raw, { min: 2, max: 20, integer: true, label: "2d10 roll" });
+    if (!parsed.ok) {
+      showToast(parsed.error, "error");
+      el.value = S[key][i] ?? "";
+      return;
+    }
+    S[key][i] = parsed.value;
+    el.value = String(parsed.value);
+    return;
+  }
   if (el.dataset.num !== undefined) v = v === "" ? null : Math.max(+el.min || -Infinity, Math.min(+el.max || Infinity, +v));
   if (el.dataset.bind?.startsWith("charOther.")) {
     const ch = el.dataset.bind.slice("charOther.".length);
@@ -14371,7 +14641,6 @@ function applyBind(el) {
   }
   if (el.dataset.wrap !== undefined) v = v.trim() ? `${el.dataset.wrap} (${v.trim()})` : null;
   if (v === "") v = el.tagName === "SELECT" ? null : "";
-  const bind = el.dataset.bind;
   if (bind === "manualChars") {
     if (v) {
       if (!S.rollsA) S.rollsA = CHARS.map(() => null);
@@ -14381,13 +14650,6 @@ function applyBind(el) {
       S.charMethod = null;
       S.charBonus = {};
     }
-  }
-  if (/^rollsA\.\d+$/.test(bind) || /^rollsC\.\d+$/.test(bind)) {
-    const key = bind.startsWith("rollsC") ? "rollsC" : "rollsA";
-    const i = +bind.split(".")[1];
-    if (!S[key]) S[key] = CHARS.map(() => null);
-    S[key][i] = v;
-    return;
   }
   if (bind === "careerTalent" || /^randomTalents\.\d+\.name$/.test(bind)) {
     if (v && !canAddCreationTalent(S, v, bind === "careerTalent" ? { skipCareer: true } : { skipRandomIndex: +bind.split(".")[1] })) {
@@ -14558,10 +14820,26 @@ document.addEventListener("input", (ev) => {
     if (n && n.focus) { n.focus(); if (n.setSelectionRange) n.setSelectionRange(pos, pos); }
     return;
   }
-  if (el.dataset.bind && el.dataset.rerender === undefined && el.tagName !== "SELECT") { applyBind(el); save(); }
+  if (el.dataset.bind && el.dataset.rerender === undefined && el.dataset.validateOnChange === undefined && el.tagName !== "SELECT") {
+    applyBind(el);
+    if (el.dataset.bind === "name") {
+      const brand = document.getElementById("brandTitle");
+      if (brand) {
+        brand.innerHTML = S.name
+          ? `${esc(S.name)}${S.career ? ` <small>${esc(S.career)}</small>` : ""}`
+          : `Character <small>Creator</small>`;
+        brand.setAttribute("title", S.name ? `${S.name}${S.career ? ` — ${S.career}` : ""}` : "Character Creator");
+      }
+    }
+    save();
+  }
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;
+  if (el.dataset.vault === "joinChar") {
+    syncState.joinCharId = el.value;
+    return;
+  }
   if (el.closest('[data-setup-locked="1"]')) return;
   if (el.dataset.shop === "table") { shopFilter.table = el.value; shopFilter.cat = "All"; shopFilter.all = false; render(); return; }
   if (el.dataset.gm) { gmUi[el.dataset.gm] = el.value; return; }
@@ -14577,9 +14855,33 @@ document.addEventListener("change", (ev) => {
     return;
   }
   if (el.dataset.actChange) { ACTIONS[el.dataset.actChange](el.dataset.arg ?? el.value, el); render(); return; }
-  if (el.dataset.bind) { applyBind(el); if (el.dataset.rerender !== undefined || el.tagName === "SELECT") render(); else save(); }
+  if (el.dataset.bind) {
+    const activeBind = document.activeElement?.dataset?.bind || "";
+    applyBind(el);
+    if (el.dataset.rerender !== undefined || el.tagName === "SELECT") {
+      render();
+      if (activeBind) {
+        const target = document.querySelector(`[data-bind="${activeBind}"]`);
+        if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+      }
+    } else {
+      save();
+    }
+  }
 });
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") {
+    let closed = false;
+    if (shareUi.open) { shareUi.open = false; shareUi.error = ""; closed = true; }
+    else if (feedbackUi.open) { feedbackUi.open = false; feedbackUi.error = ""; closed = true; }
+    else if (pendingImport) { pendingImport = null; closed = true; }
+    else if (gmUi.moreOpen) { gmUi.moreOpen = false; closed = true; }
+    else if (syncState.drawerOpen) { syncState.drawerOpen = false; closed = true; }
+    else if (lookupFilter.open) { lookupFilter.open = false; closed = true; }
+    else if (document.querySelector("header .actions.open")) { setMenuOpen(false); closed = true; }
+    if (closed) { ev.preventDefault(); render(); }
+    return;
+  }
   if (ev.key === "Enter" && ev.target?.dataset?.gmEnter) {
     const act = ev.target.dataset.gmEnter;
     if (ACTIONS[act]) { ACTIONS[act](); render(); }
@@ -14610,9 +14912,22 @@ applyTheme(loadTheme());
 if (sharedView.shareId) {
   loadSharedCharacterFromUrl();
 } else {
+  if (typeof window !== "undefined" && window.location?.hash) {
+    applyRouteFromHash(window.location.hash);
+  }
   render();
 }
 if (typeof window !== "undefined" && window.addEventListener) {
+  const onHashNav = () => {
+    suppressHashPush = true;
+    try {
+      if (applyRouteFromHash(window.location.hash)) render();
+    } finally {
+      suppressHashPush = false;
+    }
+  };
+  window.addEventListener("hashchange", onHashNav);
+  window.addEventListener("popstate", onHashNav);
   window.addEventListener("resize", () => syncHeaderHeightVar());
   window.addEventListener("online", () => {
     if (!isSignedIn()) return;
