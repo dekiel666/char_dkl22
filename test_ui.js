@@ -1113,6 +1113,58 @@ if (!isMainThread) {
         Object.entries(drop2Res).forEach(([k, v]) => {
           if (!v) failures.push(`drop2: failed check ${k}`);
         });
+
+        // Drop 3 (P2-1..P2-9) responsive & layout DOM checks
+        const drop3Res = await w.eval(`(() => {
+          appRole = "player";
+          S = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "A".repeat(200), charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+          }));
+          step = "skills";
+          render();
+          const p22SingleColSkills = !!document.querySelector(".skills-cols") && !document.querySelector(".skills-cols.cols");
+          const brandHasTitle = document.getElementById("brandTitle")?.getAttribute("title")?.includes("A".repeat(20));
+          const landscapeSel = document.querySelector("#nav .landscape-step-select");
+          const p27LandscapeSelectAndLookupAttr = !!landscapeSel && document.body.getAttribute("data-lookup-open") === "0";
+          step = "gear";
+          shopFilter.tab = "market";
+          render();
+          const gearPlaceholder = document.querySelector('input[data-shop="q"]')?.getAttribute("placeholder") || "";
+          const p29ShortGearPlaceholder = gearPlaceholder === "Search gear, group, quality…";
+
+          // P2-6 GM 4+More bottom bar
+          saveAuthSession({ uid: "gm1", email: "gm@test.com", displayName: "GM", idToken: "tok", refreshToken: "ref", expiresAt: Date.now() + 3600000 });
+          saveGmCampaigns([{
+            id: "cmp_nav00001", name: "C".repeat(120), gmUid: "gm1", gmUids: ["gm1"], gmName: "GM",
+            inviteCode: "WFRP-NAVS-1111", memberUids: ["p1"], order: ["p1:char_nav12345"],
+            createdAt: 1000, updatedAt: Date.now(),
+            party: [{ slotId: "p1:char_nav12345", uid: "p1", memberUid: "p1", playerLabel: "P1", charId: "char_nav12345", selectedCharId: "char_nav12345", status: "synced", chars: [{ id: "char_nav12345", name: S.name, data: JSON.stringify(S) }] }],
+            secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_nav00001");
+          appRole = "gm";
+          gmHubState.verified = true;
+          gmHubState.status = "synced";
+          gmUi.showSwitcher = false;
+          gmUi.tab = "overview";
+          gmUi.moreOpen = false;
+          render();
+          const gmNavBtns = [...document.querySelectorAll("#mobileBottomNav .mbn-btn")];
+          const gmFiveTabs = gmNavBtns.length === 5 && gmNavBtns[4].textContent.includes("More");
+          ACTIONS.gmToggleMore();
+          render();
+          const moreSheetOpen = document.querySelectorAll("#appModal .gm-more-item").length === 3;
+          ACTIONS.gmTab("gear");
+          render();
+          const moreSheetClosedOnSelect = !document.querySelector("#appModal .gm-more-sheet") && gmUi.tab === "gear";
+          const p26GmFourPlusMore = gmFiveTabs && moreSheetOpen && moreSheetClosedOnSelect;
+
+          return { p22SingleColSkills, brandHasTitle, p27LandscapeSelectAndLookupAttr, p29ShortGearPlaceholder, p26GmFourPlusMore };
+        })()`);
+        Object.entries(drop3Res).forEach(([k, v]) => {
+          if (!v) failures.push(`drop3: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

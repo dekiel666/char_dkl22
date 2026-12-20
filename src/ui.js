@@ -159,6 +159,7 @@ let gmUi = {
   collapsedCards: {},
   gmRestoreExclude: {},
   gmCardRestoreSel: {},
+  moreOpen: false,
 };
 let advEditXp = null;
 let setupLockUi = { reason: "", busy: false };
@@ -303,6 +304,28 @@ function renderModalIntoDom() {
           <button type="button" class="btn sm" data-act="closeShareModal" aria-label="Close">×</button>
         </div>
         ${bodyHtml}
+      </div>
+    </div>`;
+    return;
+  }
+  if (gmUi.moreOpen && appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher) {
+    const moreTabs = [
+      { arg: "party", icon: ico("stats", "nav"), label: "Party Overview" },
+      { arg: "corruption", icon: ico("corruption", "nav"), label: "Corruption & Mutations" },
+      { arg: "gear", icon: ico("gear", "nav"), label: "Gear & Secret Items" },
+    ];
+    const cmp = getActiveGmCampaign();
+    const hasGearBadge = Object.values(cmp?.gearData || {}).some((rec) =>
+      (rec?.adds?.length || 0) + (rec?.removals?.length || 0) + (rec?.coins?.length || 0) > 0
+    );
+    el.innerHTML = `<div class="gm-more-backdrop" data-act="gmCloseMore" role="dialog" aria-modal="true" aria-label="More GM views">
+      <div class="gm-more-sheet" role="menu">
+        <div class="gm-more-head"><b>More GM Views</b><button type="button" class="btn sm" data-act="gmCloseMore" aria-label="Close">×</button></div>
+        ${moreTabs.map((t) => `<button type="button" role="menuitem" class="gm-more-item${gmUi.tab === t.arg ? " active" : ""}" data-act="gmTab" data-arg="${t.arg}">
+          <span class="gm-more-ico" aria-hidden="true">${t.icon}</span>
+          <span>${t.label}</span>
+          ${t.arg === "gear" && hasGearBadge ? `<span class="badge">•</span>` : ""}
+        </button>`).join("")}
       </div>
     </div>`;
     return;
@@ -971,7 +994,7 @@ function viewSkills() {
   const langs = sp.languages.map((l) => `${esc(l)} <b>${val(l)}</b>`).join(", ");
   return `<h1>5. Skills ${pg(38)}</h1>
     <div class="box"><p><b>Fluent languages</b> (+30): ${langs}</p></div>
-    <div class="cols">
+    <div class="skills-cols">
       ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
       ${section("skills.career", "Career Skills — assign 8 Advances", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (used / 8) * 100)}%"></div></div><p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
         <div class="tbl-scroll"><table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table></div>`, { count: `${used}/8` })}
@@ -1395,7 +1418,7 @@ function viewGear() {
     }).join("") : `<div class="box"><p class="small muted">No items match these filters.${shopFilter.affordable ? " Try turning off <b>✓ Affordable</b>." : ""}</p></div>`;
     panel = `<div class="box gear-toolbar">
       <div class="shop-controls">
-        <input type="search" placeholder="Search weapons, armour, packs, qualities…" value="${esc(shopFilter.q)}" data-shop="q" aria-label="Search gear market">
+        <input type="search" placeholder="Search gear, group, quality…" value="${esc(shopFilter.q)}" data-shop="q" aria-label="Search gear market">
         <select data-shop="table" aria-label="Filter by rulebook table">${opt("", "All tables")}${tables.map((t) => opt(t, t, shopFilter.table === t)).join("")}</select>
       </div>
       ${shopChips}
@@ -2686,7 +2709,7 @@ function viewGmLock() {
       const isCur = c.id === activeId;
       const count = (c.memberUids || []).length;
       return `<button type="button" class="gm-cmp-card${isCur ? " active" : ""}" data-act="gmOpenCampaign" data-arg="${esc(c.id)}">
-        <div class="gm-cmp-top"><b>${esc(c.name)}</b><span class="tag">${count} player${count === 1 ? "" : "s"}</span></div>
+        <div class="gm-cmp-top"><b title="${esc(c.name)}">${esc(c.name)}</b><span class="tag">${count} player${count === 1 ? "" : "s"}</span></div>
         <div class="small muted">Invite: <code>${esc(c.inviteCode || "—")}</code></div>
       </button>`;
     }).join("")}
@@ -3110,14 +3133,14 @@ function renderGmPartyOverviewTab(activeParty) {
   const renderRows = (list, showWorst) => list.map((s, i) => `<tr>
     <td class="muted tabular-nums">${i + 1}</td>
     <td><b>${esc(s.name)}</b>${s.advanced ? ` <span class="tag">adv</span>` : ""}</td>
-    <td class="tabular-nums"><b class="${showWorst ? "warn" : "ok"}">${s.best.value}%</b> <span class="small muted">(${esc(s.best.name)})</span></td>
-    ${showWorst ? `<td class="tabular-nums">${s.worst.value}% <span class="small muted">(${esc(s.worst.name)})</span></td>` : ""}
+    <td class="tabular-nums"><b class="${showWorst ? "warn" : "ok"}">${s.best.value}%</b> <span class="small muted gm-ov-name" title="${esc(s.best.name)}">(${esc(s.best.name)})</span></td>
+    ${showWorst ? `<td class="tabular-nums">${s.worst.value}% <span class="small muted gm-ov-name" title="${esc(s.worst.name)}">(${esc(s.worst.name)})</span></td>` : ""}
     <td class="tabular-nums muted">${s.avg}%</td>
   </tr>`).join("");
   const advRows = advancedSkills.length
     ? advancedSkills.map((s) => `<tr>
         <td><b>${esc(s.name)}</b></td>
-        <td><div class="gm-adv-holders">${s.holders.map((h) => `<span class="gm-lang-pill"><span>${esc(h.name)}</span> <b class="tabular-nums">${h.value}%</b></span>`).join("")}</div></td>
+        <td><div class="gm-adv-holders">${s.holders.map((h) => `<span class="gm-lang-pill"><span class="gm-ov-name" title="${esc(h.name)}">${esc(h.name)}</span> <b class="tabular-nums">${h.value}%</b></span>`).join("")}</div></td>
         <td class="tabular-nums"><b class="ok">${s.best.value}%</b></td>
       </tr>`).join("")
     : `<tr><td colspan="3" class="muted">No players have advances in Advanced skills yet.</td></tr>`;
@@ -3846,7 +3869,7 @@ function viewGmApp() {
     const initBar = initOrder.length ? `<div class="box gm-init-order">
       <div class="gm-init-order-head"><b>Initiative Sequence (I)</b> <span class="small muted">Highest to lowest (ties broken by Ag)</span></div>
       <div class="gm-init-seq">${initOrder.map((p, idx) =>
-        `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip"><span class="gm-init-rank">#${idx + 1}</span>${renderPortraitThumb(p.st, "xs")}<span class="gm-init-name">${esc(p.st.name || "Unnamed")}</span><b class="gm-init-val tabular-nums">I ${p.init ?? "—"}</b></span>`
+        `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip"><span class="gm-init-rank">#${idx + 1}</span>${renderPortraitThumb(p.st, "xs")}<span class="gm-init-name" title="${esc(p.st.name || "Unnamed")}">${esc(p.st.name || "Unnamed")}</span><b class="gm-init-val tabular-nums">I ${p.init ?? "—"}</b></span>`
       ).join("")}</div>
     </div>` : "";
     return `<h1>GM View — Combat</h1>${topBar}${initBar}
@@ -3930,7 +3953,7 @@ function renderVaultDrawer() {
     const linkedCmp = c.campaignId ? joinedByCmp.get(c.campaignId) : null;
     return `<div class="vault-char-row${isCur ? " active" : ""}">
       <div class="vault-char-info">
-        <div class="vault-char-name"><b>${esc(c.name || "(Unnamed)")}</b>${isCur ? ` <span class="tag active-tag">Active</span>` : ""}${linkedCmp ? ` <span class="tag gm-src-tag">🛡 ${esc(linkedCmp.name)}</span>` : ""}${c.dirty && user ? ` <span class="tag">Pending sync</span>` : ""}</div>
+        <div class="vault-char-name"><b title="${esc(c.name || "(Unnamed)")}">${esc(c.name || "(Unnamed)")}</b>${isCur ? ` <span class="tag active-tag">Active</span>` : ""}${linkedCmp ? ` <span class="tag gm-src-tag">🛡 ${esc(linkedCmp.name)}</span>` : ""}${c.dirty && user ? ` <span class="tag">Pending sync</span>` : ""}</div>
         <div class="small muted">${esc(meta)}${time ? ` · ${esc(time)}` : ""}</div>
       </div>
       <div class="vault-char-ctl">
@@ -4286,7 +4309,19 @@ function renderGlobalLookup() {
 function renderGlobalLookupIntoDom() {
   const el = document.getElementById("globalLookup");
   if (el) el.innerHTML = renderGlobalLookup();
+  const active = !!(lookupFilter.open || (lookupFilter.q || "").trim().length > 0);
+  document.body?.setAttribute?.("data-lookup-open", active ? "1" : "0");
   renderMobileBottomNavIntoDom();
+}
+function syncHeaderHeightVar() {
+  if (typeof document === "undefined" || !document.documentElement?.style) return;
+  const hdr = document.querySelector("header");
+  const nav = document.getElementById("nav");
+  if (hdr && hdr.offsetHeight > 0) {
+    document.documentElement.style.setProperty("--header-h", `${hdr.offsetHeight}px`);
+  }
+  const navVisible = nav && nav.offsetHeight > 0 && document.body?.getAttribute("data-nav-mode") === "show";
+  document.documentElement.style.setProperty("--steps-h", navVisible ? `${nav.offsetHeight}px` : "0px");
 }
 
 let renderIssuesCache = null;
@@ -4372,17 +4407,25 @@ function renderMobileBottomNavIntoDom() {
     return;
   }
   if (appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher) {
+    const moreTabs = [
+      { arg: "party", icon: ico("stats", "nav"), label: "Party Overview" },
+      { arg: "corruption", icon: ico("corruption", "nav"), label: "Corruption" },
+      { arg: "gear", icon: ico("gear", "nav"), label: "Gear & Coins" },
+    ];
+    const inMore = moreTabs.some((t) => t.arg === gmUi.tab);
+    const cmp = getActiveGmCampaign();
+    const hasGearBadge = Object.values(cmp?.gearData || {}).some((rec) =>
+      (rec?.adds?.length || 0) + (rec?.removals?.length || 0) + (rec?.coins?.length || 0) > 0
+    );
     const items = [
-      { arg: "overview", icon: ico("party", "nav"), label: "Chars" },
-      { arg: "party", icon: ico("stats", "nav"), label: "Party" },
-      { arg: "xp", icon: ico("xp", "nav"), label: "XP" },
-      { arg: "combat", icon: ico("combat", "nav"), label: "Combat" },
-      { arg: "corruption", icon: ico("corruption", "nav"), label: "Corr" },
-      { arg: "gear", icon: ico("gear", "nav"), label: "Gear" },
-      { arg: "vaults", icon: ico("invite", "nav"), label: "Invite" },
+      { act: "gmTab", arg: "overview", icon: ico("party", "nav"), label: "Chars", on: gmUi.tab === "overview" && !gmUi.moreOpen },
+      { act: "gmTab", arg: "combat", icon: ico("combat", "nav"), label: "Combat", on: gmUi.tab === "combat" && !gmUi.moreOpen },
+      { act: "gmTab", arg: "xp", icon: ico("xp", "nav"), label: "XP", on: gmUi.tab === "xp" && !gmUi.moreOpen },
+      { act: "gmTab", arg: "vaults", icon: ico("invite", "nav"), label: "Invite", on: gmUi.tab === "vaults" && !gmUi.moreOpen },
+      { act: "gmToggleMore", arg: "", icon: `<span class="mbn-more-dots">⋯</span>`, label: "More", on: gmUi.moreOpen || inMore, dot: hasGearBadge },
     ];
     el.innerHTML = items.map((it) =>
-      `<button type="button" class="mbn-btn${gmUi.tab === it.arg ? " active" : ""}" data-act="gmTab" data-arg="${it.arg}"><span class="mbn-ico" aria-hidden="true">${it.icon}</span><span class="mbn-lbl">${it.label}</span></button>`
+      `<button type="button" class="mbn-btn${it.on ? " active" : ""}" data-act="${it.act}" data-arg="${it.arg}"${it.act === "gmToggleMore" ? ` aria-expanded="${gmUi.moreOpen ? "true" : "false"}"` : ""}><span class="mbn-ico" aria-hidden="true">${it.icon}${it.dot ? `<span class="mbn-dot"></span>` : ""}</span><span class="mbn-lbl">${it.label}</span></button>`
     ).join("");
     return;
   }
@@ -4537,7 +4580,10 @@ function render() {
     const inDashboard = signedIn && !verifyingGm && !!activeCmp && !gmUi.showSwitcher;
     document.body?.setAttribute?.("data-role", inDashboard ? "gm" : "gm-lock");
     document.body?.setAttribute?.("data-nav-mode", "hidden");
-    if (brand) brand.innerHTML = inDashboard ? `GM <small>${esc(activeCmp.name)}</small>` : `GM <small>Campaigns</small>`;
+    if (brand) {
+      brand.innerHTML = inDashboard ? `GM <small>${esc(activeCmp.name)}</small>` : `GM <small>Campaigns</small>`;
+      brand.setAttribute("title", inDashboard ? `GM — ${activeCmp.name}` : "GM Campaigns");
+    }
     document.getElementById("nav").innerHTML = "";
     const vd = document.getElementById("vaultDrawer"); if (vd) vd.innerHTML = "";
     const gl = document.getElementById("globalLookup"); if (gl) gl.innerHTML = "";
@@ -4548,6 +4594,7 @@ function render() {
     renderModalIntoDom();
     renderToastIntoDom();
     updateGmPolling();
+    syncHeaderHeightVar();
     return;
   }
   document.body?.setAttribute?.("data-role", "player");
@@ -4560,6 +4607,7 @@ function render() {
       brand.innerHTML = S.name
         ? `${esc(S.name)}${S.career ? ` <small>${esc(S.career)}</small>` : ""}`
         : `Character <small>Creator</small>`;
+      brand.setAttribute("title", S.name ? `${S.name}${S.career ? ` — ${S.career}` : ""}` : "Character Creator");
     }
     const collapsible = STEPS.filter(([k]) => isStepDoneCreation(k) && k !== step);
     const isHidden = (k) => (k === "magic" && !S.career && magicStepOptional(S) && k !== step)
@@ -4568,7 +4616,8 @@ function render() {
       ? `<button type="button" class="step step-toggle" data-act="toggleNavDone"><span class="step-lbl">${navShowCompleted ? "▾ Hide done" : `✔ Creation (${collapsible.length}) ▸`}</span></button>`
       : "";
     const setupLock = activeSetupLockState();
-    const nav = toggleBtn + STEPS.map(([k, l]) => {
+    const landscapeSelect = `<select class="landscape-step-select" data-act-change="goStepSelect" aria-label="Select character step">${STEPS.filter(([k]) => !(k === "magic" && !S.career && magicStepOptional(S) && k !== step)).map(([k, l]) => opt(k, l, k === step)).join("")}</select>`;
+    const nav = landscapeSelect + toggleBtn + STEPS.map(([k, l]) => {
       const mark = stepNavMark(k);
       const lockIco = setupLock.locked && LOCKABLE_SETUP_STEPS.has(k) ? `<span class="nav-lock" title="Locked by GM">${ico("lock")}</span>` : "";
       const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
@@ -4611,6 +4660,7 @@ function render() {
     }
     centerActiveStep();
     updateGmPolling();
+    syncHeaderHeightVar();
     save();
   } finally {
     renderIssuesCache = null;
@@ -4670,6 +4720,9 @@ const ACTIONS = {
     lookupFilter.q = "";
     if (!CREATION_STEPS.has(k) && k !== "magic") navShowCompleted = false;
     window.scrollTo(0, 0);
+  },
+  goStepSelect: (_, el) => {
+    if (el && el.value && VIEWS[el.value]) ACTIONS.go(el.value);
   },
   rollSpecies: () => { S.speciesRoll = d100(); },
   keepSpecies: () => {
@@ -5840,6 +5893,7 @@ const ACTIONS = {
     gmUi.lockPass = "";
     gmUi.newCmpError = "";
     gmUi.showSwitcher = false;
+    gmUi.moreOpen = false;
     authUi.error = "";
     devUi.lockError = "";
     devUi.lockPass = "";
@@ -5867,6 +5921,7 @@ const ACTIONS = {
     appRole = null;
     saveAppRole(null);
     gmUi.showSwitcher = false;
+    gmUi.moreOpen = false;
     gmUi.newCmpError = "";
     gmUi.inspectSlotId = null;
     gmUi.inspectArchiveCharId = null;
@@ -5986,12 +6041,14 @@ const ACTIONS = {
     gmUi.showSwitcher = true;
     gmUi.showNewCampaign = false;
     gmUi.inspectSlotId = null;
+    gmUi.moreOpen = false;
   },
   gmOpenCampaign: (id) => {
     setActiveGmCampaignId(id);
     gmUi.showSwitcher = false;
     gmUi.showNewCampaign = false;
     gmUi.inspectSlotId = null;
+    gmUi.moreOpen = false;
     gmUi.tab = "overview";
     gmSyncAllVaults().then(() => { if (appRole === "gm") render(); });
   },
@@ -6051,6 +6108,13 @@ const ACTIONS = {
     gmUi.tab = ["overview", "party", "xp", "combat", "corruption", "gear", "vaults"].includes(tab) ? tab : "overview";
     gmUi.inspectSlotId = null;
     gmUi.inspectArchiveCharId = null;
+    gmUi.moreOpen = false;
+  },
+  gmToggleMore: () => {
+    gmUi.moreOpen = !gmUi.moreOpen;
+  },
+  gmCloseMore: () => {
+    gmUi.moreOpen = false;
   },
   gmToggleAllCards: (tab) => {
     const active = gmPartyRows().filter((p) => p.st && p.D);
@@ -7274,6 +7338,7 @@ if (sharedView.shareId) {
   render();
 }
 if (typeof window !== "undefined" && window.addEventListener) {
+  window.addEventListener("resize", () => syncHeaderHeightVar());
   window.addEventListener("online", () => {
     if (!isSignedIn()) return;
     if (appRole === "gm") {

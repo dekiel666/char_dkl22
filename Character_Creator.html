@@ -36,6 +36,8 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  --header-h: 56px;
+  --steps-h: 0px;
   --lv1: #2a211b; --lv2: #5b8537; --lv3: #b8bcc0; --lv4: #e5be2e;
 }
 
@@ -74,6 +76,7 @@
 }
 
 * { box-sizing: border-box; }
+html { scroll-padding-top: calc(var(--header-h) + var(--steps-h) + 8px); }
 html, body { max-width: 100%; overflow-x: clip; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
@@ -204,6 +207,7 @@ header {
   justify-content: space-between;
   align-items: center;
   gap: 10px;
+  min-height: var(--header-h);
   padding: 10px 20px;
   background: var(--header-bg);
   color: var(--header-ink);
@@ -217,7 +221,7 @@ header {
   font-size: 20px;
   letter-spacing: 0.02em;
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: 6ch;
   margin-right: 4px;
 }
 #brandTitle {
@@ -230,7 +234,7 @@ header {
 .brand small { color: var(--accent2); font-family: system-ui, -apple-system, sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
 .sigil { color: var(--accent); font-size: 21px; flex-shrink: 0; }
 .header-right { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-shrink: 0; }
-header .actions { display: flex; align-items: center; gap: 6px; }
+header .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 header .btn {
   background: var(--header-btn);
   color: var(--header-ink);
@@ -238,6 +242,8 @@ header .btn {
   font-size: 13px;
   padding: 6px 11px;
   border-radius: 99px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 header .btn:hover:not([disabled]) { background: rgba(255, 250, 240, 0.16); }
 header .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -372,9 +378,10 @@ input.spec { width: 148px; padding: 4px 8px; }
   grid-template-columns: 228px minmax(0, 1fr);
   gap: 18px;
   padding: 16px 20px 24px;
-  max-width: 1520px;
+  max-width: 1600px;
   margin: 0 auto;
 }
+.landscape-step-select { display: none; }
 nav#nav {
   display: flex;
   flex-direction: column;
@@ -453,7 +460,7 @@ main {
 .card p { margin: 4px 0; }
 
 /* ---------- Global Lookup & Account Drawer ---------- */
-#vaultDrawer, #globalLookup { max-width: 1520px; margin: 0 auto; padding: 0 20px; }
+#vaultDrawer, #globalLookup { max-width: 1600px; margin: 0 auto; padding: 0 20px; }
 #globalLookup { margin-top: 12px; }
 .vault-drawer-wrap { margin-top: 12px; }
 .vault-panel {
@@ -479,10 +486,11 @@ main {
 .vault-col { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 12px 14px; }
 .vault-col-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; color: var(--heading); margin-bottom: 10px; }
 .vault-char-list { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; }
-.vault-char-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-sub); }
+.vault-char-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-sub); min-width: 0; }
 .vault-char-row.active { border: 2px solid var(--accent); background: var(--accent-soft); }
-.vault-char-info { min-width: 0; }
-.vault-char-name { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.vault-char-info { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.vault-char-name { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.vault-char-name > b { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
 .vault-char-ctl { display: flex; gap: 5px; flex-shrink: 0; }
 .vault-connect-row { display: flex; gap: 6px; margin: 6px 0; }
 .vault-code-input { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
@@ -547,6 +555,8 @@ main {
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
 .cols > .box { margin: 0; }
 .cols.tight { gap: 12px; }
+.skills-cols { display: flex; flex-direction: column; gap: 14px; }
+.skills-cols > .box { margin: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 8px 0; }
 .row.custom-gear-stats { margin-top: 0; padding: 10px 12px; background: var(--card-sub); border-radius: var(--radius-sm); border: 1px solid var(--line); }
 .row label.grow { flex: 1 1 160px; }
@@ -561,7 +571,7 @@ details.optional-checklists summary { cursor: pointer; font-weight: 700; color: 
 .manual-chars { margin: 10px 0; padding-top: 10px; border-top: 1px solid var(--line); }
 
 table.grid { border-collapse: collapse; width: 100%; }
-table.grid th, table.grid td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+table.grid th, table.grid td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; min-width: 0; overflow-wrap: anywhere; }
 table.grid th { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 table.grid.compact th, table.grid.compact td { padding: 5px 7px; }
 tr.hl, tr.career-sk { background: var(--accent2-soft); }
@@ -1010,7 +1020,7 @@ footer { color: var(--muted); text-align: center; font-size: 12px; padding: 14px
 .sheet-sk-in { padding: 5px 11px; border-radius: 99px; font-size: 13px; width: 185px; }
 .sheet-head {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr 2fr 1fr;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
   gap: 8px 14px;
   background: var(--card);
   border: 1px solid var(--line-strong);
@@ -1019,7 +1029,8 @@ footer { color: var(--muted); text-align: center; font-size: 12px; padding: 14px
   padding: 12px 16px;
   box-shadow: var(--shadow-sm);
 }
-.sheet-head.has-portrait { grid-template-columns: 76px 2fr 1fr 1fr 2fr 1fr; }
+.sheet-head > div { min-width: 0; overflow-wrap: anywhere; }
+.sheet-head.has-portrait { grid-template-columns: 76px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); }
 .sheet-head .wide { grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid var(--line); }
 .sheet-head.has-portrait > .wide { grid-column: 2 / -1; }
 .sheet-chars-tiles { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 7px; margin: 10px 0; font-variant-numeric: tabular-nums; }
@@ -1191,7 +1202,7 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 
 /* ---------- Modal & Toasts ---------- */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(12, 10, 8, 0.65); backdrop-filter: blur(2px); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; }
-.modal-card { background: var(--card); color: var(--ink); border: 1.5px solid var(--accent2); border-radius: var(--radius-lg); max-width: 460px; width: 100%; padding: 18px 20px; box-shadow: var(--shadow-md); }
+.modal-card { background: var(--card); color: var(--ink); border: 1.5px solid var(--accent2); border-radius: var(--radius-lg); max-width: min(460px, calc(100vw - 24px)); width: 100%; padding: 18px 20px; box-shadow: var(--shadow-md); min-width: 0; overflow-wrap: anywhere; }
 .modal-card h3 { margin-top: 0; }
 .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; justify-content: flex-end; }
 .fb-modal-card { display: flex; flex-direction: column; gap: 10px; max-width: 500px; }
@@ -1212,10 +1223,11 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .fb-bug-tag { background: var(--warn-soft); color: var(--warn); font-weight: 700; }
 .fb-idea-tag { background: var(--accent2-soft); color: var(--heading); font-weight: 700; }
 #toastHost { position: fixed; right: 16px; bottom: 16px; z-index: 110; max-width: min(420px, calc(100vw - 32px)); pointer-events: none; }
-.toast-box { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 11px 15px; border-radius: var(--radius-md); box-shadow: var(--shadow-md); font-size: 13.5px; font-weight: 500; border: 1px solid var(--line-strong); background: #221d18; color: #f4eee2; }
+.toast-box { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 11px 15px; border-radius: var(--radius-md); box-shadow: var(--shadow-md); font-size: 13.5px; font-weight: 500; border: 1px solid var(--line-strong); background: #221d18; color: #f4eee2; min-width: 0; max-width: 100%; }
+.toast-box > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .toast-box.toast-ok { border-color: #3f9c5b; background: #193121; color: #dcf7e4; }
 .toast-box.toast-error { border-color: #d9463b; background: #3e1916; color: #fde4e1; }
-.toast-close { background: transparent; border: 0; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; margin-left: auto; }
+.toast-close { background: transparent; border: 0; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; margin-left: auto; flex-shrink: 0; }
 
 /* ---------- GM View ---------- */
 .gm-topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 14px; }
@@ -1272,9 +1284,11 @@ details.gm-collapse-box[open] > summary.gm-collapse-summary::before { content: "
 details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin-bottom: 0; }
 .gm-collapse-body { margin-top: 8px; }
 .gm-combat-card.has-secret { border: 2px solid var(--purple); }
-.gm-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.gm-card-title { min-width: 0; }
-.gm-card-title h3 { margin: 0; font-size: 17px; color: var(--ink); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gm-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-width: 0; }
+.gm-card-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.gm-card-title h3 { margin: 0; font-size: 17px; color: var(--ink); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.gm-card-actions { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; }
+.gm-ov-name { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .nav-lock { font-size: 11px; margin-right: 2px; opacity: 0.85; }
 
 /* ---------- Character Setup Lock Banner & Read-Only Mode ---------- */
@@ -1466,7 +1480,7 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 .gm-init-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; background: var(--card-sub); border: 1px solid var(--line-strong); border-radius: 99px; padding: 5px 12px; font-size: 13.5px; max-width: 100%; }
 .gm-init-seq .gm-init-chip:first-child { background: var(--accent2-soft); border-color: var(--accent2); }
 .gm-init-rank { font-size: 11px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
-.gm-init-name { font-weight: 700; }
+.gm-init-name { font-weight: 700; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gm-init-val { color: var(--accent); font-size: 13.5px; }
 .gm-init-arrow { color: var(--muted); font-weight: 700; user-select: none; }
 .gm-tb-pill, .gm-init-pill { background: var(--card-sub); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 4px 9px; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -1660,10 +1674,12 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 .gm-lock-card { width: 100%; max-width: 520px; text-align: center; }
 .gm-lock-card h1 { border-bottom: 0; margin-bottom: 6px; }
 .gm-cmp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 10px; margin: 14px 0; text-align: left; }
-.gm-cmp-card { display: flex; flex-direction: column; gap: 5px; padding: 12px 14px; border: 1.5px solid var(--line-strong); border-radius: var(--radius-md); background: var(--card); color: var(--ink); cursor: pointer; font: inherit; text-align: left; box-shadow: var(--shadow-sm); }
+.gm-cmp-card { display: flex; flex-direction: column; gap: 5px; padding: 12px 14px; border: 1.5px solid var(--line-strong); border-radius: var(--radius-md); background: var(--card); color: var(--ink); cursor: pointer; font: inherit; text-align: left; box-shadow: var(--shadow-sm); min-width: 0; overflow-wrap: anywhere; }
 .gm-cmp-card:hover { border-color: var(--accent2); }
 .gm-cmp-card.active { border: 2px solid var(--accent); background: var(--accent-soft); }
-.gm-cmp-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.gm-cmp-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; }
+.gm-cmp-top > b { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-cmp-top > .tag { flex-shrink: 0; white-space: nowrap; }
 .gm-cmp-unlock, .gm-cmp-create { text-align: left; margin-top: 12px; }
 .gm-cmp-unlock h3, .gm-cmp-create h3 { margin-top: 0; }
 .gm-lock-fields { text-align: left; margin: 14px 0; display: flex; flex-direction: column; gap: 8px; }
@@ -1756,8 +1772,99 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 .sheet-mobile { display: none; }
 .mobile-bottom-nav { display: none; }
 
-/* ---------- Tablet Breakpoint ---------- */
+/* GM Mobile "More" Bottom Sheet (P2-6) */
+.mbn-more-dots { font-size: 20px; font-weight: 800; line-height: 20px; display: inline-block; }
+.mbn-ico { position: relative; }
+.mbn-dot { position: absolute; top: -1px; right: -4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.gm-more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(12, 10, 8, 0.52);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px 12px 68px;
+}
+.gm-more-sheet {
+  width: 100%;
+  max-width: 420px;
+  background: var(--card);
+  border: 1.5px solid var(--accent2);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gm-more-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 6px;
+  border-bottom: 1px solid var(--line);
+  color: var(--heading);
+  font-size: 14px;
+}
+.gm-more-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card-sub);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.gm-more-item:hover { border-color: var(--accent2); }
+.gm-more-item.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.gm-more-item .badge { margin-left: auto; }
+.gm-more-ico { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+
+/* ---------- Large Desktop Breakpoint (>= 1800px, P2-8) ---------- */
+@media screen and (min-width: 1800px) {
+  .layout, #vaultDrawer, #globalLookup { max-width: 1840px; }
+  .gm-grid, .gm-combat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sheet-skills-cols { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sheet-talents-desc { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media screen and (max-width: 1220px) {
+  .fb-hdr-lbl { display: none; }
+}
+
+/* ---------- Tablet Breakpoint (<= 1100px, P2-3 overflow menu stays tucked) ---------- */
 @media (max-width: 1100px) {
+  header { padding: 8px 14px; gap: 6px; }
+  .menu-toggle { display: inline-flex; min-width: 38px; min-height: 38px; font-size: 18px; padding: 0; }
+  header .actions {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 12px;
+    z-index: 60;
+    flex-direction: column;
+    gap: 4px;
+    width: 210px;
+    max-width: calc(100vw - 24px);
+    padding: 8px;
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+  }
+  header .actions.open { display: flex; }
+  header .actions .btn { background: transparent; color: var(--ink); border-color: transparent; justify-content: flex-start; min-height: 44px; border-radius: var(--radius-sm); width: 100%; }
+  header .actions .btn.primary { background: var(--accent); color: #fff; }
   .layout { grid-template-columns: minmax(0, 1fr); padding: 12px 14px 20px; }
   nav#nav { flex-direction: row; flex-wrap: wrap; position: static; padding: 8px; }
   .nav-sep { display: none; }
@@ -1767,6 +1874,22 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   .sheet-skills-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sheet-talents-desc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .trappings-sheet-cols, .trappings-hybrid, .trappings-hybrid.no-containers .trap-loc-stack { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- Touch Targets & Scroll-Strip Fade Hints (P2-5) ---------- */
+@media (pointer: coarse), (max-width: 1024px) {
+  .btn { min-height: 44px; }
+  .btn.sm { min-height: 38px; }
+  .chip-btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .step { min-height: 44px; }
+  .m-stab { min-height: 44px; }
+  header .header-right .btn, .menu-toggle { min-height: 44px; min-width: 44px; }
+  .pm-ctl .btn.sm, table.char-assign .btn.sm, .xp-row-ctl .btn.sm, .gm-status-ctl .btn.sm, .gm-tal-hide-btn, .gm-status-base .btn.sm { min-height: 32px; }
+  .shop-chips {
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
+    padding-right: 22px;
+  }
 }
 @media (max-width: 860px) {
   .sheet-skills-cols { grid-template-columns: minmax(0, 1fr); }
@@ -1778,34 +1901,15 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   body { font-size: 15.5px; padding-bottom: 72px; }
   body[data-role="pick"], body[data-role="gm-lock"], body[data-role="dev-lock"], body[data-role="dev"], body[data-role="share"] { padding-bottom: 16px; }
 
-  header { padding: 7px 10px; gap: 5px; flex-wrap: nowrap; }
-  .brand { font-size: 15.5px; flex: 1 1 0; min-width: 0; }
+  header { padding: 5px 8px; gap: 4px; flex-wrap: nowrap; }
+  .brand { font-size: 15px; flex: 1 1 0; min-width: 4ch; }
   .brand small { display: none; }
-  .header-right { gap: 4px; flex-wrap: nowrap; justify-content: flex-end; flex-shrink: 0; }
+  .header-right { gap: 3px; flex-wrap: nowrap; justify-content: flex-end; flex-shrink: 0; }
   .sheet-jump-btn { display: none !important; } /* In mobile bottom bar! */
   .fb-hdr-lbl { display: none; }
   .feedback-hdr-btn { padding: 4px 7px !important; }
-  header .header-right .btn { min-height: 34px; padding: 4px 8px; font-size: 12px; }
-  .menu-toggle { display: inline-flex; min-width: 34px; min-height: 34px; font-size: 18px; padding: 0; }
-  header .actions {
-    display: none;
-    position: absolute;
-    top: calc(100% + 4px);
-    right: 10px;
-    z-index: 60;
-    flex-direction: column;
-    gap: 4px;
-    width: 210px;
-    max-width: calc(100vw - 20px);
-    padding: 8px;
-    background: var(--card);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-md);
-  }
-  header .actions.open { display: flex; }
-  header .actions .btn { background: transparent; color: var(--ink); border-color: transparent; justify-content: flex-start; min-height: 44px; border-radius: var(--radius-sm); }
-  header .actions .btn.primary { background: var(--accent); color: #fff; }
+  header .header-right .btn { min-height: 44px; min-width: 44px; padding: 4px 7px; font-size: 12px; }
+  .menu-toggle { display: inline-flex; min-width: 44px; min-height: 44px; font-size: 18px; padding: 0; }
 
   /* Mobile Thumb-Zone Bottom Navigation (constant 58px height) */
   .mobile-bottom-nav {
@@ -1870,18 +1974,20 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
     flex-wrap: nowrap;
     overflow-x: auto;
     position: sticky;
-    top: 54px;
+    top: var(--header-h);
     z-index: 20;
     gap: 6px;
-    padding: 8px 10px;
+    padding: 8px 26px 8px 10px;
     border-radius: 0;
     border-left: 0;
     border-right: 0;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
   }
   nav#nav::-webkit-scrollbar { display: none; }
-  .step { flex: 0 0 auto; white-space: nowrap; border-radius: 99px; padding: 8px 13px; font-size: 13.5px; border: 1px solid var(--line); background: var(--card); }
+  .step { flex: 0 0 auto; white-space: nowrap; border-radius: 99px; padding: 8px 13px; min-height: 44px; font-size: 13.5px; border: 1px solid var(--line); background: var(--card); }
 
   .layout { padding: 8px 0 12px; gap: 8px; }
   #globalLookup { padding: 8px 10px 0; margin: 0; }
@@ -2141,9 +2247,24 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   .gm-unlock-req-ctl .btn { flex: 1 1 0; }
 }
 
-/* ---------- Phone Landscape Left-Rail Layout (short landscape viewports) ---------- */
+/* ---------- Narrow Phone Step 5 Sub-Row & 360px Gear HUD (P2-2, P2-9) ---------- */
+@media screen and (max-width: 600px) {
+  table.career-skills-tbl .any { display: flex; flex-direction: column; align-items: stretch; gap: 3px; white-space: normal; }
+  table.career-skills-tbl td:first-child select,
+  table.career-skills-tbl td:first-child input.spec { width: 100%; max-width: none; min-width: 0; }
+}
+@media screen and (max-width: 420px) {
+  .gear-hud { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .gear-kpi { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 9px 12px; }
+  .gear-kpi .trap-enc-bar { flex: 1 0 100%; margin-top: 2px; }
+  .gear-tab { font-size: 12px; padding: 6px 3px; gap: 3px; }
+}
+
+/* ---------- Phone Landscape Left-Rail Layout (short landscape viewports, P2-7) ---------- */
 @media screen and (orientation: landscape) and (max-height: 520px) {
   body { padding-bottom: 12px; padding-left: 60px; }
+  body[data-lookup-open="0"] #globalLookup { display: none !important; }
+  .gm-more-backdrop { align-items: center; justify-content: flex-start; padding: 12px 12px 12px 70px; }
   body[data-role="pick"],
   body[data-role="gm-lock"],
   body[data-role="dev-lock"],
@@ -2219,16 +2340,17 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   nav#nav {
     flex-direction: row;
     flex-wrap: nowrap;
-    overflow-x: auto;
+    overflow-x: visible;
     position: static;
-    padding: 5px 8px;
+    padding: 4px 8px;
     gap: 5px;
     border-radius: var(--radius-sm);
-    scrollbar-width: none;
+    mask-image: none;
+    -webkit-mask-image: none;
   }
-  nav#nav::-webkit-scrollbar { display: none; }
+  nav#nav .step { display: none !important; }
+  .landscape-step-select { display: block; width: 100%; min-height: 36px; font-size: 13.5px; padding: 4px 10px; }
   .nav-sep { display: none; }
-  .step { flex: 0 0 auto; white-space: nowrap; padding: 5px 10px; font-size: 12.5px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); }
 
   .layout { grid-template-columns: minmax(0, 1fr); padding: 6px 10px 14px; gap: 8px; }
   main { padding: 10px 14px; }
@@ -7312,6 +7434,7 @@ let gmUi = {
   collapsedCards: {},
   gmRestoreExclude: {},
   gmCardRestoreSel: {},
+  moreOpen: false,
 };
 let advEditXp = null;
 let setupLockUi = { reason: "", busy: false };
@@ -7456,6 +7579,28 @@ function renderModalIntoDom() {
           <button type="button" class="btn sm" data-act="closeShareModal" aria-label="Close">×</button>
         </div>
         ${bodyHtml}
+      </div>
+    </div>`;
+    return;
+  }
+  if (gmUi.moreOpen && appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher) {
+    const moreTabs = [
+      { arg: "party", icon: ico("stats", "nav"), label: "Party Overview" },
+      { arg: "corruption", icon: ico("corruption", "nav"), label: "Corruption & Mutations" },
+      { arg: "gear", icon: ico("gear", "nav"), label: "Gear & Secret Items" },
+    ];
+    const cmp = getActiveGmCampaign();
+    const hasGearBadge = Object.values(cmp?.gearData || {}).some((rec) =>
+      (rec?.adds?.length || 0) + (rec?.removals?.length || 0) + (rec?.coins?.length || 0) > 0
+    );
+    el.innerHTML = `<div class="gm-more-backdrop" data-act="gmCloseMore" role="dialog" aria-modal="true" aria-label="More GM views">
+      <div class="gm-more-sheet" role="menu">
+        <div class="gm-more-head"><b>More GM Views</b><button type="button" class="btn sm" data-act="gmCloseMore" aria-label="Close">×</button></div>
+        ${moreTabs.map((t) => `<button type="button" role="menuitem" class="gm-more-item${gmUi.tab === t.arg ? " active" : ""}" data-act="gmTab" data-arg="${t.arg}">
+          <span class="gm-more-ico" aria-hidden="true">${t.icon}</span>
+          <span>${t.label}</span>
+          ${t.arg === "gear" && hasGearBadge ? `<span class="badge">•</span>` : ""}
+        </button>`).join("")}
       </div>
     </div>`;
     return;
@@ -8124,7 +8269,7 @@ function viewSkills() {
   const langs = sp.languages.map((l) => `${esc(l)} <b>${val(l)}</b>`).join(", ");
   return `<h1>5. Skills ${pg(38)}</h1>
     <div class="box"><p><b>Fluent languages</b> (+30): ${langs}</p></div>
-    <div class="cols">
+    <div class="skills-cols">
       ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
       ${section("skills.career", "Career Skills — assign 8 Advances", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (used / 8) * 100)}%"></div></div><p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
         <div class="tbl-scroll"><table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table></div>`, { count: `${used}/8` })}
@@ -8548,7 +8693,7 @@ function viewGear() {
     }).join("") : `<div class="box"><p class="small muted">No items match these filters.${shopFilter.affordable ? " Try turning off <b>✓ Affordable</b>." : ""}</p></div>`;
     panel = `<div class="box gear-toolbar">
       <div class="shop-controls">
-        <input type="search" placeholder="Search weapons, armour, packs, qualities…" value="${esc(shopFilter.q)}" data-shop="q" aria-label="Search gear market">
+        <input type="search" placeholder="Search gear, group, quality…" value="${esc(shopFilter.q)}" data-shop="q" aria-label="Search gear market">
         <select data-shop="table" aria-label="Filter by rulebook table">${opt("", "All tables")}${tables.map((t) => opt(t, t, shopFilter.table === t)).join("")}</select>
       </div>
       ${shopChips}
@@ -9839,7 +9984,7 @@ function viewGmLock() {
       const isCur = c.id === activeId;
       const count = (c.memberUids || []).length;
       return `<button type="button" class="gm-cmp-card${isCur ? " active" : ""}" data-act="gmOpenCampaign" data-arg="${esc(c.id)}">
-        <div class="gm-cmp-top"><b>${esc(c.name)}</b><span class="tag">${count} player${count === 1 ? "" : "s"}</span></div>
+        <div class="gm-cmp-top"><b title="${esc(c.name)}">${esc(c.name)}</b><span class="tag">${count} player${count === 1 ? "" : "s"}</span></div>
         <div class="small muted">Invite: <code>${esc(c.inviteCode || "—")}</code></div>
       </button>`;
     }).join("")}
@@ -10263,14 +10408,14 @@ function renderGmPartyOverviewTab(activeParty) {
   const renderRows = (list, showWorst) => list.map((s, i) => `<tr>
     <td class="muted tabular-nums">${i + 1}</td>
     <td><b>${esc(s.name)}</b>${s.advanced ? ` <span class="tag">adv</span>` : ""}</td>
-    <td class="tabular-nums"><b class="${showWorst ? "warn" : "ok"}">${s.best.value}%</b> <span class="small muted">(${esc(s.best.name)})</span></td>
-    ${showWorst ? `<td class="tabular-nums">${s.worst.value}% <span class="small muted">(${esc(s.worst.name)})</span></td>` : ""}
+    <td class="tabular-nums"><b class="${showWorst ? "warn" : "ok"}">${s.best.value}%</b> <span class="small muted gm-ov-name" title="${esc(s.best.name)}">(${esc(s.best.name)})</span></td>
+    ${showWorst ? `<td class="tabular-nums">${s.worst.value}% <span class="small muted gm-ov-name" title="${esc(s.worst.name)}">(${esc(s.worst.name)})</span></td>` : ""}
     <td class="tabular-nums muted">${s.avg}%</td>
   </tr>`).join("");
   const advRows = advancedSkills.length
     ? advancedSkills.map((s) => `<tr>
         <td><b>${esc(s.name)}</b></td>
-        <td><div class="gm-adv-holders">${s.holders.map((h) => `<span class="gm-lang-pill"><span>${esc(h.name)}</span> <b class="tabular-nums">${h.value}%</b></span>`).join("")}</div></td>
+        <td><div class="gm-adv-holders">${s.holders.map((h) => `<span class="gm-lang-pill"><span class="gm-ov-name" title="${esc(h.name)}">${esc(h.name)}</span> <b class="tabular-nums">${h.value}%</b></span>`).join("")}</div></td>
         <td class="tabular-nums"><b class="ok">${s.best.value}%</b></td>
       </tr>`).join("")
     : `<tr><td colspan="3" class="muted">No players have advances in Advanced skills yet.</td></tr>`;
@@ -10999,7 +11144,7 @@ function viewGmApp() {
     const initBar = initOrder.length ? `<div class="box gm-init-order">
       <div class="gm-init-order-head"><b>Initiative Sequence (I)</b> <span class="small muted">Highest to lowest (ties broken by Ag)</span></div>
       <div class="gm-init-seq">${initOrder.map((p, idx) =>
-        `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip"><span class="gm-init-rank">#${idx + 1}</span>${renderPortraitThumb(p.st, "xs")}<span class="gm-init-name">${esc(p.st.name || "Unnamed")}</span><b class="gm-init-val tabular-nums">I ${p.init ?? "—"}</b></span>`
+        `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip"><span class="gm-init-rank">#${idx + 1}</span>${renderPortraitThumb(p.st, "xs")}<span class="gm-init-name" title="${esc(p.st.name || "Unnamed")}">${esc(p.st.name || "Unnamed")}</span><b class="gm-init-val tabular-nums">I ${p.init ?? "—"}</b></span>`
       ).join("")}</div>
     </div>` : "";
     return `<h1>GM View — Combat</h1>${topBar}${initBar}
@@ -11083,7 +11228,7 @@ function renderVaultDrawer() {
     const linkedCmp = c.campaignId ? joinedByCmp.get(c.campaignId) : null;
     return `<div class="vault-char-row${isCur ? " active" : ""}">
       <div class="vault-char-info">
-        <div class="vault-char-name"><b>${esc(c.name || "(Unnamed)")}</b>${isCur ? ` <span class="tag active-tag">Active</span>` : ""}${linkedCmp ? ` <span class="tag gm-src-tag">🛡 ${esc(linkedCmp.name)}</span>` : ""}${c.dirty && user ? ` <span class="tag">Pending sync</span>` : ""}</div>
+        <div class="vault-char-name"><b title="${esc(c.name || "(Unnamed)")}">${esc(c.name || "(Unnamed)")}</b>${isCur ? ` <span class="tag active-tag">Active</span>` : ""}${linkedCmp ? ` <span class="tag gm-src-tag">🛡 ${esc(linkedCmp.name)}</span>` : ""}${c.dirty && user ? ` <span class="tag">Pending sync</span>` : ""}</div>
         <div class="small muted">${esc(meta)}${time ? ` · ${esc(time)}` : ""}</div>
       </div>
       <div class="vault-char-ctl">
@@ -11439,7 +11584,19 @@ function renderGlobalLookup() {
 function renderGlobalLookupIntoDom() {
   const el = document.getElementById("globalLookup");
   if (el) el.innerHTML = renderGlobalLookup();
+  const active = !!(lookupFilter.open || (lookupFilter.q || "").trim().length > 0);
+  document.body?.setAttribute?.("data-lookup-open", active ? "1" : "0");
   renderMobileBottomNavIntoDom();
+}
+function syncHeaderHeightVar() {
+  if (typeof document === "undefined" || !document.documentElement?.style) return;
+  const hdr = document.querySelector("header");
+  const nav = document.getElementById("nav");
+  if (hdr && hdr.offsetHeight > 0) {
+    document.documentElement.style.setProperty("--header-h", `${hdr.offsetHeight}px`);
+  }
+  const navVisible = nav && nav.offsetHeight > 0 && document.body?.getAttribute("data-nav-mode") === "show";
+  document.documentElement.style.setProperty("--steps-h", navVisible ? `${nav.offsetHeight}px` : "0px");
 }
 
 let renderIssuesCache = null;
@@ -11525,17 +11682,25 @@ function renderMobileBottomNavIntoDom() {
     return;
   }
   if (appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher) {
+    const moreTabs = [
+      { arg: "party", icon: ico("stats", "nav"), label: "Party Overview" },
+      { arg: "corruption", icon: ico("corruption", "nav"), label: "Corruption" },
+      { arg: "gear", icon: ico("gear", "nav"), label: "Gear & Coins" },
+    ];
+    const inMore = moreTabs.some((t) => t.arg === gmUi.tab);
+    const cmp = getActiveGmCampaign();
+    const hasGearBadge = Object.values(cmp?.gearData || {}).some((rec) =>
+      (rec?.adds?.length || 0) + (rec?.removals?.length || 0) + (rec?.coins?.length || 0) > 0
+    );
     const items = [
-      { arg: "overview", icon: ico("party", "nav"), label: "Chars" },
-      { arg: "party", icon: ico("stats", "nav"), label: "Party" },
-      { arg: "xp", icon: ico("xp", "nav"), label: "XP" },
-      { arg: "combat", icon: ico("combat", "nav"), label: "Combat" },
-      { arg: "corruption", icon: ico("corruption", "nav"), label: "Corr" },
-      { arg: "gear", icon: ico("gear", "nav"), label: "Gear" },
-      { arg: "vaults", icon: ico("invite", "nav"), label: "Invite" },
+      { act: "gmTab", arg: "overview", icon: ico("party", "nav"), label: "Chars", on: gmUi.tab === "overview" && !gmUi.moreOpen },
+      { act: "gmTab", arg: "combat", icon: ico("combat", "nav"), label: "Combat", on: gmUi.tab === "combat" && !gmUi.moreOpen },
+      { act: "gmTab", arg: "xp", icon: ico("xp", "nav"), label: "XP", on: gmUi.tab === "xp" && !gmUi.moreOpen },
+      { act: "gmTab", arg: "vaults", icon: ico("invite", "nav"), label: "Invite", on: gmUi.tab === "vaults" && !gmUi.moreOpen },
+      { act: "gmToggleMore", arg: "", icon: `<span class="mbn-more-dots">⋯</span>`, label: "More", on: gmUi.moreOpen || inMore, dot: hasGearBadge },
     ];
     el.innerHTML = items.map((it) =>
-      `<button type="button" class="mbn-btn${gmUi.tab === it.arg ? " active" : ""}" data-act="gmTab" data-arg="${it.arg}"><span class="mbn-ico" aria-hidden="true">${it.icon}</span><span class="mbn-lbl">${it.label}</span></button>`
+      `<button type="button" class="mbn-btn${it.on ? " active" : ""}" data-act="${it.act}" data-arg="${it.arg}"${it.act === "gmToggleMore" ? ` aria-expanded="${gmUi.moreOpen ? "true" : "false"}"` : ""}><span class="mbn-ico" aria-hidden="true">${it.icon}${it.dot ? `<span class="mbn-dot"></span>` : ""}</span><span class="mbn-lbl">${it.label}</span></button>`
     ).join("");
     return;
   }
@@ -11690,7 +11855,10 @@ function render() {
     const inDashboard = signedIn && !verifyingGm && !!activeCmp && !gmUi.showSwitcher;
     document.body?.setAttribute?.("data-role", inDashboard ? "gm" : "gm-lock");
     document.body?.setAttribute?.("data-nav-mode", "hidden");
-    if (brand) brand.innerHTML = inDashboard ? `GM <small>${esc(activeCmp.name)}</small>` : `GM <small>Campaigns</small>`;
+    if (brand) {
+      brand.innerHTML = inDashboard ? `GM <small>${esc(activeCmp.name)}</small>` : `GM <small>Campaigns</small>`;
+      brand.setAttribute("title", inDashboard ? `GM — ${activeCmp.name}` : "GM Campaigns");
+    }
     document.getElementById("nav").innerHTML = "";
     const vd = document.getElementById("vaultDrawer"); if (vd) vd.innerHTML = "";
     const gl = document.getElementById("globalLookup"); if (gl) gl.innerHTML = "";
@@ -11701,6 +11869,7 @@ function render() {
     renderModalIntoDom();
     renderToastIntoDom();
     updateGmPolling();
+    syncHeaderHeightVar();
     return;
   }
   document.body?.setAttribute?.("data-role", "player");
@@ -11713,6 +11882,7 @@ function render() {
       brand.innerHTML = S.name
         ? `${esc(S.name)}${S.career ? ` <small>${esc(S.career)}</small>` : ""}`
         : `Character <small>Creator</small>`;
+      brand.setAttribute("title", S.name ? `${S.name}${S.career ? ` — ${S.career}` : ""}` : "Character Creator");
     }
     const collapsible = STEPS.filter(([k]) => isStepDoneCreation(k) && k !== step);
     const isHidden = (k) => (k === "magic" && !S.career && magicStepOptional(S) && k !== step)
@@ -11721,7 +11891,8 @@ function render() {
       ? `<button type="button" class="step step-toggle" data-act="toggleNavDone"><span class="step-lbl">${navShowCompleted ? "▾ Hide done" : `✔ Creation (${collapsible.length}) ▸`}</span></button>`
       : "";
     const setupLock = activeSetupLockState();
-    const nav = toggleBtn + STEPS.map(([k, l]) => {
+    const landscapeSelect = `<select class="landscape-step-select" data-act-change="goStepSelect" aria-label="Select character step">${STEPS.filter(([k]) => !(k === "magic" && !S.career && magicStepOptional(S) && k !== step)).map(([k, l]) => opt(k, l, k === step)).join("")}</select>`;
+    const nav = landscapeSelect + toggleBtn + STEPS.map(([k, l]) => {
       const mark = stepNavMark(k);
       const lockIco = setupLock.locked && LOCKABLE_SETUP_STEPS.has(k) ? `<span class="nav-lock" title="Locked by GM">${ico("lock")}</span>` : "";
       const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
@@ -11764,6 +11935,7 @@ function render() {
     }
     centerActiveStep();
     updateGmPolling();
+    syncHeaderHeightVar();
     save();
   } finally {
     renderIssuesCache = null;
@@ -11823,6 +11995,9 @@ const ACTIONS = {
     lookupFilter.q = "";
     if (!CREATION_STEPS.has(k) && k !== "magic") navShowCompleted = false;
     window.scrollTo(0, 0);
+  },
+  goStepSelect: (_, el) => {
+    if (el && el.value && VIEWS[el.value]) ACTIONS.go(el.value);
   },
   rollSpecies: () => { S.speciesRoll = d100(); },
   keepSpecies: () => {
@@ -12993,6 +13168,7 @@ const ACTIONS = {
     gmUi.lockPass = "";
     gmUi.newCmpError = "";
     gmUi.showSwitcher = false;
+    gmUi.moreOpen = false;
     authUi.error = "";
     devUi.lockError = "";
     devUi.lockPass = "";
@@ -13020,6 +13196,7 @@ const ACTIONS = {
     appRole = null;
     saveAppRole(null);
     gmUi.showSwitcher = false;
+    gmUi.moreOpen = false;
     gmUi.newCmpError = "";
     gmUi.inspectSlotId = null;
     gmUi.inspectArchiveCharId = null;
@@ -13139,12 +13316,14 @@ const ACTIONS = {
     gmUi.showSwitcher = true;
     gmUi.showNewCampaign = false;
     gmUi.inspectSlotId = null;
+    gmUi.moreOpen = false;
   },
   gmOpenCampaign: (id) => {
     setActiveGmCampaignId(id);
     gmUi.showSwitcher = false;
     gmUi.showNewCampaign = false;
     gmUi.inspectSlotId = null;
+    gmUi.moreOpen = false;
     gmUi.tab = "overview";
     gmSyncAllVaults().then(() => { if (appRole === "gm") render(); });
   },
@@ -13204,6 +13383,13 @@ const ACTIONS = {
     gmUi.tab = ["overview", "party", "xp", "combat", "corruption", "gear", "vaults"].includes(tab) ? tab : "overview";
     gmUi.inspectSlotId = null;
     gmUi.inspectArchiveCharId = null;
+    gmUi.moreOpen = false;
+  },
+  gmToggleMore: () => {
+    gmUi.moreOpen = !gmUi.moreOpen;
+  },
+  gmCloseMore: () => {
+    gmUi.moreOpen = false;
   },
   gmToggleAllCards: (tab) => {
     const active = gmPartyRows().filter((p) => p.st && p.D);
@@ -14427,6 +14613,7 @@ if (sharedView.shareId) {
   render();
 }
 if (typeof window !== "undefined" && window.addEventListener) {
+  window.addEventListener("resize", () => syncHeaderHeightVar());
   window.addEventListener("online", () => {
     if (!isSignedIn()) return;
     if (appRole === "gm") {
