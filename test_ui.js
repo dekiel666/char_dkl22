@@ -316,14 +316,21 @@ if (!isMainThread) {
           gmUi.tab = "gear";
           gmUi.inspectSlotId = null;
           render();
-          // Stage 2 removals (buy:1 Lantern AND buy:3 Healing Draught — tests reverse-index safety!) + 2 secret adds
+          // Stage 2 removals (buy:1 Lantern AND buy:3 Healing Draught — tests reverse-index safety!) + 2 secret adds + 2 secret coin changes
           gmUi.gearInputs["p1:char_gear1234"] = { name: "Cursed Sigil", enc: "0", loc: "Backpack", note: "Planted by cultist", removeReason: "Pickpocketed" };
           ACTIONS.gmGearAddSecret("p1:char_gear1234");
-          gmUi.gearInputs["p1:char_gear1234"] = { name: "Dagger", enc: "", loc: "Carried", note: "Silvered", removeReason: "Pickpocketed" };
+          gmUi.gearInputs["p1:char_gear1234"] = { name: "Dagger", enc: "", loc: "Carried", note: "Silvered", removeReason: "Pickpocketed", coinGC: "2", coinSS: "5", coinDD: "0", coinNote: "Bounty bonus" };
           ACTIONS.gmGearAddSecret("p1:char_gear1234");
+          ACTIONS.gmGearCoinSecret("p1:char_gear1234|add");
+          gmUi.gearInputs["p1:char_gear1234"] = Object.assign(gmUi.gearInputs["p1:char_gear1234"], { coinGC: "1", coinSS: "0", coinDD: "6", coinNote: "Pickpocketed" });
+          ACTIONS.gmGearCoinSecret("p1:char_gear1234|sub");
           ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:1"));
           ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:3"));
           render();
+          const alignedContainerCards = !!document.querySelector(".gm-gear-card .trappings-hybrid")
+            && !!document.querySelector(".gm-gear-card .loc-card.loc-worn")
+            && !!document.querySelector(".gm-gear-card .loc-card.loc-carried")
+            && document.querySelectorAll(".gm-gear-card .trappings-containers-art .container-card").length >= 1;
           const beforeSyncSt = JSON.parse(getActiveGmCampaign().party[0].chars[0].data);
           const pendingRec = getGmGearRecord("p1:char_gear1234");
           // Mock authFetch for gmSaveSlotCharacter
@@ -333,21 +340,24 @@ if (!isMainThread) {
             if (opts && opts.method === "PATCH" && String(url).includes("/characters/char_gear1234")) {
               const b = JSON.parse(opts.body);
               savedCharState = JSON.parse(b.fields.data.stringValue);
+              return { ok: true, status: 200, json: async () => ({}) };
             }
-            return { ok: true, status: 200, json: async () => ({}) };
+            return { ok: false, status: 500, json: async () => ({}) };
           };
           ACTIONS.gmRevealGear("p1:char_gear1234");
           await new Promise((r) => setTimeout(r, 30));
           window.fetch = origFetch;
           const afterPending = getGmGearRecord("p1:char_gear1234");
           return {
-            untouchedBeforeReveal: beforeSyncSt.inventory.length === 4 && (beforeSyncSt.customItems || []).length === 0,
-            pendingCountsOk: pendingRec.adds.length === 2 && pendingRec.removals.length === 2,
+            alignedContainerCards,
+            untouchedBeforeReveal: beforeSyncSt.inventory.length === 4 && (beforeSyncSt.customItems || []).length === 0 && (beforeSyncSt.moneyAdded || []).length === 0 && (beforeSyncSt.moneyLost || []).length === 0,
+            pendingCountsOk: pendingRec.adds.length === 2 && pendingRec.removals.length === 2 && pendingRec.coins.length === 2,
             hasMailAndBackpack: !!savedCharState && savedCharState.inventory.some((x) => x.name === "Mail Shirt") && savedCharState.inventory.some((x) => x.name === "Backpack"),
             removedLanternAndDraught: !!savedCharState && !savedCharState.inventory.some((x) => x.name === "Lantern") && !savedCharState.inventory.some((x) => x.name === "Healing Draught"),
             addedCatalogAndCustom: !!savedCharState && savedCharState.inventory.some((x) => x.name === "Dagger" && x.loot) && savedCharState.customItems.some((x) => x.name === "Cursed Sigil"),
             customInBackpack: !!savedCharState && savedCharState.itemLoc["custom:0"] === "Backpack" && savedCharState.itemNotes["custom:0"] === "Planted by cultist",
-            pendingCleared: afterPending.adds.length === 0 && afterPending.removals.length === 0,
+            coinsSynced: !!savedCharState && savedCharState.moneyAdded.some((m) => m.pennies === 540 && m.note.includes("Bounty bonus")) && savedCharState.moneyLost.some((m) => m.pennies === 246 && m.note.includes("Pickpocketed")),
+            pendingCleared: afterPending.adds.length === 0 && afterPending.removals.length === 0 && afterPending.coins.length === 0,
           };
         })()`);
         Object.entries(gearRes).forEach(([k, v]) => {

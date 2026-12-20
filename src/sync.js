@@ -2118,6 +2118,7 @@ function getGmGearRecord(charKey) {
   return {
     adds: Array.isArray(raw?.adds) ? raw.adds : [],
     removals: Array.isArray(raw?.removals) ? raw.removals : [],
+    coins: Array.isArray(raw?.coins) ? raw.coins : [],
   };
 }
 function updateGmGearRecord(charKey, mutator) {
@@ -2127,9 +2128,10 @@ function updateGmGearRecord(charKey, mutator) {
     const next = {
       adds: cur.adds.slice(),
       removals: cur.removals.slice(),
+      coins: cur.coins.slice(),
     };
     mutator(next);
-    if (!next.adds.length && !next.removals.length) {
+    if (!next.adds.length && !next.removals.length && !next.coins.length) {
       delete cmp.gearData[charKey];
     } else {
       cmp.gearData[charKey] = next;

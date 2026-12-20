@@ -3137,53 +3137,96 @@ function renderGmGearCard(p) {
   const removedByKey = new Map(rec.removals.map((r) => [r.key, r]));
   const addCount = rec.adds.length;
   const remCount = rec.removals.length;
-  const hasPending = addCount > 0 || remCount > 0;
-  const pendingSummary = [addCount ? `+${addCount}` : "", remCount ? `−${remCount}` : ""].filter(Boolean).join(" / ");
-  const inp = gmUi.gearInputs[slotId] || { name: "", enc: "", loc: "Carried", note: "", removeReason: "" };
+  const coinCount = rec.coins.length;
+  const secretCoinDelta = rec.coins.reduce((s, c) => s + (Math.trunc(+c.deltaPennies || 0)), 0);
+  const totalPending = addCount + remCount + coinCount;
+  const hasPending = totalPending > 0;
+  const pendingSummary = [
+    addCount ? `+${addCount}` : "",
+    remCount ? `−${remCount}` : "",
+    secretCoinDelta !== 0 ? `${secretCoinDelta > 0 ? "+" : "−"}${fmtMoney(Math.abs(secretCoinDelta))}` : (coinCount ? `${coinCount} coin` : ""),
+  ].filter(Boolean).join(" · ");
+  const inp = gmUi.gearInputs[slotId] || { name: "", enc: "", loc: "Carried", note: "", removeReason: "", coinGC: "", coinSS: "", coinDD: "", coinNote: "" };
   const activeLoc = storageLocs.includes(inp.loc) ? inp.loc : "Carried";
-  const purseTxt = fmtMoney(purseTotal(st));
+  const visPurse = purseTotal(st);
+  const truePurse = visPurse + secretCoinDelta;
+  const purseTxt = fmtMoney(visPurse);
+  const truePurseTxt = fmtMoney(truePurse);
+  const encOver = personTotal > D.enc;
+  const encNear = !encOver && personTotal === D.enc && D.enc > 0;
+  const encPct = D.enc > 0 ? Math.min(100, Math.round((personTotal / D.enc) * 100)) : (personTotal > 0 ? 100 : 0);
 
-  const containerLabels = new Set(containers.map((c) => c.label));
-  const wornItems = items.filter((it) => !containerLabels.has(itemStorageLoc(st, it.key)) && itemStorageLoc(st, it.key) === "Worn");
-  const carriedItems = items.filter((it) => !containerLabels.has(itemStorageLoc(st, it.key)) && itemStorageLoc(st, it.key) !== "Worn");
+  const { wornGroups, carriedGroups, wornEnc, carriedEnc } = partitionSheetTrappings(st, items, containers, { stack: false, hideCombat: false });
 
-  const renderItemRow = (it, { showWornDisc = false } = {}) => {
+  const renderGmItemRow = (it, { showWornDisc = false } = {}) => {
     const staged = removedByKey.get(it.key);
     const note = itemNoteOf(st, it.key).trim();
     const rawEnc = itemEnc(it);
     const effEnc = showWornDisc ? trappingEffectiveEnc(it, "Worn") : rawEnc;
     const arg = `${slotId}|${encodeURIComponent(it.key)}`;
-    return `<li class="gm-gear-row${staged ? " is-secret-removed" : ""}">
-      <div class="gm-gear-item-info">
-        <span class="gm-gear-item-name">${esc(it.name)}${showWornDisc && rawEnc > 0 ? ` <span class="muted small">(−1)</span>` : ""}</span>
-        ${staged ? `<span class="tag gm-secret-tag">Secret Remove${staged.reason ? `: ${esc(staged.reason)}` : ""}</span>` : ""}
+    return `<li class="trap-row gm-trap-row${staged ? " is-secret-removed" : ""}">
+      <span class="trap-item-name">
+        <b class="gm-gear-item-name">${esc(it.name)}</b>${showWornDisc && rawEnc > 0 ? ` <span class="muted">(−1)</span>` : ""}
+        ${staged ? ` <span class="tag gm-secret-tag">Secret Remove${staged.reason ? `: ${esc(staged.reason)}` : ""}</span>` : ""}
         ${note ? `<div class="item-note-text small muted">${esc(note)}</div>` : ""}
-      </div>
-      <div class="gm-gear-item-ctl">
-        <span class="small muted tabular-nums">${effEnc} Enc</span>
+      </span>
+      <span class="trap-item-right">
+        <span class="trap-enc-val tabular-nums">${effEnc} Enc</span>
         ${staged ? btn("gmGearToggleRemove", "↺ Undo", arg, "sm") : btn("gmGearToggleRemove", "− Secret", arg, "sm")}
-      </div>
+      </span>
     </li>`;
   };
 
-  const renderLocSection = (title, sub, list, opts = {}) => `<div class="gm-gear-group">
-    <div class="gm-gear-group-head"><b>${esc(title)}</b> <span class="small muted">${esc(sub)}</span></div>
-    ${list.length ? `<ul class="gm-gear-list">${list.map((it) => renderItemRow(it, opts)).join("")}</ul>` : `<p class="small muted" style="margin:3px 0 0">Empty</p>`}
-  </div>`;
+  const renderGmLocCard = (loc, groups, locEnc) => {
+    const isWorn = loc === "Worn";
+    const sub = isWorn ? "Armour, clothing &amp; worn bags (−1 Enc each)" : "Weapons, belt &amp; handheld gear";
+    const emptyMsg = isWorn ? "Nothing worn." : "Nothing carried loose.";
+    const bodyHtml = groups.length
+      ? groups.map((g) => `<div class="trap-cat-group">
+          <div class="trap-cat-head"><span>${esc(g.cat)}</span><span class="muted">${g.enc} Enc</span></div>
+          <ul class="trap-list">${g.rawItems.map((it) => renderGmItemRow(it, { showWornDisc: isWorn })).join("")}</ul>
+        </div>`).join("")
+      : `<p class="container-items-empty small muted">${emptyMsg}</p>`;
+    return `<figure class="container-card loc-card ${isWorn ? "loc-worn" : "loc-carried"}">
+      ${personLocArtSvg(loc)}
+      <figcaption class="container-caption">
+        <div class="container-head"><b>${esc(loc)}</b> <span class="container-cap">${locEnc} Enc</span></div>
+        <div class="muted small">${sub}</div>
+        ${bodyHtml}
+      </figcaption>
+    </figure>`;
+  };
 
-  const containerSections = containers.map((c) => renderLocSection(
-    c.label,
-    `${c.used}/${c.capacity} Enc · ${c.loc}`,
-    c.items,
-    { showWornDisc: false }
-  )).join("");
+  const renderGmContainerCard = (c) => {
+    const over = c.used > c.capacity;
+    const ownEff = Math.max(0, c.ownEnc - (c.loc === "Worn" ? 1 : 0));
+    const listHtml = c.items.length
+      ? `<ul class="trap-list gm-bag-list">${c.items.map((it) => renderGmItemRow(it, { showWornDisc: false })).join("")}</ul>`
+      : `<p class="container-items-empty small muted">Empty</p>`;
+    return `<figure class="container-card${over ? " container-over" : ""}">
+      ${containerArtSvg(c)}
+      <figcaption class="container-caption">
+        <div class="container-head"><b>${esc(c.label)}</b> <span class="container-cap ${over ? "warn" : ""}">${c.used}/${c.capacity} Enc</span></div>
+        <div class="muted small">${esc(c.loc)} · Own Enc: ${ownEff}</div>
+        ${containerCapBarHtml(c)}
+        ${listHtml}
+      </figcaption>
+    </figure>`;
+  };
+
+  const containersPanel = containers.length
+    ? `<div class="trappings-containers-art" aria-label="Containers in use">
+        <div class="trap-panel-head"><b>Containers &amp; Bags</b><span class="small muted">Stowed items use bag capacity</span></div>
+        ${containers.map(renderGmContainerCard).join("")}
+      </div>`
+    : "";
 
   const pendingAddsHtml = rec.adds.map((a, idx) => `<div class="gm-gear-pending-row is-add">
     <div class="gm-gear-pending-info small">
       <span class="tag gm-gear-add-tag">+ Add</span>
       <b>${esc(a.name)}</b>
       <span class="muted">· ${esc(a.enc)} Enc · ${esc(a.loc || "Carried")}</span>
-      ${a.note ? `<div class="muted">${esc(a.note)}</div>` : ""}
+      ${a.note ? `<span class="muted"> — ${esc(a.note)}</span>` : ""}
     </div>
     ${btn("gmGearRemovePendingAdd", "×", `${encodeURIComponent(secretKey)}|${idx}`, "sm")}
   </div>`).join("");
@@ -3192,10 +3235,23 @@ function renderGmGearCard(p) {
     <div class="gm-gear-pending-info small">
       <span class="tag gm-gear-rem-tag">− Remove</span>
       <b>${esc(r.name)}</b>
-      ${r.reason ? `<span class="muted">· ${esc(r.reason)}</span>` : ""}
+      ${r.reason ? `<span class="muted"> — ${esc(r.reason)}</span>` : ""}
     </div>
     ${btn("gmGearToggleRemove", "↺", `${slotId}|${encodeURIComponent(r.key)}`, "sm")}
   </div>`).join("");
+
+  const pendingCoinsHtml = rec.coins.map((c, idx) => {
+    const dp = Math.trunc(+c.deltaPennies || 0);
+    const isAdd = dp >= 0;
+    return `<div class="gm-gear-pending-row ${isAdd ? "is-add" : "is-rem"}">
+      <div class="gm-gear-pending-info small">
+        <span class="tag ${isAdd ? "gm-gear-add-tag" : "gm-gear-rem-tag"}">${isAdd ? "+ Coins" : "− Coins"}</span>
+        <b class="tabular-nums">${isAdd ? "+" : "−"}${esc(fmtMoney(Math.abs(dp)))}</b>
+        ${c.note ? `<span class="muted"> — ${esc(c.note)}</span>` : ""}
+      </div>
+      ${btn("gmGearRemovePendingCoin", "×", `${encodeURIComponent(secretKey)}|${idx}`, "sm")}
+    </div>`;
+  }).join("");
 
   return gmCharCardWrap(
     "gear",
@@ -3203,43 +3259,63 @@ function renderGmGearCard(p) {
     `gm-combat-card gm-gear-card${hasPending ? " has-secret" : ""}`,
     `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
-        <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Purse: <b>${esc(purseTxt)}</b></div>
+        <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
       </div>
       <div class="gm-combat-badges">
         ${hasPending ? `<span class="gm-tb-pill is-secret">${esc(pendingSummary)} secret</span>` : ""}
-        <span class="gm-tb-pill">Enc <b class="${personTotal > D.enc ? "warn" : ""}">${personTotal}/${D.enc}</b></span>
+        <span class="gm-tb-pill${secretCoinDelta !== 0 ? " is-secret" : ""}">Purse <b>${esc(secretCoinDelta !== 0 ? truePurseTxt : purseTxt)}</b></span>
+        <span class="gm-tb-pill">Enc <b class="${encOver ? "warn" : ""}">${personTotal}/${D.enc}</b></span>
         <span class="gm-tb-pill"><b>${items.length}</b> items</span>
       </div>`,
-    `${hasPending ? `<div class="gm-secret-gear-box">
-      <div class="gm-sec-lbl">Pending Secret Item Changes (${addCount + remCount})</div>
-      <div class="gm-gear-pending-list">${pendingAddsHtml}${pendingRemsHtml}</div>
-    </div>` : ""}
-    <div class="gm-secret-ctl">
-      <div class="gm-sec-lbl" style="margin-bottom:2px">Add Secret Item <span class="muted">(catalog or custom · free / no purse cost)</span></div>
-      <div class="gm-gear-add-grid">
-        <input type="text" class="gm-gear-name-in" list="dl-gm-gear-catalog" data-gm-gear-f="${esc(slotId)}|name" value="${esc(inp.name)}" placeholder="Item name (e.g. Healing Draught, Cursed Ring)…">
-        <input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|enc" value="${esc(inp.enc)}" placeholder="Enc">
-        <select data-gm-gear-f="${esc(slotId)}|loc" aria-label="Storage location">${storageLocs.map((l) => opt(l, l, activeLoc === l)).join("")}</select>
+    `<div class="trap-enc-wrap" style="margin:0">
+      <div class="trap-enc-head small">
+        <span><b>Enc on person:</b> <span class="${encOver ? "warn" : ""}">${personTotal} / ${D.enc}</span> <span class="muted">(Worn −1 Enc)</span></span>
+        <span><b>Visible Purse:</b> ${esc(purseTxt)}${secretCoinDelta !== 0 ? ` · <span class="gm-secret-badge tabular-nums">Secret Purse: <b>${esc(truePurseTxt)}</b></span>` : ""}</span>
       </div>
-      <div class="gm-corr-source-row">
-        <input type="text" data-gm-gear-f="${esc(slotId)}|note" value="${esc(inp.note)}" placeholder="Secret note / origin (optional, shown on reveal)…">
-        ${btn("gmGearAddSecret", "+ Add Secret", slotId, "sm")}
-      </div>
-      <div class="gm-secret-reveal">
-        ${btn("gmRevealGear", "Reveal / Sync to Player", slotId, "sm primary", !hasPending)}
-        ${hasPending ? btn("gmClearGear", "Discard All", encodeURIComponent(secretKey), "sm") : ""}
+      <div class="trap-enc-bar" role="progressbar" aria-valuenow="${personTotal}" aria-valuemin="0" aria-valuemax="${D.enc}">
+        <div class="trap-enc-fill ${encOver ? "over" : encNear ? "near" : ""}" style="width:${encPct}%"></div>
       </div>
     </div>
-    <div class="gm-section">
-      <div class="gm-gear-inv-head">
-        <span class="gm-sec-lbl" style="margin:0">Current Inventory (${items.length})</span>
-        <input type="text" class="gm-gear-rem-reason" data-gm-gear-f="${esc(slotId)}|removeReason" value="${esc(inp.removeReason)}" placeholder="Removal reason (optional, e.g. Pickpocketed)…">
+    ${hasPending ? `<div class="gm-secret-gear-box">
+      <div class="gm-gear-pending-head">
+        <span class="gm-sec-lbl" style="margin:0">Pending Secret Changes (${totalPending})</span>
+        <div class="gm-secret-reveal">
+          ${btn("gmRevealGear", "Reveal / Sync to Player", slotId, "sm primary")}
+          ${btn("gmClearGear", "Discard All", encodeURIComponent(secretKey), "sm")}
+        </div>
       </div>
-      <div class="gm-gear-groups">
-        ${renderLocSection("Worn", "−1 Enc each", wornItems, { showWornDisc: true })}
-        ${renderLocSection("Carried", "In hand / belt / loose", carriedItems, { showWornDisc: false })}
-        ${containerSections}
+      <div class="gm-gear-pending-list">${pendingAddsHtml}${pendingRemsHtml}${pendingCoinsHtml}</div>
+    </div>` : ""}
+    <div class="gm-gear-toolbar">
+      <div class="gm-gear-add-bar">
+        <input type="text" class="gm-gear-name-in" list="dl-gm-gear-catalog" data-gm-gear-f="${esc(slotId)}|name" value="${esc(inp.name)}" placeholder="Add secret item (catalog or custom)…">
+        <input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|enc" value="${esc(inp.enc)}" placeholder="Enc">
+        <select data-gm-gear-f="${esc(slotId)}|loc" aria-label="Storage location">${storageLocs.map((l) => opt(l, l, activeLoc === l)).join("")}</select>
+        <input type="text" class="gm-gear-note-in" data-gm-gear-f="${esc(slotId)}|note" value="${esc(inp.note)}" placeholder="Secret note (optional)…">
+        ${btn("gmGearAddSecret", "+ Add Secret", slotId, "sm primary")}
       </div>
+      <div class="gm-gear-coin-bar">
+        <span class="small muted gm-coin-lbl">${ico("purse")} Coins:</span>
+        <label class="gm-coin-field"><span>GC</span><input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinGC" value="${esc(inp.coinGC)}" placeholder="0"></label>
+        <label class="gm-coin-field"><span>s</span><input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinSS" value="${esc(inp.coinSS)}" placeholder="0"></label>
+        <label class="gm-coin-field"><span>d</span><input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinDD" value="${esc(inp.coinDD)}" placeholder="0"></label>
+        <input type="text" class="gm-gear-coin-note" data-gm-gear-f="${esc(slotId)}|coinNote" value="${esc(inp.coinNote)}" placeholder="Coin note (e.g. pickpocketed, bounty)…">
+        <div class="gm-coin-btns">
+          ${btn("gmGearCoinSecret", "+ Coins", `${slotId}|add`, "sm")}
+          ${btn("gmGearCoinSecret", "− Coins", `${slotId}|sub`, "sm")}
+        </div>
+      </div>
+      <div class="gm-gear-rem-bar">
+        <span class="small muted">Removal tag (optional, applied when clicking <b>− Secret</b> below):</span>
+        <input type="text" class="gm-gear-rem-reason" data-gm-gear-f="${esc(slotId)}|removeReason" value="${esc(inp.removeReason)}" placeholder="e.g. Pickpocketed in market, lost in river…">
+      </div>
+    </div>
+    <div class="trappings-hybrid${containers.length ? "" : " no-containers"}">
+      <div class="trap-person-panel trap-loc-stack">
+        ${renderGmLocCard("Worn", wornGroups, wornEnc)}
+        ${renderGmLocCard("Carried", carriedGroups, carriedEnc)}
+      </div>
+      ${containersPanel}
     </div>`
   );
 }
@@ -3303,7 +3379,7 @@ function viewGmApp() {
   const pendingUnlocks = activeParty.filter((p) => p.slot?.unlockRequest?.status === "pending");
   const pendingSecretGearCount = activeParty.reduce((sum, p) => {
     const r = getGmGearRecord(p.secretKey);
-    return sum + r.adds.length + r.removals.length;
+    return sum + r.adds.length + r.removals.length + r.coins.length;
   }, 0);
   const unlockAlertBar = pendingUnlocks.length && !gmUi.inspectSlotId ? `<div class="box gm-unlock-alert">
     <div class="gm-unlock-alert-head"><b>⏳ Setup Unlock Requests (${pendingUnlocks.length})</b></div>
@@ -3370,7 +3446,7 @@ function viewGmApp() {
     return `<h1>GM View — Gear &amp; Secret Items</h1>${topBar}
       <datalist id="dl-gm-gear-catalog">${catalogOpts}</datalist>
       <p class="small muted">Inspect every character's Worn, Carried, and stowed items. Secretly add or remove items (e.g. pickpocketing, planted clues, hidden loot) — players cannot see changes until you click <b>Reveal / Sync to Player</b>.</p>
-      ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmGearCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from joined players yet. Click <b>↻ Sync Party</b>.</p></div>`}`;
+      ${activeParty.length ? `<div class="gm-gear-stack">${activeParty.map(renderGmGearCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from joined players yet. Click <b>↻ Sync Party</b>.</p></div>`}`;
   }
   if (gmUi.tab === "xp") {
     const targetOpts = `<option value="all"${gmUi.xpTarget === "all" ? " selected" : ""}>All Party (${activeParty.length})</option>`
@@ -5613,16 +5689,40 @@ const ACTIONS = {
       gmUi.gearInputs[slotId] = Object.assign({}, inp, { removeReason: "" });
     }
   },
+  gmGearCoinSecret: (arg) => {
+    const [slotId, mode] = String(arg || "").split("|");
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.secretKey) return;
+    const inp = gmUi.gearInputs[slotId] || {};
+    const gc = Math.max(0, Math.trunc(+inp.coinGC || 0));
+    const ss = Math.max(0, Math.trunc(+inp.coinSS || 0));
+    const dd = Math.max(0, Math.trunc(+inp.coinDD || 0));
+    const pennies = gc * 240 + ss * 12 + dd;
+    if (pennies <= 0) { showToast("Enter an amount in GC, s, or d first.", "error"); return; }
+    const deltaPennies = mode === "sub" ? -pennies : pennies;
+    const note = String(inp.coinNote || "").trim().slice(0, 160);
+    updateGmGearRecord(row.secretKey, (rec) => {
+      rec.coins.push({ deltaPennies, note, ts: Date.now() });
+    });
+    gmUi.gearInputs[slotId] = Object.assign({}, inp, { coinGC: "", coinSS: "", coinDD: "", coinNote: "" });
+    showToast(`Staged secret ${deltaPennies > 0 ? "+" : "−"}${fmtMoney(pennies)} for ${row.st.name || "Character"}.`, "ok");
+  },
+  gmGearRemovePendingCoin: (arg) => {
+    const [encKey, idxStr] = String(arg || "").split("|");
+    const key = decodeURIComponent(encKey);
+    const idx = +idxStr;
+    updateGmGearRecord(key, (rec) => { rec.coins.splice(idx, 1); });
+  },
   gmClearGear: (encKey) => {
     const key = decodeURIComponent(encKey);
-    updateGmGearRecord(key, (rec) => { rec.adds = []; rec.removals = []; });
-    showToast("Pending secret item changes discarded.", "info");
+    updateGmGearRecord(key, (rec) => { rec.adds = []; rec.removals = []; rec.coins = []; });
+    showToast("Pending secret gear & coin changes discarded.", "info");
   },
   gmRevealGear: (slotId) => {
     const row = gmPartyRows().find((r) => r.slotId === slotId);
     if (!row || !row.st || !row.charId || !row.secretKey) return;
     const rec = getGmGearRecord(row.secretKey);
-    if (!rec.adds.length && !rec.removals.length) return;
+    if (!rec.adds.length && !rec.removals.length && !rec.coins.length) return;
     const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
 
     // 1. Apply removals safely: start: keys first, then buy: & custom: sorted highest-index first so splices never shift earlier targets
@@ -5680,13 +5780,32 @@ const ACTIONS = {
       addedApplied += 1;
     });
 
+    // 3. Apply secret coin additions/deductions cleanly to Purse & Cash Log
+    let coinsDelta = 0;
+    let coinsCount = 0;
+    rec.coins.forEach((c) => {
+      const dp = Math.trunc(+c.deltaPennies || 0);
+      if (!dp) return;
+      const noteTxt = c.note ? `GM: ${String(c.note).trim()}` : "GM adjustment";
+      if (dp > 0) {
+        st.moneyAdded = st.moneyAdded || [];
+        st.moneyAdded.push({ pennies: dp, note: noteTxt });
+      } else {
+        st.moneyLost = st.moneyLost || [];
+        st.moneyLost.push({ pennies: Math.abs(dp), note: noteTxt });
+      }
+      coinsDelta += dp;
+      coinsCount += 1;
+    });
+
     migrateState(st);
     gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
-      updateGmGearRecord(row.secretKey, (r) => { r.adds = []; r.removals = []; });
+      updateGmGearRecord(row.secretKey, (r) => { r.adds = []; r.removals = []; r.coins = []; });
       const parts = [];
-      if (addedApplied) parts.push(`+${addedApplied} added`);
-      if (removedApplied) parts.push(`−${removedApplied} removed`);
-      showToast(`Synced ${parts.join(", ") || "items"} to ${st.name || "Character"}.`, "ok");
+      if (addedApplied) parts.push(`+${addedApplied} item${addedApplied === 1 ? "" : "s"}`);
+      if (removedApplied) parts.push(`−${removedApplied} item${removedApplied === 1 ? "" : "s"}`);
+      if (coinsCount) parts.push(`${coinsDelta >= 0 ? "+" : "−"}${fmtMoney(Math.abs(coinsDelta))}`);
+      showToast(`Synced ${parts.join(", ") || "changes"} to ${st.name || "Character"}.`, "ok");
       render();
     }).catch((err) => {
       showToast(`Failed to sync gear: ${err.message || err}`, "error");
@@ -6016,7 +6135,7 @@ document.addEventListener("input", (ev) => {
   }
   if (el.dataset.gmGearF) {
     const [slotId, field] = el.dataset.gmGearF.split("|");
-    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "" }, gmUi.gearInputs[slotId], { [field]: el.value });
+    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "", coinGC: "", coinSS: "", coinDD: "", coinNote: "" }, gmUi.gearInputs[slotId], { [field]: el.value });
     return;
   }
   if (el.dataset.gmXpAmt) {
@@ -6095,7 +6214,7 @@ document.addEventListener("change", (ev) => {
   }
   if (el.dataset.gmGearF) {
     const [slotId, field] = el.dataset.gmGearF.split("|");
-    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "" }, gmUi.gearInputs[slotId], { [field]: el.value });
+    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "", coinGC: "", coinSS: "", coinDD: "", coinNote: "" }, gmUi.gearInputs[slotId], { [field]: el.value });
     return;
   }
   if (el.dataset.actChange) { ACTIONS[el.dataset.actChange](el.dataset.arg ?? el.value, el); render(); return; }
