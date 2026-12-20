@@ -321,6 +321,41 @@ function derive(st) {
 
 /* ---------- money ---------- */
 const GC = 240, SS = 12;
+function parseAmount(raw, { min = 1, max = Infinity, integer = true, label = "amount" } = {}) {
+  const s = String(raw ?? "").trim();
+  if (!s) return { ok: false, value: null, error: `Enter a ${label}.` };
+  if (!/^[+-]?(\d+(\.\d+)?|\.\d+)$/.test(s)) {
+    return { ok: false, value: null, error: `Enter a valid ${label}.` };
+  }
+  const n = Number(s);
+  if (!Number.isFinite(n)) return { ok: false, value: null, error: `Enter a valid ${label}.` };
+  if (integer && !Number.isInteger(n)) {
+    return { ok: false, value: null, error: `Enter a whole number for ${label} (no decimals).` };
+  }
+  if (n < min) {
+    return { ok: false, value: null, error: min === 1 ? `Enter a positive ${label} (at least 1).` : `Must be at least ${min}.` };
+  }
+  if (n > max) {
+    return { ok: false, value: null, error: `Maximum allowed ${label} is ${max}.` };
+  }
+  return { ok: true, value: n, error: "" };
+}
+
+function parseCoinsInput(rawGC, rawSS, rawDD, { maxUnit = 100000 } = {}) {
+  const fields = [["GC", rawGC], ["s", rawSS], ["d", rawDD]];
+  const vals = [];
+  for (const [unit, raw] of fields) {
+    const s = String(raw ?? "").trim();
+    if (!s) { vals.push(0); continue; }
+    const r = parseAmount(s, { min: 0, max: maxUnit, integer: true, label: unit });
+    if (!r.ok) return { ok: false, pennies: 0, error: r.error };
+    vals.push(r.value);
+  }
+  const pennies = vals[0] * 240 + vals[1] * 12 + vals[2];
+  if (pennies <= 0) return { ok: false, pennies: 0, error: "Enter a positive coin amount (GC, s, or d)." };
+  return { ok: true, pennies, gc: vals[0], ss: vals[1], dd: vals[2], error: "" };
+}
+
 function parsePrice(str) {
   if (!str) return null;
   const s = str.replace(/\s+/g, " ").trim();
@@ -1015,3 +1050,46 @@ function magicProfile(st, D) {
 const spellsOfLore = (lore) => DATA.spells.filter((s) => s.lore === lore);
 const findSpell = (name) => DATA.spells.find((s) => s.name === name);
 const findMiracle = (name) => DATA.miracles.find((m) => m.name === name);
+
+/** Returns spells and miracles on `st` that the character is no longer eligible to cast. */
+function invalidMagicItems(st) {
+  if (!st) return { spells: [], miracles: [], clearLore: false, clearDeity: false };
+  const D = derive(st);
+  const M = magicProfile(st, D);
+  const hasPetty = hasTalent(st, "Petty Magic");
+  const hasWitch = hasTalent(st, "Witch!");
+  const hasLoreCaster = !!(M.arcane || hasWitch);
+  const spells = (Array.isArray(st.spells) ? st.spells : []).filter((name) => {
+    const sp = findSpell(name);
+    const isPetty = sp ? sp.lore === "Petty" : false;
+    if (isPetty) return !hasPetty;
+    if (!hasLoreCaster) return true;
+    if (sp && sp.lore && sp.lore !== "Arcane" && !hasWitch && M.lore && sp.lore !== M.lore) return true;
+    return false;
+  });
+  const miracles = (Array.isArray(st.miracles) ? st.miracles : []).filter((name) => {
+    if (!M.hasInvoke) return true;
+    const mir = findMiracle(name);
+    if (M.deity && mir && mir.god && mir.god !== M.deity) return true;
+    return false;
+  });
+  const clearLore = !hasLoreCaster && !!st.lore;
+  const clearDeity = !M.isPriest && !!st.deity;
+  return { spells, miracles, clearLore, clearDeity };
+}
+
+/** Removes any spells, miracles, lore, or deity the character no longer qualifies for. */
+function pruneInvalidMagic(st) {
+  const inv = invalidMagicItems(st);
+  if (inv.spells.length && Array.isArray(st.spells)) {
+    const drop = new Set(inv.spells);
+    st.spells = st.spells.filter((n) => !drop.has(n));
+  }
+  if (inv.miracles.length && Array.isArray(st.miracles)) {
+    const drop = new Set(inv.miracles);
+    st.miracles = st.miracles.filter((n) => !drop.has(n));
+  }
+  if (inv.clearLore) st.lore = null;
+  if (inv.clearDeity) st.deity = null;
+  return inv;
+}

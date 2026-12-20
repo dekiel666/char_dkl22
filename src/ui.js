@@ -4,12 +4,12 @@
    findCareer, speciesCareers, parseChoice, isResolved, speciesFromRoll, careerFromRoll, rollUniqueCareer, randomTalentFromRoll, doomingFromRoll, baseChars,
    charBonusLimit, manualCharRollsValid, characteristicRollPool, creationTalents, allTalents, talentCount, hasTalent, talentStackLimit, canAddCreationTalent, creationTalentDuplicateIssues,
    resolvedCareerSkills, creationSkillAdv,
-   isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
+   isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parseAmount, parseCoinsInput, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
    ownedStorageLocations, containerStorageLabel, migrateState, isSafePortraitDataUrl, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
-   spellsOfLore, findSpell, findMiracle, skillMatchesEntry,
+   spellsOfLore, findSpell, findMiracle, invalidMagicItems, pruneInvalidMagic, skillMatchesEntry,
    syncState, ensureRosterInitialized, rosterEntries, rosterActiveId,
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
    rosterCreateNew, rosterDuplicateById, rosterDeleteById,
@@ -340,7 +340,14 @@ function updateGmPolling() {
   if (appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher && typeof setInterval === "function") {
     const t = setInterval(() => {
       if (appRole !== "gm" || !isSignedIn() || !getActiveGmCampaign()) return;
-      gmSyncAllVaults().then((changed) => { if (changed && appRole === "gm") render(); });
+      gmSyncAllVaults().then((changed) => {
+        if (gmHubState.activeInvalidated) {
+          if (loadGmCampaigns().length !== 1) gmUi.showSwitcher = true;
+          gmUi.inspectSlotId = null;
+          gmUi.inspectArchiveCharId = null;
+        }
+        if ((changed || gmHubState.activeInvalidated) && appRole === "gm") render();
+      });
     }, 15000);
     if (t && typeof t.unref === "function") t.unref();
     gmPollTimer = t;
@@ -464,7 +471,7 @@ function loadLegacySingle() {
 function load() {
   const legacy = loadLegacySingle();
   const roster = ensureRosterInitialized(legacy || newState());
-  return rosterLoadStateById(roster.activeId) || legacy || newState();
+  return rosterLoadStateById(rosterActiveId() || roster.activeId) || legacy || newState();
 }
 function save() {
   safeLocalSet(STORE_KEY, JSON.stringify(S));
@@ -1472,8 +1479,8 @@ function viewBackground() {
 function charOtherEditor() {
   const used = CHARS.filter((ch) => S.charOther?.[ch]);
   return section("mods.charOther", "Other characteristic modifiers", `
-    <p class="small">Point changes from mutations, amputations, deformities, or GM rulings (negative values allowed).</p>
-    ${charInputTiles((ch) => `<input type="number" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0">`)}`,
+    <p class="small">Point changes from mutations, amputations, deformities, or GM rulings (negative whole numbers allowed).</p>
+    ${charInputTiles((ch) => `<input type="number" step="1" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0">`)}`,
     { count: used.length ? used.map((ch) => `${ch} ${S.charOther[ch] > 0 ? "+" : ""}${S.charOther[ch]}`).join(", ") : "", mobileOpen: used.length > 0 });
 }
 function fateEditor() {
@@ -2718,8 +2725,10 @@ function gmPartyRows() {
   });
 }
 async function awardXpToGmSlots(slotIds, amount, note) {
-  const amt = Math.trunc(+amount || 0);
-  if (amt <= 0) { showToast("Enter a positive XP amount.", "error"); return 0; }
+  const parsed = parseAmount(amount, { min: 1, max: 100000, integer: true, label: "XP amount" });
+  if (!parsed.ok) { showToast(parsed.error, "error"); return 0; }
+  const amt = parsed.value;
+  if (amt > 1000 && !confirm(`Award +${amt} XP? That is a large amount — continue?`)) return 0;
   const cleanNote = String(note || "").trim();
   const label = cleanNote ? `GM: ${cleanNote}` : "GM Award";
   const ts = Date.now();
@@ -3566,10 +3575,11 @@ function renderGmGearCard(p) {
       </div>
       <div class="gm-gear-coin-bar">
         <span class="small muted gm-coin-lbl">${ico("purse")} Coins:</span>
-        <label class="gm-coin-field"><span>GC</span><input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinGC" value="${esc(inp.coinGC)}" placeholder="0"></label>
-        <label class="gm-coin-field"><span>s</span><input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinSS" value="${esc(inp.coinSS)}" placeholder="0"></label>
-        <label class="gm-coin-field"><span>d</span><input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinDD" value="${esc(inp.coinDD)}" placeholder="0"></label>
+        <label class="gm-coin-field"><span>GC</span><input type="number" step="1" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinGC" value="${esc(inp.coinGC)}" placeholder="0"></label>
+        <label class="gm-coin-field"><span>s</span><input type="number" step="1" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinSS" value="${esc(inp.coinSS)}" placeholder="0"></label>
+        <label class="gm-coin-field"><span>d</span><input type="number" step="1" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinDD" value="${esc(inp.coinDD)}" placeholder="0"></label>
         <input type="text" class="gm-gear-coin-note" data-gm-gear-f="${esc(slotId)}|coinNote" value="${esc(inp.coinNote)}" placeholder="Coin note (e.g. pickpocketed, bounty)…">
+        <label class="chk small gm-debt-chk" title="Allow deducting more coins than the character currently holds"><input type="checkbox" data-gm-gear-f="${esc(slotId)}|allowDebt"${inp.allowDebt ? " checked" : ""}> Allow debt</label>
         <div class="gm-coin-btns">
           ${btn("gmGearCoinSecret", "+ Coins", `${slotId}|add`, "sm")}
           ${btn("gmGearCoinSecret", "− Coins", `${slotId}|sub`, "sm")}
@@ -4271,6 +4281,26 @@ function defaultStepForCharacter(st) {
   const order = ["species", "appearance", "career", "chars", "skills", "talents", "background"];
   return order.find((k) => issues(st, k).length > 0) || "sheet";
 }
+function refreshGmHubFromCloud({ toastOnFinish = false } = {}) {
+  if (!isSignedIn()) return Promise.resolve(false);
+  gmHubState.verified = false;
+  gmHubState.status = "syncing";
+  if (appRole === "gm") render();
+  return syncGmCampaignsFromCloud().then((ok) => {
+    if (gmHubState.activeInvalidated) {
+      const remaining = loadGmCampaigns();
+      if (remaining.length !== 1) gmUi.showSwitcher = true;
+      gmUi.inspectSlotId = null;
+      gmUi.inspectArchiveCharId = null;
+      showToast("The previously open campaign is no longer available.", "info");
+    } else if (toastOnFinish) {
+      showToast(gmHubState.status === "synced" ? "GM campaigns synced from Firebase." : (gmHubState.error || "Sync finished."), gmHubState.status === "synced" ? "ok" : "error");
+    }
+    if (appRole === "gm" || appRole === "dev") render();
+    return ok;
+  });
+}
+
 function applySyncedActiveCharacter(st) {
   S = st;
   if (!safeSessionGet(STEP_KEY) || (step === "species" && isPastCreation(S))) {
@@ -4462,15 +4492,18 @@ function render() {
   }
   if (appRole === "gm") {
     const signedIn = isSignedIn();
-    const activeCmp = signedIn ? getActiveGmCampaign() : null;
-    const inDashboard = signedIn && !!activeCmp && !gmUi.showSwitcher;
+    const verifyingGm = signedIn && !gmHubState.verified && gmHubState.status === "syncing";
+    const activeCmp = (signedIn && !verifyingGm) ? getActiveGmCampaign() : null;
+    const inDashboard = signedIn && !verifyingGm && !!activeCmp && !gmUi.showSwitcher;
     document.body?.setAttribute?.("data-role", inDashboard ? "gm" : "gm-lock");
     document.body?.setAttribute?.("data-nav-mode", "hidden");
     if (brand) brand.innerHTML = inDashboard ? `GM <small>${esc(activeCmp.name)}</small>` : `GM <small>Campaigns</small>`;
     document.getElementById("nav").innerHTML = "";
     const vd = document.getElementById("vaultDrawer"); if (vd) vd.innerHTML = "";
     const gl = document.getElementById("globalLookup"); if (gl) gl.innerHTML = "";
-    document.getElementById("main").innerHTML = inDashboard ? viewGmApp() : viewGmLock();
+    document.getElementById("main").innerHTML = verifyingGm
+      ? `<div class="box gm-lock-box"><h2>GM View</h2><p class="small muted">Verifying your campaigns from Firebase…</p></div>`
+      : (inDashboard ? viewGmApp() : viewGmLock());
     renderMobileBottomNavIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
@@ -4489,7 +4522,8 @@ function render() {
         : `Character <small>Creator</small>`;
     }
     const collapsible = STEPS.filter(([k]) => isStepDoneCreation(k) && k !== step);
-    const isHidden = (k) => !navShowCompleted && isStepDoneCreation(k) && k !== step;
+    const isHidden = (k) => (k === "magic" && !S.career && magicStepOptional(S) && k !== step)
+      || (!navShowCompleted && isStepDoneCreation(k) && k !== step);
     const toggleBtn = collapsible.length
       ? `<button type="button" class="step step-toggle" data-act="toggleNavDone"><span class="step-lbl">${navShowCompleted ? "▾ Hide done" : `✔ Creation (${collapsible.length}) ▸`}</span></button>`
       : "";
@@ -4559,12 +4593,34 @@ function spend(cost, label, careerTick) {
   if (careerTick) S.ticks += 1;
   return !!D;
 }
-function resetCareerDependent() {
-  Object.assign(S, { careerSkillChoice: {}, careerAdv: {}, careerTalent: null, careerTalentEntry: null, trappingChoice: {}, l2Trappings: [], wealth: null, charBonus: {} });
+function resetCareerDependent(st = S) {
+  Object.assign(st, { careerSkillChoice: {}, careerAdv: {}, careerTalent: null, careerTalentEntry: null, trappingChoice: {}, l2Trappings: [], wealth: null, charBonus: {} });
 }
-function resetSpeciesDependent() {
-  Object.assign(S, { speciesSkills: [], speciesTalentChoice: {}, randomTalents: [], dooming: null, career: null, careerMode: null, careerRolls: [] });
-  resetCareerDependent();
+function resetSpeciesDependent(st = S) {
+  Object.assign(st, { speciesSkills: [], speciesTalentChoice: {}, randomTalents: [], dooming: null, career: null, careerMode: null, careerRolls: [] });
+  resetCareerDependent(st);
+}
+function applyWithMagicPrune(changeLabel, mutateFn) {
+  const hasMagicToCheck = (S.spells && S.spells.length > 0) || (S.miracles && S.miracles.length > 0) || !!S.lore || !!S.deity;
+  if (!hasMagicToCheck) {
+    mutateFn(S);
+    return true;
+  }
+  const preview = JSON.parse(JSON.stringify(S));
+  mutateFn(preview);
+  const inv = invalidMagicItems(preview);
+  const dropped = [...inv.spells, ...inv.miracles];
+  if (dropped.length) {
+    const ok = confirm(`${changeLabel} will remove ${dropped.length} spell/prayer(s) your character can no longer cast:\n\n• ${dropped.join("\n• ")}\n\nContinue?`);
+    if (!ok) return false;
+  }
+  mutateFn(S);
+  const pruned = pruneInvalidMagic(S);
+  const prunedCount = pruned.spells.length + pruned.miracles.length;
+  if (prunedCount) {
+    showToast(`Removed ${prunedCount} spell/prayer(s) no longer granted by your talents.`, "info");
+  }
+  return true;
 }
 const ACTIONS = {
   go: (k) => {
@@ -4576,8 +4632,23 @@ const ACTIONS = {
     window.scrollTo(0, 0);
   },
   rollSpecies: () => { S.speciesRoll = d100(); },
-  keepSpecies: () => { const id = speciesFromRoll(S.speciesRoll); if (S.species !== id) resetSpeciesDependent(); S.species = id; S.speciesMode = "first"; },
-  chooseSpecies: (id) => { if (S.species !== id) resetSpeciesDependent(); S.species = id; S.speciesMode = "choose"; },
+  keepSpecies: () => {
+    const id = speciesFromRoll(S.speciesRoll);
+    if (S.species !== id) {
+      applyWithMagicPrune("Changing species", (st) => { resetSpeciesDependent(st); st.species = id; st.speciesMode = "first"; });
+    } else {
+      S.species = id;
+      S.speciesMode = "first";
+    }
+  },
+  chooseSpecies: (id) => {
+    if (S.species !== id) {
+      applyWithMagicPrune("Changing species", (st) => { resetSpeciesDependent(st); st.species = id; st.speciesMode = "choose"; });
+    } else {
+      S.species = id;
+      S.speciesMode = "choose";
+    }
+  },
   randomName: () => { const sp = SPECIES[S.species]; S.name = `${pick(sp.forenames)} ${pick(sp.surnames)}`; },
   rollAge: () => { const sp = SPECIES[S.species]; S.appearance.age = String(sp.age[0] + rollDice(sp.age[1], 10)); },
   rollHeight: () => {
@@ -4604,14 +4675,23 @@ const ACTIONS = {
     ACTIONS.rollHair();
   },
   rollCareer: () => { if (!S.careerRolls.length) { S.careerRolls = [d100()]; } },
-  keepCareer: () => { const n = careerFromRoll(S.species, S.careerRolls[0]); resetCareerDependent(); S.career = n; S.careerMode = "first"; S.ticks = 0; },
+  keepCareer: () => {
+    const n = careerFromRoll(S.species, S.careerRolls[0]);
+    applyWithMagicPrune("Changing career", (st) => { resetCareerDependent(st); st.career = n; st.careerMode = "first"; st.ticks = 0; });
+  },
   rollCareer2: () => {
     if (S.careerRolls.length !== 1) return;
     S.careerRolls.push(rollUniqueCareer(S.species, S.careerRolls));
     S.careerRolls.push(rollUniqueCareer(S.species, S.careerRolls));
   },
-  pickCareerRoll: (i) => { resetCareerDependent(); S.career = careerFromRoll(S.species, S.careerRolls[+i]); S.careerMode = "three"; S.ticks = 0; },
-  chooseCareer: (name) => { if (!name) return; resetCareerDependent(); S.career = name; S.careerMode = null; S.ticks = 0; if (!S.careerRolls.length) S.careerRolls = []; },
+  pickCareerRoll: (i) => {
+    const n = careerFromRoll(S.species, S.careerRolls[+i]);
+    applyWithMagicPrune("Changing career", (st) => { resetCareerDependent(st); st.career = n; st.careerMode = "three"; st.ticks = 0; });
+  },
+  chooseCareer: (name) => {
+    if (!name) return;
+    applyWithMagicPrune("Changing career", (st) => { resetCareerDependent(st); st.career = name; st.careerMode = null; st.ticks = 0; if (!st.careerRolls.length) st.careerRolls = []; });
+  },
   chooseCareerBtn: (name) => { ACTIONS.chooseCareer(name); },
   careerClass: (cls) => { careerFilter.cls = cls; },
   toggleL2: (t) => {
@@ -4776,18 +4856,23 @@ const ACTIONS = {
     liveUi.showPurseForm = !liveUi.showPurseForm;
   },
   quickPurse: (mode) => {
-    const gc = Math.max(0, +S._qGC || 0);
-    const ss = Math.max(0, +S._qSS || 0);
-    const dd = Math.max(0, +S._qDD || 0);
-    const pennies = Math.round(gc * 240 + ss * 12 + dd);
-    if (pennies <= 0) { alert("Enter an amount (GC, s, or d)."); return; }
+    const parsed = parseCoinsInput(S._qGC, S._qSS, S._qDD);
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
+    const pennies = parsed.pennies;
     const note = (S._qNote || "").trim();
     if (mode === "add") {
       S.moneyAdded = S.moneyAdded || [];
       S.moneyAdded.push({ pennies, note: note || "Quick gain" });
+      showToast(`Added ${fmtMoney(pennies)} to purse.`, "ok");
     } else {
+      const avail = purse();
+      if (pennies > avail) {
+        showToast(`Not enough money (has ${fmtMoney(Math.max(0, avail))}).`, "error");
+        return;
+      }
       S.moneyLost = S.moneyLost || [];
       S.moneyLost.push({ pennies, note: note || "Quick spend" });
+      showToast(`Spent ${fmtMoney(pennies)}.`, "info");
     }
     S._qGC = ""; S._qSS = ""; S._qDD = ""; S._qNote = "";
   },
@@ -4796,17 +4881,22 @@ const ACTIONS = {
     try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
     applyTheme(next);
   },
-  speciesTalent: (arg) => { const [i, n] = arg.split("|"); S.speciesTalentChoice[i] = n; },
+  speciesTalent: (arg) => {
+    const [i, n] = arg.split("|");
+    applyWithMagicPrune("Changing species talent", (st) => { st.speciesTalentChoice[i] = n; });
+  },
   rollRandomTalent: (i) => {
     const slot = +i;
-    S.randomTalents = S.randomTalents || [];
     let r, name, guard = 0;
     do {
       r = d100();
       name = randomTalentFromRoll(r);
       guard++;
     } while (!canAddCreationTalent(S, name, { skipRandomIndex: slot }) && guard < 200);
-    S.randomTalents[slot] = { roll: r, name, base: name };
+    applyWithMagicPrune("Changing random talent", (st) => {
+      st.randomTalents = st.randomTalents || [];
+      st.randomTalents[slot] = { roll: r, name, base: name };
+    });
   },
   manualRandom: (i, el) => {
     if (!el.value) return;
@@ -4814,12 +4904,17 @@ const ACTIONS = {
       alert(`You cannot take ${el.value} again — only Talents marked as stackable (e.g. Strong Back) may be taken twice.`);
       return;
     }
-    S.randomTalents = S.randomTalents || [];
-    S.randomTalents[+i] = { roll: null, name: el.value, base: el.value };
+    const chosen = el.value;
+    applyWithMagicPrune("Changing random talent", (st) => {
+      st.randomTalents = st.randomTalents || [];
+      st.randomTalents[+i] = { roll: null, name: chosen, base: chosen };
+    });
   },
   clearRandomTalent: (i) => {
-    S.randomTalents = S.randomTalents || [];
-    S.randomTalents[+i] = null;
+    applyWithMagicPrune("Removing random talent", (st) => {
+      st.randomTalents = st.randomTalents || [];
+      st.randomTalents[+i] = null;
+    });
   },
   rollDooming: () => {
     const r = d100();
@@ -4838,8 +4933,10 @@ const ACTIONS = {
       alert(`You already have ${ch.fixed} from Species or Random Talents — pick a different Career Talent.`);
       return;
     }
-    S.careerTalentEntry = t;
-    S.careerTalent = ch.fixed || null;
+    applyWithMagicPrune("Changing career talent", (st) => {
+      st.careerTalentEntry = t;
+      st.careerTalent = ch.fixed || null;
+    });
   },
   rollWealth: () => { const c = findCareer(S.career); S.wealth = rollWealth(c.levels[0]); },
   toggleSpell: (n) => { const i = S.spells.indexOf(n); if (i >= 0) S.spells.splice(i, 1); else S.spells.push(n); },
@@ -4929,7 +5026,7 @@ const ACTIONS = {
       showToast(`Signed in as ${sess.displayName || sess.email}.`, "ok");
       render();
       if (appRole === "gm") {
-        syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
+        refreshGmHubFromCloud();
       } else {
         syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
       }
@@ -4950,7 +5047,7 @@ const ACTIONS = {
       showToast(`Signed in as ${sess.displayName || sess.email}.`, "ok");
       render();
       if (appRole === "gm") {
-        syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
+        refreshGmHubFromCloud();
       } else {
         syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
       }
@@ -4970,7 +5067,7 @@ const ACTIONS = {
       showToast(`Account created for ${sess.displayName || sess.email}.`, "ok");
       render();
       if (appRole === "gm") {
-        syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
+        refreshGmHubFromCloud();
       } else {
         syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
       }
@@ -5448,9 +5545,16 @@ const ACTIONS = {
   },
   addCustomItem: () => {
     const name = (S._customName || "").trim();
-    if (!name) { alert("Enter a name for the custom item."); return; }
+    if (!name) { showToast("Enter a name for the custom item.", "error"); return; }
+    const encRaw = String(S._customEnc ?? "").trim();
+    let encVal = 0;
+    if (encRaw !== "") {
+      const pEnc = parseAmount(encRaw, { min: 0, max: 99, integer: true, label: "Encumbrance" });
+      if (!pEnc.ok) { showToast(pEnc.error, "error"); return; }
+      encVal = pEnc.value;
+    }
     const category = S._customCat || "trap";
-    const item = { name, enc: S._customEnc == null || S._customEnc === "" ? 0 : +S._customEnc, category };
+    const item = { name, enc: encVal, category };
     if (category === "weapon") {
       if (S._customWeaponGroup) item.group = S._customWeaponGroup;
       if ((S._customReach || "").trim()) item.reach = S._customReach.trim();
@@ -5478,28 +5582,31 @@ const ACTIONS = {
     showToast(`Added custom item "${name}"`, "ok");
   },
   addMoney: () => {
-    const gc = +S._addGC || 0; const ss = +S._addSS || 0; const dd = +S._addDD || 0;
-    const pennies = gc * 240 + ss * 12 + dd;
-    if (pennies <= 0) { alert("Enter an amount (GC, s, or d)."); return; }
+    const parsed = parseCoinsInput(S._addGC, S._addSS, S._addDD);
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
     S.moneyAdded = S.moneyAdded || [];
-    S.moneyAdded.push({ pennies, note: (S._addMoneyNote || "").trim() });
+    S.moneyAdded.push({ pennies: parsed.pennies, note: (S._addMoneyNote || "").trim() });
     S._addGC = ""; S._addSS = ""; S._addDD = ""; S._addMoneyNote = "";
   },
   removeMoney: (i) => { S.moneyAdded.splice(+i, 1); },
   addFateEntry: () => {
-    const delta = Math.trunc(+S._fateDelta || 0);
-    if (!delta) { alert("Enter a non-zero change (e.g. -1 or 1)."); return; }
+    const parsed = parseAmount(S._fateDelta, { min: -20, max: 20, integer: true, label: "Fate/Fortune change" });
+    if (!parsed.ok || parsed.value === 0) { showToast("Enter a non-zero whole number (e.g. -1 or 1).", "error"); return; }
     S.fateLog = S.fateLog || [];
-    S.fateLog.push({ stat: S._fateStat === "fortune" ? "fortune" : "fate", delta, note: (S._fateNote || "").trim() });
+    S.fateLog.push({ stat: S._fateStat === "fortune" ? "fortune" : "fate", delta: parsed.value, note: (S._fateNote || "").trim() });
     S._fateDelta = ""; S._fateNote = "";
   },
   removeFateEntry: (i) => { S.fateLog.splice(+i, 1); },
   loseMoney: () => {
-    const gc = +S._loseGC || 0; const ss = +S._loseSS || 0; const dd = +S._loseDD || 0;
-    const pennies = gc * 240 + ss * 12 + dd;
-    if (pennies <= 0) { alert("Enter an amount lost (GC, s, or d)."); return; }
+    const parsed = parseCoinsInput(S._loseGC, S._loseSS, S._loseDD);
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
+    const avail = purse();
+    if (parsed.pennies > avail) {
+      showToast(`Not enough money (has ${fmtMoney(Math.max(0, avail))}).`, "error");
+      return;
+    }
     S.moneyLost = S.moneyLost || [];
-    S.moneyLost.push({ pennies, note: (S._loseMoneyNote || "").trim() });
+    S.moneyLost.push({ pennies: parsed.pennies, note: (S._loseMoneyNote || "").trim() });
     S._loseGC = ""; S._loseSS = ""; S._loseDD = ""; S._loseMoneyNote = "";
   },
   removeMoneyLost: (i) => { S.moneyLost.splice(+i, 1); },
@@ -5512,8 +5619,11 @@ const ACTIONS = {
     }, 50);
   },
   addXp: () => {
-    const v = parseInt(document.getElementById("xpAdd").value, 10);
-    if (!v) return;
+    const raw = document.getElementById("xpAdd")?.value;
+    const parsed = parseAmount(raw, { min: 1, max: 100000, integer: true, label: "XP amount" });
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
+    const v = parsed.value;
+    if (v > 1000 && !confirm(`Award +${v} XP? That is a large amount — continue?`)) return;
     snapshot();
     S.xp.total += v;
     S.xp.log.push({ label: `Awarded: ${document.getElementById("xpNote").value || "XP"}`, cost: 0, award: v, source: "player", ts: Date.now() });
@@ -5529,9 +5639,11 @@ const ACTIONS = {
     if (!advEditXp) return;
     const { idx, amt, label } = advEditXp;
     const e = S.xp?.log?.[idx];
-    const nextAmt = Math.trunc(+amt || 0);
     if (!e || !(e.award > 0) || e.source === "gm") { advEditXp = null; return; }
-    if (nextAmt <= 0) { showToast("Enter a positive XP amount.", "error"); return; }
+    const parsed = parseAmount(amt, { min: 1, max: 100000, integer: true, label: "XP amount" });
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
+    const nextAmt = parsed.value;
+    if (nextAmt > 1000 && nextAmt !== e.award && !confirm(`Set XP award to +${nextAmt} XP? Continue?`)) return;
     snapshot();
     S.xp.total = Math.max(0, (S.xp.total || 0) + (nextAmt - e.award));
     e.award = nextAmt;
@@ -5693,7 +5805,7 @@ const ACTIONS = {
     devUi.lockPass = "";
     devUi.lockPass2 = "";
     if (role === "gm" && isSignedIn()) {
-      syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
+      refreshGmHubFromCloud();
     } else if (role === "player") {
       // Always reload active character from local roster so GM changes made in the same session are immediately visible
       const freshActive = rosterLoadStateById(rosterActiveId());
@@ -5709,10 +5821,7 @@ const ACTIONS = {
     }
   },
   gmRefreshCampaigns: () => {
-    syncGmCampaignsFromCloud().then(() => {
-      showToast(gmHubState.status === "synced" ? "GM campaigns synced from Firebase." : (gmHubState.error || "Sync finished."), gmHubState.status === "synced" ? "ok" : "error");
-      render();
-    });
+    refreshGmHubFromCloud({ toastOnFinish: true });
   },
   switchRole: () => {
     appRole = null;
@@ -5969,9 +6078,24 @@ const ACTIONS = {
     });
   },
   gmSyncNow: () => {
-    syncGmCampaignsFromCloud().then(() => gmSyncAllVaults()).then(() => {
-      showToast("Synced campaign & all linked player vaults.", "ok");
-      render();
+    syncGmCampaignsFromCloud().then(() => {
+      if (gmHubState.activeInvalidated) {
+        if (loadGmCampaigns().length !== 1) gmUi.showSwitcher = true;
+        gmUi.inspectSlotId = null;
+        gmUi.inspectArchiveCharId = null;
+        showToast("The previously open campaign is no longer available.", "info");
+        render();
+        return;
+      }
+      return gmSyncAllVaults().then(() => {
+        if (gmHubState.activeInvalidated) {
+          if (loadGmCampaigns().length !== 1) gmUi.showSwitcher = true;
+          showToast("The previously open campaign is no longer available.", "info");
+        } else {
+          showToast("Synced campaign & all linked player vaults.", "ok");
+        }
+        render();
+      });
     });
   },
   gmInspectSlot: (slotId) => { gmUi.inspectSlotId = slotId; window.scrollTo(0, 0); },
@@ -6116,14 +6240,16 @@ const ACTIONS = {
   gmEditXpSave: () => {
     if (!gmUi.editXp) return;
     const { slotId, idx, amt, label } = gmUi.editXp;
-    const nextAmt = Math.trunc(+amt || 0);
-    if (nextAmt <= 0) { showToast("Enter a positive XP amount.", "error"); return; }
+    const parsed = parseAmount(amt, { min: 1, max: 100000, integer: true, label: "XP amount" });
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
+    const nextAmt = parsed.value;
     const row = gmPartyRows().find((r) => r.slotId === slotId);
     if (!row || !row.st || !row.charId) { gmUi.editXp = null; return; }
     const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
     migrateState(st);
     const e = st.xp?.log?.[idx];
     if (!e || !(e.award > 0)) { gmUi.editXp = null; return; }
+    if (nextAmt > 1000 && nextAmt !== e.award && !confirm(`Set XP award to +${nextAmt} XP? Continue?`)) return;
     const delta = nextAmt - e.award;
     st.xp.total = Math.max(0, (st.xp.total || 0) + delta);
     e.award = nextAmt;
@@ -6162,8 +6288,15 @@ const ACTIONS = {
   gmSecretAdj: (arg) => {
     const [encKey, delta] = arg.split("|");
     const key = decodeURIComponent(encKey);
+    const row = gmPartyRows().find((r) => r.secretKey === key);
     const cur = getGmSecretDamage(key);
-    setGmSecretDamage(key, cur + (+delta || 0));
+    const rawNext = cur + (+delta || 0);
+    if (row && row.maxW > 0) {
+      const nextW = Math.max(0, Math.min(row.maxW, row.curW - rawNext));
+      setGmSecretDamage(key, row.curW - nextW);
+    } else {
+      setGmSecretDamage(key, rawNext);
+    }
   },
   gmSecretHealMax: (slotId) => {
     const row = gmPartyRows().find((r) => r.slotId === slotId);
@@ -6174,10 +6307,14 @@ const ACTIONS = {
     const [slotId, mode] = arg.split("|");
     const row = gmPartyRows().find((r) => r.slotId === slotId);
     if (!row || !row.secretKey) return;
-    const amt = Math.trunc(Math.abs(+gmUi.secretInputs[slotId] || 0));
-    if (amt <= 0) { showToast("Enter a positive amount.", "error"); return; }
-    const cur = getGmSecretDamage(row.secretKey);
-    setGmSecretDamage(row.secretKey, cur + (mode === "heal" ? -amt : amt));
+    const parsed = parseAmount(gmUi.secretInputs[slotId], { min: 1, max: 10000, integer: true, label: "damage/heal amount" });
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
+    const amt = parsed.value;
+    const curSecretW = Math.max(0, Math.min(row.maxW, row.curW - getGmSecretDamage(row.secretKey)));
+    const nextSecretW = mode === "heal"
+      ? Math.min(row.maxW, curSecretW + amt)
+      : Math.max(0, curSecretW - amt);
+    setGmSecretDamage(row.secretKey, row.curW - nextSecretW);
     gmUi.secretInputs[slotId] = "";
   },
   gmClearSecret: (encKey) => {
@@ -6220,12 +6357,15 @@ const ACTIONS = {
     const row = gmPartyRows().find((r) => r.slotId === slotId);
     if (!row || !row.secretKey) return;
     const inp = gmUi.corrInputs[slotId] || {};
-    const amt = Math.trunc(Math.abs(+inp.amt || 0));
-    if (amt <= 0) { showToast("Enter a positive Corruption amount.", "error"); return; }
+    const parsed = parseAmount(inp.amt, { min: 1, max: 1000, integer: true, label: "Corruption amount" });
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
+    const amt = parsed.value;
     const delta = mode === "sub" ? -amt : amt;
+    const visCorr = row.st?.corruption || 0;
     const note = String(inp.note || "").trim();
     updateGmCorruptionRecord(row.secretKey, (rec) => {
-      rec.secretOffset += delta;
+      const nextTotal = Math.max(0, visCorr + rec.secretOffset + delta);
+      rec.secretOffset = nextTotal - visCorr;
       rec.log.push({ delta, source: note || (delta > 0 ? "Secret corruption gain" : "Corruption reduced"), ts: Date.now() });
     });
     gmUi.corrInputs[slotId] = Object.assign({}, inp, { amt: "", note: "" });
@@ -6323,7 +6463,12 @@ const ACTIONS = {
     if (!name) { showToast("Enter an item name first.", "error"); return; }
     const catMatch = findGear(name);
     const encRaw = String(inp.enc ?? "").trim();
-    const encVal = encRaw !== "" ? Math.max(0, Math.trunc(+encRaw || 0)) : (catMatch ? encOf(catMatch.name) : 0);
+    let encVal = catMatch ? encOf(catMatch.name) : 0;
+    if (encRaw !== "") {
+      const pEnc = parseAmount(encRaw, { min: 0, max: 99, integer: true, label: "Encumbrance" });
+      if (!pEnc.ok) { showToast(pEnc.error, "error"); return; }
+      encVal = pEnc.value;
+    }
     const locs = ownedStorageLocations(row.st);
     let loc = locs.includes(inp.loc) ? inp.loc : "Carried";
     if (loc === "Worn" && catMatch && /WEAPON|AMMUNITION/i.test(catMatch.table)) loc = "Carried";
@@ -6382,11 +6527,18 @@ const ACTIONS = {
     const row = gmPartyRows().find((r) => r.slotId === slotId);
     if (!row || !row.st || !row.secretKey) return;
     const inp = gmUi.gearInputs[slotId] || {};
-    const gc = Math.max(0, Math.trunc(+inp.coinGC || 0));
-    const ss = Math.max(0, Math.trunc(+inp.coinSS || 0));
-    const dd = Math.max(0, Math.trunc(+inp.coinDD || 0));
-    const pennies = gc * 240 + ss * 12 + dd;
-    if (pennies <= 0) { showToast("Enter an amount in GC, s, or d first.", "error"); return; }
+    const parsed = parseCoinsInput(inp.coinGC, inp.coinSS, inp.coinDD);
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
+    const pennies = parsed.pennies;
+    if (mode === "sub" && !inp.allowDebt) {
+      const curRec = getGmGearRecord(row.secretKey);
+      const stagedDelta = (curRec.coins || []).reduce((a, c) => a + (Math.trunc(+c.deltaPennies || 0)), 0);
+      const avail = purseTotal(row.st) + stagedDelta;
+      if (pennies > avail) {
+        showToast(`Not enough money (has ${fmtMoney(Math.max(0, avail))}). Tick "Allow debt" to override.`, "error");
+        return;
+      }
+    }
     const deltaPennies = mode === "sub" ? -pennies : pennies;
     const note = String(inp.coinNote || "").trim().slice(0, 160);
     updateGmGearRecord(row.secretKey, (rec) => {
@@ -6827,8 +6979,15 @@ function applyBind(el) {
       if (S.charOther) delete S.charOther[ch];
       return;
     }
+    const parsed = parseAmount(v, { min: -200, max: 200, integer: true, label: "modifier" });
+    if (!parsed.ok) {
+      showToast(parsed.error, "error");
+      el.value = S.charOther?.[ch] ?? "";
+      return;
+    }
     if (!S.charOther) S.charOther = {};
-    S.charOther[ch] = +v;
+    if (parsed.value === 0) delete S.charOther[ch];
+    else S.charOther[ch] = parsed.value;
     return;
   }
   if (el.dataset.wrap !== undefined) v = v.trim() ? `${el.dataset.wrap} (${v.trim()})` : null;
@@ -6858,7 +7017,15 @@ function applyBind(el) {
       return;
     }
   }
-  setPath(S, bind, v);
+  if (bind === "careerTalent" || /^randomTalents\.\d+\.name$/.test(bind) || bind === "lore" || bind === "deity") {
+    const label = bind === "lore" ? "Changing lore" : bind === "deity" ? "Changing deity" : "Changing talent";
+    if (!applyWithMagicPrune(label, (st) => { setPath(st, bind, v); })) {
+      render();
+      return;
+    }
+  } else {
+    setPath(S, bind, v);
+  }
   if (el.dataset.bind.startsWith("careerSkillChoice") || el.dataset.bind.startsWith("speciesSkills")) onCareerSkillChoiceChanged();
 }
 document.addEventListener("toggle", (ev) => {
@@ -6928,7 +7095,8 @@ document.addEventListener("input", (ev) => {
   }
   if (el.dataset.gmGearF) {
     const [slotId, field] = el.dataset.gmGearF.split("|");
-    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "", coinGC: "", coinSS: "", coinDD: "", coinNote: "" }, gmUi.gearInputs[slotId], { [field]: el.value });
+    const val = el.type === "checkbox" ? !!el.checked : el.value;
+    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "", coinGC: "", coinSS: "", coinDD: "", coinNote: "", allowDebt: false }, gmUi.gearInputs[slotId], { [field]: val });
     return;
   }
   if (el.dataset.gmXpAmt) {
@@ -7007,7 +7175,8 @@ document.addEventListener("change", (ev) => {
   }
   if (el.dataset.gmGearF) {
     const [slotId, field] = el.dataset.gmGearF.split("|");
-    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "", coinGC: "", coinSS: "", coinDD: "", coinNote: "" }, gmUi.gearInputs[slotId], { [field]: el.value });
+    const val = el.type === "checkbox" ? !!el.checked : el.value;
+    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "", coinGC: "", coinSS: "", coinDD: "", coinNote: "", allowDebt: false }, gmUi.gearInputs[slotId], { [field]: val });
     return;
   }
   if (el.dataset.actChange) { ACTIONS[el.dataset.actChange](el.dataset.arg ?? el.value, el); render(); return; }
@@ -7050,13 +7219,35 @@ if (typeof window !== "undefined" && window.addEventListener) {
   window.addEventListener("online", () => {
     if (!isSignedIn()) return;
     if (appRole === "gm") {
-      syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
+      refreshGmHubFromCloud();
     } else if (appRole === "player") {
       syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
     }
   });
 }
 if (typeof window !== "undefined") {
+  window.__onCrossTabRosterChange = (info) => {
+    if (!info) return;
+    if (info.sameChar && info.type === "char-deleted") {
+      const next = rosterLoadStateById(rosterActiveId());
+      if (next) {
+        S = next;
+        step = defaultStepForCharacter(S);
+        safeSessionSet(STEP_KEY, step);
+        undoStack.length = 0;
+      }
+      showToast("This character was deleted in another tab.", "info");
+      if (appRole === "player") render();
+      return;
+    }
+    if (info.sameChar && info.type === "char-updated") {
+      showToast("This character was updated in another tab. Re-open it from the Roster to reload the latest changes.", "info");
+      return;
+    }
+    if (!info.sameChar && syncState.drawerOpen && appRole === "player") {
+      renderVaultDrawerIntoDom();
+    }
+  };
   window.__onLocalRosterActiveUpdated = (charId, rawData) => {
     if (!charId || charId !== rosterActiveId() || !rawData) return;
     try {
@@ -7078,7 +7269,7 @@ if (typeof window !== "undefined") {
     showToast(`Signed in as ${sess.displayName || sess.email}.`, "ok");
     render();
     if (appRole === "gm") {
-      syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
+      refreshGmHubFromCloud();
     } else if (appRole === "player") {
       syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
     }
@@ -7092,7 +7283,7 @@ authHandleOAuthCallbackOnBoot().then((res) => {
   }
   if (!isSignedIn()) return;
   if (appRole === "gm") {
-    syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
+    refreshGmHubFromCloud();
   } else if (appRole === "player") {
     syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
   }

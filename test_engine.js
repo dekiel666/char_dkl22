@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "ut
 const dataJson = html.match(/const DATA = (.*?);<\/script>/s)[1];
 const ctx = { console, Math, JSON };
 vm.createContext(ctx);
-vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent};`, ctx);
+vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent};`, ctx);
 const A = ctx.api;
 let fails = 0;
 const check = (cond, msg) => { if (!cond) { fails++; console.log("FAIL", msg); } };
@@ -79,6 +79,39 @@ const allTrap = new Set();
 A.DATA.careers.forEach((c) => c.levels[0].trappings.forEach((t) => allTrap.add(t)));
 const notFound = [...allTrap].filter((t) => A.parseChoice(t).fixed && !A.findGear(t));
 console.log(`level-1 trappings not in shop (${notFound.length}/${allTrap.size}):`, notFound.slice(0, 40).join("; "));
+
+// P0-2: parseAmount & parseCoinsInput matrix
+check(A.parseAmount("10", { min: 1, max: 100 }).ok && A.parseAmount("10", { min: 1, max: 100 }).value === 10, "parseAmount valid int");
+check(!A.parseAmount("-3", { min: 1 }).ok, "parseAmount rejects negative");
+check(!A.parseAmount("25.5", { min: 1, integer: true }).ok, "parseAmount rejects decimal");
+check(!A.parseAmount("9999999", { min: 1, max: 100000 }).ok, "parseAmount rejects > max");
+check(!A.parseAmount("abc", { min: 1 }).ok, "parseAmount rejects NaN");
+check(A.parseAmount("-5", { min: -200, max: 200, integer: true }).value === -5, "parseAmount allows negative mod");
+check(!A.parseCoinsInput("0", "2.5", "0").ok, "parseCoinsInput rejects fractional shillings");
+check(!A.parseCoinsInput("-1", "0", "0").ok, "parseCoinsInput rejects negative GC");
+check(A.parseCoinsInput("1", "2", "6").pennies === 270, "parseCoinsInput computes pennies");
+
+// P0-5: Every market gear item must have a non-empty name
+const emptyGearItems = A.gearIndex().filter((g) => !g.name || !g.name.trim());
+check(emptyGearItems.length === 0, `empty gear names found: ${emptyGearItems.length}`);
+check(A.gearIndex()[27]?.name === "War Hammer", `expected gear[27] === 'War Hammer', got '${A.gearIndex()[27]?.name}'`);
+
+// P0-4: invalidMagicItems & pruneInvalidMagic
+const wizSt = A.migrateState(Object.assign(A.newState(), {
+  species: "human",
+  career: "Wizard",
+  careerTalent: "Petty Magic",
+  careerTalentEntry: "Petty Magic",
+  spells: ["Dart", "Light", "Magic Flame"],
+}));
+check(A.invalidMagicItems(wizSt).spells.length === 0, "wizard with Petty Magic keeps petty spells");
+wizSt.career = "Soldier";
+wizSt.careerTalent = "Strike Mighty Blow";
+wizSt.careerTalentEntry = "Strike Mighty Blow";
+const invMag = A.invalidMagicItems(wizSt);
+check(invMag.spells.length === 3, `expected 3 invalid petty spells after leaving Wizard, got ${invMag.spells.length}`);
+A.pruneInvalidMagic(wizSt);
+check(wizSt.spells.length === 0, "pruneInvalidMagic removes all invalid petty spells");
 
 // Security & state migration checks
 check(!A.isSafePortraitDataUrl('data:image/png;base64," onerror="alert(1)'), "rejects attribute-injection portrait");

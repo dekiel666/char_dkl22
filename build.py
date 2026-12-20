@@ -34,6 +34,18 @@ JS_FILES = ("rules.js", "engine.js", "sync.js", "ui.js")
 EXCELJS = ROOT / "node_modules" / "exceljs" / "dist" / "exceljs.min.js"
 
 
+def fix_known_data_issues(data):
+    """Repair known extraction / brand-scrub artifacts in DATA."""
+    for t in data.get("gear", []):
+        col0 = (t.get("cols") or [""])[0]
+        for r in t.get("rows", []):
+            raw = str(r.get(col0, "") or "").strip()
+            cleaned = re.sub(r"^\(2H\)\s*", "", raw).rstrip("*").strip()
+            if not cleaned and r.get("group") == "TWO-HANDED" and r.get("Price") == "4 GC":
+                r[col0] = "(2H)War Hammer"
+    return data
+
+
 def load_data():
     if not RAW.is_file():
         for candidate in (OUT, PAGES / "index.html"):
@@ -41,7 +53,7 @@ def load_data():
                 m = re.search(r"const DATA = (.*?);</script>", candidate.read_text(encoding="utf-8"), flags=re.S)
                 if m:
                     print(f"using embedded DATA from {candidate.name} ({RAW.name} not present)")
-                    return scrub_brand(json.loads(m.group(1)))
+                    return fix_known_data_issues(scrub_brand(json.loads(m.group(1))))
         raise SystemExit(f"Missing data source: {RAW} (and no built HTML fallback found)")
     data = json.loads(RAW.read_text(encoding="utf-8"))
     for c in data["careers"]:
@@ -59,7 +71,7 @@ def load_data():
             for k, v in list(r.items()):
                 if isinstance(v, str):
                     r[k] = v.strip()
-    return scrub_brand(data)
+    return fix_known_data_issues(scrub_brand(data))
 
 
 def check(data):
@@ -101,9 +113,20 @@ console.log(JSON.stringify({species: SPECIES, careerTable: Object.keys(CAREER_TA
                 for opt in top_or(t):
                     if base(opt) not in talents:
                         problems.append(f"{c['name']} L{i + 1} talent: {t}")
+    empty_gear = []
+    for t in data.get("gear", []):
+        col0 = (t.get("cols") or [""])[0]
+        for idx, r in enumerate(t.get("rows", [])):
+            raw = str(r.get(col0, "") or "").strip()
+            cleaned = re.sub(r"^\(2H\)\s*", "", raw).rstrip("*").strip()
+            if not cleaned:
+                empty_gear.append(f"empty gear name: {t.get('title')} row {idx}")
+    problems += empty_gear
     print(f"cross-check: {len(problems)} problem(s)")
     for p in sorted(set(problems)):
         print("  ", p)
+    if empty_gear:
+        raise SystemExit("Build aborted: empty gear item name(s) detected.")
 
 
 def build_html(data, for_site=False):

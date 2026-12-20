@@ -718,6 +718,227 @@ if (!isMainThread) {
         Object.entries(fbRes).forEach(([k, v]) => {
           if (!v) failures.push(`feedback-batch-6: failed check ${k}`);
         });
+
+        // Drop 1 (P0-1..P0-5) E2E regression tests
+        const drop1Res = await w.eval(`(async () => {
+          const origConfirm = window.confirm;
+          const origAlert = window.alert;
+          const origFetch = window.fetch;
+          window.alert = () => {};
+
+          // --- P0-5: No empty gear names, idx 27 is War Hammer ---
+          const gIdx = gearIndex();
+          const p05WarHammerPresent = gIdx.every((g) => g.name && g.name.trim().length > 0) && gIdx[27]?.name === "War Hammer";
+
+          // --- P0-1: Multi-tab isolation, no duplicates across 20 edits, 10/10 cap preservation ---
+          saveRoster({ activeId: null, chars: {} });
+          appRole = "player";
+          const stA = migrateState(Object.assign(newState(), { species: "human", career: "Soldier", name: "Aldric" }));
+          rosterCreateNew(stA);
+          const idA = rosterActiveId();
+          for (let i = 0; i < 20; i++) {
+            stA.name = "Aldric " + i;
+            rosterSaveActiveState(stA);
+          }
+          const p01NoDupEdits = rosterEntries().length === 1 && rosterActiveId() === idA && loadRoster().chars[idA].name === "Aldric 19";
+
+          const stB = migrateState(Object.assign(newState(), { species: "dwarf", career: "Slayer", name: "Brunhilde" }));
+          rosterCreateNew(stB);
+          const idB = rosterActiveId();
+          // Simulate Tab A still pinned to idA while localStorage roster.activeId is idB
+          setTabActiveCharId(idA);
+          stA.name = "Aldric TabA";
+          rosterSaveActiveState(stA);
+          const afterTabSave = loadRoster();
+          const p01MultiTabIsolation = rosterEntries().length === 2
+            && afterTabSave.chars[idA]?.name === "Aldric TabA"
+            && afterTabSave.chars[idB]?.name === "Brunhilde";
+
+          // Fill roster to 10/10 and confirm create fails without replacing any character
+          while (rosterEntries().length < MAX_CHARS_PER_ACCOUNT) {
+            rosterCreateNew(migrateState(Object.assign(newState(), { species: "human", career: "Watchman", name: "Guard " + rosterEntries().length })));
+          }
+          const idsBefore10 = rosterEntries().map((e) => e.id).sort().join(",");
+          let blocked11 = false;
+          try { rosterCreateNew(newState()); } catch { blocked11 = true; }
+          const idsAfter10 = rosterEntries().map((e) => e.id).sort().join(",");
+          const p01TenCapNoReplace = blocked11 && rosterEntries().length === 10 && idsBefore10 === idsAfter10;
+
+          // --- P0-2: Numeric validation across GM & Player inputs ---
+          const numHero = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Validator", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            wealth: { pennies: 240, text: "1 GC" },
+          }));
+          const numMaxW = derive(numHero).wounds;
+          saveGmCampaigns([{
+            id: "cmp_numtest1", name: "Num Test", gmUid: "gm1", gmUids: ["gm1"], gmName: "GM",
+            inviteCode: "WFRP-NUMS-1111", memberUids: ["p1"], order: ["p1:char_num12345"],
+            createdAt: 1000, updatedAt: Date.now(),
+            party: [{ slotId: "p1:char_num12345", uid: "p1", memberUid: "p1", playerLabel: "P1", charId: "char_num12345", selectedCharId: "char_num12345", status: "synced", chars: [{ id: "char_num12345", name: "Validator", data: JSON.stringify(numHero) }] }],
+            secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_numtest1");
+          appRole = "gm";
+          gmUi.secretInputs["p1:char_num12345"] = "-5";
+          ACTIONS.gmSecretApply("p1:char_num12345|dmg");
+          const p02NegSecretDmgBlocked = getGmSecretDamage("p1:char_num12345") === 0;
+
+          gmUi.secretInputs["p1:char_num12345"] = "2.5";
+          ACTIONS.gmSecretApply("p1:char_num12345|dmg");
+          const decDmgBlocked = getGmSecretDamage("p1:char_num12345") === 0;
+
+          gmUi.secretInputs["p1:char_num12345"] = "100";
+          ACTIONS.gmSecretApply("p1:char_num12345|dmg");
+          const clampedAtZero = getGmSecretDamage("p1:char_num12345") === numMaxW;
+          gmUi.secretInputs["p1:char_num12345"] = "1";
+          ACTIONS.gmSecretApply("p1:char_num12345|heal");
+          const healFromZeroWorks = getGmSecretDamage("p1:char_num12345") === numMaxW - 1;
+          const p02HugeSecretDmgClampsNoDebt = clampedAtZero && healFromZeroWorks;
+
+          gmUi.corrInputs["p1:char_num12345"] = { amt: "-3", note: "" };
+          ACTIONS.gmCorrApply("p1:char_num12345|add");
+          const negCorrBlocked = getGmCorruptionRecord("p1:char_num12345").secretOffset === 0;
+          gmUi.corrInputs["p1:char_num12345"] = { amt: "1.7", note: "" };
+          ACTIONS.gmCorrApply("p1:char_num12345|add");
+          const decCorrBlocked = getGmCorruptionRecord("p1:char_num12345").secretOffset === 0;
+          gmUi.corrInputs["p1:char_num12345"] = { amt: "5", note: "" };
+          ACTIONS.gmCorrApply("p1:char_num12345|add");
+          gmUi.corrInputs["p1:char_num12345"] = { amt: "20", note: "" };
+          ACTIONS.gmCorrApply("p1:char_num12345|sub");
+          const corrClampedZero = getGmCorruptionRecord("p1:char_num12345").secretOffset === 0;
+          const p02NegCorrBlockedAndClamp = negCorrBlocked && decCorrBlocked && corrClampedZero;
+
+          gmUi.gearInputs["p1:char_num12345"] = { name: "Bad Enc", enc: "1.5", loc: "Carried", note: "", coinGC: "50", coinSS: "0", coinDD: "0", coinNote: "", allowDebt: false };
+          ACTIONS.gmGearAddSecret("p1:char_num12345");
+          const gmDecEncBlocked = getGmGearRecord("p1:char_num12345").adds.length === 0;
+          ACTIONS.gmGearCoinSecret("p1:char_num12345|sub");
+          const gmOverPurseBlocked = getGmGearRecord("p1:char_num12345").coins.length === 0;
+          gmUi.gearInputs["p1:char_num12345"].allowDebt = true;
+          ACTIONS.gmGearCoinSecret("p1:char_num12345|sub");
+          const gmDebtOverrideWorks = getGmGearRecord("p1:char_num12345").coins.length === 1;
+          const p02OverPurseGmBlockedAndDebtOverride = gmDecEncBlocked && gmOverPurseBlocked && gmDebtOverrideWorks;
+
+          // GM XP bounds
+          gmUi.xpAmount = "9999999";
+          gmUi.xpTarget = "all";
+          ACTIONS.gmAwardXp();
+          const gmHugeXpBlocked = JSON.parse(getActiveGmCampaign().party[0].chars[0].data).xp.total === 0;
+
+          // Player-side numeric checks
+          appRole = "player";
+          S = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(numHero))));
+          S._qGC = "50"; S._qSS = "0"; S._qDD = "0";
+          ACTIONS.quickPurse("spend");
+          const p02OverPursePlayerBlocked = purseTotal(S) === 240;
+          S._qGC = "0"; S._qSS = "2.5"; S._qDD = "0";
+          ACTIONS.quickPurse("add");
+          const p02FractionalCoinsBlocked = purseTotal(S) === 240;
+          S._xpAdd = "-50";
+          ACTIONS.addXp();
+          S._xpAdd = "25.5";
+          ACTIONS.addXp();
+          const p02XpNumericValidation = S.xp.total === 0 && gmHugeXpBlocked;
+          S._cName = "Weird Stone"; S._cEnc = "1.5"; S._cGC = ""; S._cSS = ""; S._cDD = "";
+          ACTIONS.addCustomItem();
+          const playerDecEncBlocked = S.inventory.length === 0;
+          // charOther decimal rejected via applyBind
+          const fakeInp = document.createElement("input");
+          fakeInp.dataset.bind = "charOther.WS";
+          fakeInp.dataset.num = "";
+          fakeInp.value = "1.5";
+          applyBind(fakeInp);
+          const p02DecimalsRejected = decDmgBlocked && decCorrBlocked && playerDecEncBlocked && S.charOther.WS === undefined;
+
+          // --- P0-3: Stale / deleted GM campaign ID validation ---
+          saveAuthSession({ uid: "gm1", email: "gm@test.com", displayName: "GM", idToken: "tok", refreshToken: "ref", expiresAt: Date.now() + 3600000 });
+          saveGmCampaigns([{
+            id: "cmp_ghost0001", name: "Deleted Ghost", gmUid: "gm1", gmUids: ["gm1"], gmName: "GM",
+            inviteCode: "WFRP-GHST-1111", memberUids: [], order: [], createdAt: 1000, updatedAt: 1000,
+            party: [], joinRequests: [], archives: [], secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_ghost0001");
+          window.fetch = async (url) => {
+            if (String(url).includes(":runQuery")) return { ok: true, status: 200, json: async () => [] };
+            return { ok: true, status: 200, json: async () => ({}) };
+          };
+          await syncGmCampaignsFromCloud();
+          const p03DeletedCampaignCleared = getActiveGmCampaign() === null
+            && safeSessionGet(GM_ACTIVE_CMP_KEY) === null
+            && gmHubState.verified === true
+            && gmHubState.activeInvalidated === true;
+
+          // deleteGmCampaign clears GM_ACTIVE_CMP_KEY even when deleting the last campaign
+          saveGmCampaigns([{
+            id: "cmp_last00001", name: "Last Cmp", gmUid: "gm1", gmUids: ["gm1"], gmName: "GM",
+            inviteCode: "WFRP-LAST-1111", memberUids: [], order: [], createdAt: 1000, updatedAt: 1000,
+            party: [], joinRequests: [], archives: [], secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_last00001");
+          window.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+          await deleteGmCampaign("cmp_last00001");
+          const p03DeleteLastClearsSession = safeSessionGet(GM_ACTIVE_CMP_KEY) === null && getActiveGmCampaign() === null;
+          window.fetch = origFetch;
+
+          // --- P0-4: Blank hides Magic step + Wizard prunes stale spells on career/species change ---
+          saveRoster({ activeId: null, chars: {} });
+          appRole = "player";
+          S = rosterCreateNew(newState());
+          step = "species";
+          navShowCompleted = false;
+          render();
+          const magicNavBtn = document.querySelector('#nav [data-act="go"][data-arg="magic"]');
+          const toggleDoneBtn = document.querySelector('#nav [data-act="toggleNavDone"]');
+          const p04BlankHidesMagic = !!magicNavBtn && magicNavBtn.classList.contains("step-hidden") && !toggleDoneBtn;
+
+          const makeWiz = () => migrateState(Object.assign(newState(), {
+            species: "human", career: "Wizard", name: "Merlin",
+            careerTalent: "Petty Magic", careerTalentEntry: "Petty Magic",
+            spells: ["Dart", "Light", "Magic Flame"],
+          }));
+          S = makeWiz();
+          step = "career";
+          render();
+          const magicVisibleForWiz = !document.querySelector('#nav [data-act="go"][data-arg="magic"]')?.classList.contains("step-hidden");
+          // Cancel keeps Wizard and all 3 spells
+          window.confirm = () => false;
+          ACTIONS.chooseCareer("Soldier");
+          const cancelKeptSpells = S.career === "Wizard" && S.spells.length === 3;
+          // Confirm switches to Soldier and prunes all 3 spells
+          window.confirm = () => true;
+          ACTIONS.chooseCareer("Soldier");
+          const careerChangePruned = S.career === "Soldier" && S.spells.length === 0;
+          // Species change to Dwarf also prunes all 3 spells
+          S = makeWiz();
+          ACTIONS.chooseSpecies("dwarf");
+          const speciesChangePruned = S.species === "dwarf" && S.spells.length === 0;
+          const p04WizardPrunesOnCareerChange = magicVisibleForWiz && cancelKeptSpells && careerChangePruned && speciesChangePruned;
+
+          window.confirm = origConfirm;
+          window.alert = origAlert;
+          window.fetch = origFetch;
+          return {
+            p05WarHammerPresent,
+            p01NoDupEdits,
+            p01MultiTabIsolation,
+            p01TenCapNoReplace,
+            p02NegSecretDmgBlocked,
+            p02HugeSecretDmgClampsNoDebt,
+            p02NegCorrBlockedAndClamp,
+            p02OverPursePlayerBlocked,
+            p02OverPurseGmBlockedAndDebtOverride,
+            p02FractionalCoinsBlocked,
+            p02XpNumericValidation,
+            p02DecimalsRejected,
+            p03DeletedCampaignCleared,
+            p03DeleteLastClearsSession,
+            p04BlankHidesMagic,
+            p04WizardPrunesOnCareerChange,
+          };
+        })()`);
+        Object.entries(drop1Res).forEach(([k, v]) => {
+          if (!v) failures.push(`drop1-p0: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

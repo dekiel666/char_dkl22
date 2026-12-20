@@ -33,6 +33,8 @@ const GOOGLE_WEB_CLIENT_ID = "259916370635-9vo4pue9pijunl7pcl5cgtdpuke5e1lk.apps
 const AUTH_KEY = "dkl-auth-v1";
 const OAUTH_PENDING_KEY = "dkl-oauth-pending-v1";
 const ROSTER_KEY = "dkl-roster-v1";
+const TAB_ACTIVE_CHAR_KEY = "dkl-tab-char-v1";
+const ROSTER_CHANNEL_NAME = "dkl-char-sync";
 const JOINED_CMPS_KEY = "dkl-joined-cmps-v1";
 const PENDING_JOINS_KEY = "dkl-pending-joins-v1";
 const ANON_FB_KEY = "dkl-anon-fb-v1";
@@ -49,7 +51,7 @@ const FIRESTORE_ROOT = `https://firestore.googleapis.com/v1/projects/${FIREBASE_
 const IDTOOLKIT_ROOT = "https://identitytoolkit.googleapis.com/v1";
 const SECURETOKEN_URL = `https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`;
 
-let gmHubState = { status: "idle", lastSync: null, error: "" };
+let gmHubState = { status: "idle", lastSync: null, error: "", verified: false, activeInvalidated: false };
 const gmSecretPushTimers = Object.create(null);
 
 let syncState = {
@@ -60,8 +62,11 @@ let syncState = {
   inviteInput: "",
   joinNote: "",
 };
-let syncPushTimer = null;
+const syncPushTimers = Object.create(null);
+let syncInFlightPromise = null;
 let nativeGooglePending = null;
+let tabActiveCharId = null;
+let lastKnownActiveUpdatedAt = 0;
 
 const memLocal = Object.create(null);
 const memSession = Object.create(null);
@@ -547,7 +552,7 @@ if (typeof window !== "undefined") {
 }
 
 function authSignOut() {
-  if (syncPushTimer) { clearTimeout(syncPushTimer); syncPushTimer = null; }
+  Object.keys(syncPushTimers).forEach((k) => { clearTimeout(syncPushTimers[k]); delete syncPushTimers[k]; });
   Object.keys(gmSecretPushTimers).forEach((k) => { clearTimeout(gmSecretPushTimers[k]); delete gmSecretPushTimers[k]; });
   saveAuthSession(null);
   safeLocalRemove(GM_CAMPAIGNS_KEY);
@@ -557,7 +562,7 @@ function authSignOut() {
   syncState.status = "idle";
   syncState.message = "";
   syncState.lastSync = null;
-  gmHubState = { status: "idle", lastSync: null, error: "" };
+  gmHubState = { status: "idle", lastSync: null, error: "", verified: false, activeInvalidated: false };
 }
 
 async function authDeleteAccount() {
@@ -582,7 +587,73 @@ async function authDeleteAccount() {
   return true;
 }
 
-/* ---------- Local Character Roster ---------- */
+/* ---------- Local Character Roster (Per-Tab Isolated + Cross-Tab Aware) ---------- */
+const TAB_INSTANCE_ID = randomId("tab_", 8);
+tabActiveCharId = safeSessionGet(TAB_ACTIVE_CHAR_KEY) || null;
+
+let rosterBroadcastChannel = null;
+try {
+  if (typeof window !== "undefined" && typeof window.BroadcastChannel === "function") {
+    rosterBroadcastChannel = new window.BroadcastChannel(ROSTER_CHANNEL_NAME);
+    if (typeof rosterBroadcastChannel.unref === "function") rosterBroadcastChannel.unref();
+    rosterBroadcastChannel.onmessage = (ev) => {
+      const msg = ev?.data;
+      if (!msg || msg.tabId === TAB_INSTANCE_ID) return;
+      const curId = tabActiveCharId;
+      const sameChar = !!(curId && msg.charId && msg.charId === curId);
+      if (sameChar && msg.type === "char-updated" && msg.updatedAt && msg.updatedAt <= lastKnownActiveUpdatedAt) return;
+      if (typeof window !== "undefined" && typeof window.__onCrossTabRosterChange === "function") {
+        window.__onCrossTabRosterChange({ type: msg.type || "roster-changed", charId: msg.charId || "", sameChar, updatedAt: msg.updatedAt || 0 });
+      }
+    };
+  }
+} catch { rosterBroadcastChannel = null; }
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (ev) => {
+    if (!ev || ev.key !== ROSTER_KEY || !ev.newValue) return;
+    try {
+      const next = JSON.parse(ev.newValue);
+      if (!next || !next.chars) return;
+      const curId = tabActiveCharId;
+      if (!curId) return;
+      const entry = next.chars[curId];
+      if (!entry || entry.deleted) {
+        if (typeof window.__onCrossTabRosterChange === "function") {
+          window.__onCrossTabRosterChange({ type: "char-deleted", charId: curId, sameChar: true, updatedAt: Date.now() });
+        }
+      } else if ((entry.updatedAt || 0) > lastKnownActiveUpdatedAt) {
+        lastKnownActiveUpdatedAt = entry.updatedAt || 0;
+        if (typeof window.__onCrossTabRosterChange === "function") {
+          window.__onCrossTabRosterChange({ type: "char-updated", charId: curId, sameChar: true, updatedAt: entry.updatedAt || 0 });
+        }
+      } else if (typeof window.__onCrossTabRosterChange === "function") {
+        window.__onCrossTabRosterChange({ type: "roster-changed", charId: "", sameChar: false, updatedAt: 0 });
+      }
+    } catch { /* ignore malformed cross-tab storage */ }
+  });
+}
+
+function broadcastRosterEvent(type, charId = "", updatedAt = Date.now()) {
+  if (!rosterBroadcastChannel) return;
+  try {
+    rosterBroadcastChannel.postMessage({ type, tabId: TAB_INSTANCE_ID, charId, updatedAt });
+  } catch { /* ignore closed/unsupported channel */ }
+}
+
+function setTabActiveCharId(id, { updateDefault = false } = {}) {
+  tabActiveCharId = id || null;
+  if (tabActiveCharId) safeSessionSet(TAB_ACTIVE_CHAR_KEY, tabActiveCharId);
+  else safeSessionRemove(TAB_ACTIVE_CHAR_KEY);
+  if (updateDefault && tabActiveCharId) {
+    const roster = loadRoster();
+    if (roster.chars[tabActiveCharId] && !roster.chars[tabActiveCharId].deleted) {
+      roster.activeId = tabActiveCharId;
+      saveRoster(roster);
+    }
+  }
+}
+
 function charSummaryFromState(st) {
   const spName = st.species && SPECIES[st.species] ? SPECIES[st.species].short : (st.species || "");
   return {
@@ -602,26 +673,47 @@ function loadRoster() {
 
 function saveRoster(roster) {
   safeLocalSet(ROSTER_KEY, JSON.stringify(roster));
+  if (tabActiveCharId && (!roster?.chars?.[tabActiveCharId] || roster.chars[tabActiveCharId].deleted)) {
+    const fallback = (roster?.activeId && roster?.chars?.[roster.activeId] && !roster.chars[roster.activeId].deleted)
+      ? roster.activeId
+      : null;
+    tabActiveCharId = fallback;
+    if (fallback) safeSessionSet(TAB_ACTIVE_CHAR_KEY, fallback);
+    else safeSessionRemove(TAB_ACTIVE_CHAR_KEY);
+  }
 }
 
 function ensureRosterInitialized(initialState) {
   const roster = loadRoster();
+  if (tabActiveCharId && roster.chars[tabActiveCharId] && !roster.chars[tabActiveCharId].deleted) {
+    lastKnownActiveUpdatedAt = roster.chars[tabActiveCharId].updatedAt || lastKnownActiveUpdatedAt;
+    return roster;
+  }
   const active = roster.activeId && roster.chars[roster.activeId];
-  if (active && !active.deleted) return roster;
+  if (active && !active.deleted) {
+    setTabActiveCharId(active.id);
+    lastKnownActiveUpdatedAt = active.updatedAt || 0;
+    return roster;
+  }
   const existing = Object.values(roster.chars).find((c) => !c.deleted);
   if (existing) {
     roster.activeId = existing.id;
+    setTabActiveCharId(existing.id);
+    lastKnownActiveUpdatedAt = existing.updatedAt || 0;
     saveRoster(roster);
     return roster;
   }
   const id = randomId("ch_", 12);
   const st = initialState || newState();
   const sum = charSummaryFromState(st);
+  const now = Date.now();
   roster.activeId = id;
   roster.chars[id] = {
-    id, ...sum, campaignId: "", updatedAt: Date.now(), dirty: false, deleted: false,
+    id, ...sum, campaignId: "", updatedAt: now, dirty: false, deleted: false,
     data: JSON.stringify(st),
   };
+  setTabActiveCharId(id);
+  lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
   return roster;
 }
@@ -642,21 +734,43 @@ function rosterLimitError() {
 }
 
 function rosterActiveId() {
-  return loadRoster().activeId;
+  const roster = loadRoster();
+  if (tabActiveCharId && roster.chars[tabActiveCharId] && !roster.chars[tabActiveCharId].deleted) {
+    return tabActiveCharId;
+  }
+  if (roster.activeId && roster.chars[roster.activeId] && !roster.chars[roster.activeId].deleted) {
+    setTabActiveCharId(roster.activeId);
+    return roster.activeId;
+  }
+  const first = Object.values(roster.chars).find((c) => !c.deleted);
+  if (first) {
+    setTabActiveCharId(first.id);
+    return first.id;
+  }
+  return null;
 }
 
 function rosterSaveActiveState(st, { markDirty = true } = {}) {
-  const roster = ensureRosterInitialized(st);
-  const id = roster.activeId;
+  ensureRosterInitialized(st);
+  const id = rosterActiveId();
+  if (!id) return;
+  // Re-read fresh roster from storage so sibling tabs' characters are never clobbered
+  const roster = loadRoster();
   const json = JSON.stringify(st);
   const prev = roster.chars[id];
   if (prev && prev.data === json && !prev.deleted) return;
   const sum = charSummaryFromState(st);
+  const now = Date.now();
   roster.chars[id] = {
     id, ...sum, campaignId: prev?.campaignId || "",
-    updatedAt: Date.now(), dirty: markDirty, deleted: false, data: json,
+    updatedAt: now, dirty: markDirty, deleted: false, data: json,
   };
+  if (!roster.activeId || !roster.chars[roster.activeId] || roster.chars[roster.activeId].deleted) {
+    roster.activeId = id;
+  }
+  lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
+  broadcastRosterEvent("char-updated", id, now);
   if (markDirty && isSignedIn()) scheduleCloudPush(id);
 }
 
@@ -679,11 +793,14 @@ function rosterSaveEntryById(id, st, { markDirty = true, pushNow = false } = {})
   const prev = roster.chars[id];
   const json = JSON.stringify(st);
   const sum = charSummaryFromState(st);
+  const now = Date.now();
   roster.chars[id] = {
     id, ...sum, campaignId: prev.campaignId || "",
-    updatedAt: Date.now(), dirty: markDirty, deleted: false, data: json,
+    updatedAt: now, dirty: markDirty, deleted: false, data: json,
   };
+  if (id === tabActiveCharId) lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
+  broadcastRosterEvent("char-updated", id, now);
   if (markDirty && isSignedIn()) {
     if (pushNow) pushSingleUserChar(id);
     else scheduleCloudPush(id);
@@ -770,11 +887,15 @@ function rosterUpsertImported(stateObj, { mode = "new", targetId = null, sourceI
     if (existingNames.has(st.name.toLowerCase())) st.name = `${st.name} (Imported)`;
   }
   const sum = charSummaryFromState(st);
+  const now = Date.now();
   roster.activeId = id;
   roster.chars[id] = {
-    id, ...sum, campaignId: prevCampaignId, updatedAt: Date.now(), dirty: true, deleted: false, data: JSON.stringify(st),
+    id, ...sum, campaignId: prevCampaignId, updatedAt: now, dirty: true, deleted: false, data: JSON.stringify(st),
   };
+  setTabActiveCharId(id);
+  lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
+  broadcastRosterEvent("roster-changed", id, now);
   if (isSignedIn()) pushSingleUserChar(id);
   return { id, state: st };
 }
@@ -784,6 +905,8 @@ function rosterLoadStateById(id) {
   const entry = roster.chars[id];
   if (!entry || entry.deleted) return null;
   roster.activeId = id;
+  setTabActiveCharId(id);
+  lastKnownActiveUpdatedAt = entry.updatedAt || 0;
   saveRoster(roster);
   try {
     const st = Object.assign(newState(), JSON.parse(entry.data));
@@ -803,11 +926,15 @@ function rosterCreateNew(stateObj, { ignoreLimit = false } = {}) {
   const id = randomId("ch_", 12);
   const st = stateObj || newState();
   const sum = charSummaryFromState(st);
+  const now = Date.now();
   roster.activeId = id;
   roster.chars[id] = {
-    id, ...sum, campaignId: "", updatedAt: Date.now(), dirty: true, deleted: false, data: JSON.stringify(st),
+    id, ...sum, campaignId: "", updatedAt: now, dirty: true, deleted: false, data: JSON.stringify(st),
   };
+  setTabActiveCharId(id);
+  lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
+  broadcastRosterEvent("roster-changed", id, now);
   if (isSignedIn()) scheduleCloudPush(id);
   return st;
 }
@@ -832,25 +959,30 @@ function rosterDeleteById(id) {
   const roster = loadRoster();
   const entry = roster.chars[id];
   if (!entry) return null;
+  const now = Date.now();
   if (isSignedIn()) {
     entry.deleted = true;
     entry.dirty = true;
-    entry.updatedAt = Date.now();
+    entry.updatedAt = now;
   } else {
     delete roster.chars[id];
   }
   const remaining = Object.values(roster.chars)
     .filter((c) => !c.deleted)
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const wasThisTab = tabActiveCharId === id || (!tabActiveCharId && roster.activeId === id);
   let nextState;
   if (remaining.length) {
-    roster.activeId = remaining[0].id;
+    if (roster.activeId === id) roster.activeId = remaining[0].id;
     saveRoster(roster);
-    nextState = rosterLoadStateById(remaining[0].id);
+    const targetId = wasThisTab ? remaining[0].id : (tabActiveCharId || remaining[0].id);
+    nextState = rosterLoadStateById(targetId);
   } else {
+    roster.activeId = null;
     saveRoster(roster);
     nextState = rosterCreateNew(newState());
   }
+  broadcastRosterEvent("char-deleted", id, now);
   if (isSignedIn()) pushSingleUserChar(id);
   return nextState;
 }
@@ -1244,11 +1376,14 @@ async function runCampaignsQuery(fieldPath, uid) {
 
 /* ---------- Authenticated Player Cloud Sync ---------- */
 function scheduleCloudPush(charId) {
-  if (syncPushTimer) clearTimeout(syncPushTimer);
-  syncPushTimer = setTimeout(() => {
-    syncPushTimer = null;
+  if (!charId) return;
+  if (syncPushTimers[charId]) clearTimeout(syncPushTimers[charId]);
+  const t = setTimeout(() => {
+    delete syncPushTimers[charId];
     if (isSignedIn()) pushSingleUserChar(charId);
   }, 1500);
+  if (t && typeof t.unref === "function") t.unref();
+  syncPushTimers[charId] = t;
 }
 
 async function pushSingleUserChar(charId) {
@@ -1313,79 +1448,99 @@ async function pushSingleUserChar(charId) {
 async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
   const user = getAuthUser();
   if (!user || typeof fetch !== "function") return;
-  syncState.status = "syncing";
-  syncState.message = "";
-  updateSyncUiOnly();
-  try {
-    const listUrl = `${userCharsBaseUrl(user.uid)}?pageSize=50&key=${FIREBASE_API_KEY}`;
-    const res = await authFetch(listUrl);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const body = await res.json();
-    const remoteDocs = (body.documents || []).map(fromUserCharDoc).filter(Boolean);
-    const remoteById = new Map(remoteDocs.map((d) => [d.id, d]));
-
-    const roster = loadRoster();
-    let activeChanged = false;
-    let anyChanged = false;
-    const toPush = [];
-
-    remoteById.forEach((rem, id) => {
-      const loc = roster.chars[id];
-      if (!loc) {
-        roster.chars[id] = rem;
-        anyChanged = true;
-      } else if (loc.deleted) {
-        toPush.push(id);
-      } else if (rem.updatedAt > (loc.updatedAt || 0)) {
-        roster.chars[id] = rem;
-        anyChanged = true;
-        if (roster.activeId === id) activeChanged = true;
-      } else if ((loc.updatedAt || 0) > rem.updatedAt || loc.dirty) {
-        toPush.push(id);
-      }
-    });
-
-    Object.values(roster.chars).forEach((loc) => {
-      if (!remoteById.has(loc.id)) {
-        if (loc.deleted) delete roster.chars[loc.id];
-        else toPush.push(loc.id);
-      }
-    });
-
-    const activeEntry = roster.chars[roster.activeId];
-    if (activeEntry && !activeEntry.species && !activeEntry.career && !activeEntry.name && remoteDocs.length) {
-      const newestRemote = remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
-      if (newestRemote && newestRemote.id !== roster.activeId) {
-        delete roster.chars[roster.activeId];
-        roster.activeId = newestRemote.id;
-        activeChanged = true;
-      }
-    }
-
-    saveRoster(roster);
-
-    const uniquePush = [...new Set(toPush)];
-    for (const id of uniquePush) {
-      await pushSingleUserChar(id);
-    }
-
-    await syncPlayerCampaigns().catch(() => {});
-
-    syncState.status = "synced";
-    syncState.lastSync = Date.now();
+  if (syncInFlightPromise) return syncInFlightPromise;
+  syncInFlightPromise = (async () => {
+    syncState.status = "syncing";
     syncState.message = "";
+    updateSyncUiOnly();
+    try {
+      const listUrl = `${userCharsBaseUrl(user.uid)}?pageSize=50&key=${FIREBASE_API_KEY}`;
+      const res = await authFetch(listUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = await res.json();
+      const remoteDocs = (body.documents || []).map(fromUserCharDoc).filter(Boolean);
+      const remoteById = new Map(remoteDocs.map((d) => [d.id, d]));
 
-    if (activeChanged && typeof onActiveUpdated === "function") {
-      const updated = rosterLoadStateById(loadRoster().activeId);
-      if (updated) onActiveUpdated(updated);
-    } else if (anyChanged && typeof onAnyUpdated === "function") {
-      onAnyUpdated();
+      // Re-read fresh roster AFTER async fetch so concurrent tab edits are preserved
+      const roster = loadRoster();
+      const activeId = (tabActiveCharId && roster.chars[tabActiveCharId] && !roster.chars[tabActiveCharId].deleted)
+        ? tabActiveCharId
+        : roster.activeId;
+      let activeChanged = false;
+      let anyChanged = false;
+      const toPush = [];
+
+      remoteById.forEach((rem, id) => {
+        const loc = roster.chars[id];
+        if (!loc) {
+          roster.chars[id] = rem;
+          anyChanged = true;
+        } else if (loc.deleted) {
+          toPush.push(id);
+        } else if (rem.updatedAt > (loc.updatedAt || 0)) {
+          roster.chars[id] = rem;
+          anyChanged = true;
+          if (activeId === id) {
+            activeChanged = true;
+            lastKnownActiveUpdatedAt = rem.updatedAt || lastKnownActiveUpdatedAt;
+          }
+        } else if ((loc.updatedAt || 0) > rem.updatedAt || loc.dirty) {
+          toPush.push(id);
+        }
+      });
+
+      Object.values(roster.chars).forEach((loc) => {
+        if (!remoteById.has(loc.id)) {
+          if (loc.deleted) delete roster.chars[loc.id];
+          else toPush.push(loc.id);
+        }
+      });
+
+      // Only replace an untouched boot placeholder (never replace a user-created or dirty character)
+      const activeEntry = activeId ? roster.chars[activeId] : null;
+      if (activeEntry && !activeEntry.dirty && !activeEntry.species && !activeEntry.career && !activeEntry.name && remoteDocs.length) {
+        const newestRemote = remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        if (newestRemote && newestRemote.id !== activeId) {
+          delete roster.chars[activeId];
+          const idx = toPush.indexOf(activeId);
+          if (idx >= 0) toPush.splice(idx, 1);
+          roster.activeId = newestRemote.id;
+          setTabActiveCharId(newestRemote.id);
+          lastKnownActiveUpdatedAt = newestRemote.updatedAt || 0;
+          activeChanged = true;
+        }
+      }
+
+      saveRoster(roster);
+
+      const uniquePush = [...new Set(toPush)].filter((id) => !!roster.chars[id]);
+      for (const id of uniquePush) {
+        await pushSingleUserChar(id);
+      }
+
+      await syncPlayerCampaigns().catch(() => {});
+
+      syncState.status = "synced";
+      syncState.lastSync = Date.now();
+      syncState.message = "";
+
+      if (activeChanged && typeof onActiveUpdated === "function") {
+        const updated = rosterLoadStateById(rosterActiveId());
+        if (updated) onActiveUpdated(updated);
+      } else if (anyChanged && typeof onAnyUpdated === "function") {
+        onAnyUpdated();
+      }
+    } catch (err) {
+      syncState.status = navigator.onLine === false ? "offline" : "error";
+      syncState.message = navigator.onLine === false ? "Offline — saved locally" : `Sync error (${err.message || err})`;
     }
-  } catch (err) {
-    syncState.status = navigator.onLine === false ? "offline" : "error";
-    syncState.message = navigator.onLine === false ? "Offline — saved locally" : `Sync error (${err.message || err})`;
+    updateSyncUiOnly();
+  })();
+  try {
+    return await syncInFlightPromise;
+  } finally {
+    syncInFlightPromise = null;
   }
-  updateSyncUiOnly();
 }
 
 /* ---------- Live Read-Only Character View Sharing (/shares/{shareId}) ---------- */
@@ -1539,7 +1694,7 @@ function releaseLocalRosterCharFromCampaign(charId) {
   entry.updatedAt = Date.now();
   entry.dirty = true;
   saveRoster(roster);
-  if (roster.activeId === charId) {
+  if (rosterActiveId() === charId) {
     safeLocalSet("dkl-character-v1", entry.data);
     if (typeof window !== "undefined" && typeof window.__onLocalRosterActiveUpdated === "function") {
       window.__onLocalRosterActiveUpdated(charId, entry.data);
@@ -2057,6 +2212,7 @@ function getActiveGmCampaignId() {
   const id = safeSessionGet(GM_ACTIVE_CMP_KEY) || null;
   const list = loadGmCampaigns();
   if (id && list.some((c) => c.id === id)) return id;
+  if (id) safeSessionRemove(GM_ACTIVE_CMP_KEY);
   if (list.length) {
     safeSessionSet(GM_ACTIVE_CMP_KEY, list[0].id);
     return list[0].id;
@@ -2268,6 +2424,8 @@ async function syncGmCampaignsFromCloud() {
   if (!user || typeof fetch !== "function") return false;
   gmHubState.status = "syncing";
   gmHubState.error = "";
+  gmHubState.activeInvalidated = false;
+  const prevActiveId = safeSessionGet(GM_ACTIVE_CMP_KEY) || null;
   try {
     const remoteCmps = await runCampaignsQuery("gmUids", user.uid);
     const prevList = loadGmCampaigns();
@@ -2290,7 +2448,16 @@ async function syncGmCampaignsFromCloud() {
     nextList.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
     saveGmCampaigns(nextList);
 
-    const active = getActiveGmCampaign();
+    const prevStillExists = !!prevActiveId && nextList.some((c) => c.id === prevActiveId);
+    const activeInvalidated = !!prevActiveId && !prevStillExists;
+    if (activeInvalidated) {
+      setActiveGmCampaignId(nextList.length === 1 ? nextList[0].id : null);
+    } else if (!prevActiveId && nextList.length === 1) {
+      setActiveGmCampaignId(nextList[0].id);
+    }
+    gmHubState.activeInvalidated = activeInvalidated;
+
+    const active = (activeInvalidated && nextList.length !== 1) ? null : getActiveGmCampaign();
     if (active) {
       const [joinRequests, archivesInitial] = await Promise.all([
         fetchCampaignJoinRequests(active.id),
@@ -2305,6 +2472,7 @@ async function syncGmCampaignsFromCloud() {
       }, { syncSecrets: false });
     }
     gmHubState.status = "synced";
+    gmHubState.verified = true;
     gmHubState.lastSync = Date.now();
     gmHubState.error = "";
     return true;
@@ -2475,10 +2643,11 @@ async function deleteGmCampaign(campaignId) {
     const res = await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}?key=${FIREBASE_API_KEY}`, { method: "DELETE" });
     if (!res.ok && res.status !== 404) throw new Error(`Failed to delete campaign (HTTP ${res.status})`);
   }
+  const prevActive = safeSessionGet(GM_ACTIVE_CMP_KEY) || null;
   const next = list.filter((c) => c.id !== campaignId);
   saveGmCampaigns(next);
-  if (getActiveGmCampaignId() === campaignId) {
-    setActiveGmCampaignId(next.length ? next[0].id : null);
+  if (prevActive === campaignId || !prevActive || !next.some((c) => c.id === prevActive)) {
+    setActiveGmCampaignId(next.length === 1 ? next[0].id : null);
   }
 }
 
@@ -2594,6 +2763,17 @@ async function gmSyncAllVaults() {
   try {
     // Refresh campaign doc (for updated memberUids/order) + secrets + members + characters
     const cRes = await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}?key=${FIREBASE_API_KEY}`);
+    if (cRes.status === 404 || cRes.status === 403) {
+      const nextList = loadGmCampaigns().filter((c) => c.id !== cmp.id);
+      saveGmCampaigns(nextList);
+      setActiveGmCampaignId(nextList.length === 1 ? nextList[0].id : null);
+      gmHubState.activeInvalidated = true;
+      gmHubState.verified = true;
+      gmHubState.status = "synced";
+      gmHubState.lastSync = Date.now();
+      gmHubState.error = "";
+      return true;
+    }
     if (cRes.ok) {
       const fresh = fromCampaignDoc(await cRes.json());
       if (fresh) {
