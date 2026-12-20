@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "python build.py",
-    "test": "node test_ui.js && node test_export.js"
+    "test": "node test_engine.js && node test_ui.js && node test_export.js"
   },
   "devDependencies": {
     "exceljs": "^4.4.0",

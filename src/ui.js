@@ -6,7 +6,7 @@
    resolvedCareerSkills, creationSkillAdv,
    isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
-   ownedStorageLocations, containerStorageLabel, migrateState, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
+   ownedStorageLocations, containerStorageLabel, migrateState, isSafePortraitDataUrl, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
    spellsOfLore, findSpell, findMiracle, skillMatchesEntry,
@@ -14,7 +14,7 @@
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
    rosterCreateNew, rosterDuplicateById, rosterDeleteById,
    validateCharacterJson, findImportMatch, rosterUpsertImported, getGmSecretDamage, setGmSecretDamage,
-   getGmHiddenTalents, toggleGmHiddenTalent, getGmCorruptionRecord, updateGmCorruptionRecord,
+   getGmHiddenTalents, toggleGmHiddenTalent, getGmCorruptionRecord, updateGmCorruptionRecord, getGmGearRecord, updateGmGearRecord,
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, getActiveGmCampaignId, setActiveGmCampaignId, isGmUnlocked,
    createGmCampaign, regenerateGmInviteCode, deleteGmCampaign,
    gmHubState, syncGmCampaignsFromCloud,
@@ -25,8 +25,9 @@
    getAuthUser, isSignedIn, hasNativeGoogleSignIn, isLegacyAndroidWebView, canUseWebGoogleSignIn,
    authSignUpEmail, authSignInEmail, authSendPasswordReset, authStartGoogleSignIn,
    authHandleOAuthCallbackOnBoot, authSignOut, authDeleteAccount,
-   syncAccountNow, importFromLegacyVault, loadPlayerJoinedCampaigns,
-   playerJoinCampaign, playerToggleCampaignChar, playerLeaveCampaign */
+   syncAccountNow, loadPlayerJoinedCampaigns,
+   playerJoinCampaign, playerToggleCampaignChar, playerLeaveCampaign,
+   publishCharacterShare, revokeCharacterShare, fetchCharacterShare, buildShareUrl, getShareIdFromLocation */
 
 const STORE_KEY = "dkl-character-v1";
 const STEP_KEY = "dkl-step";
@@ -59,15 +60,16 @@ const WH_ICONS = {
   moon: `<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>`,
   portrait: `<circle cx="12" cy="8.5" r="3.8"/><path d="M5 20c.8-4 3.5-6.2 7-6.2s6.2 2.2 7 6.2"/>`,
   camera: `<path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5V10A1.5 1.5 0 0 1 4 8.5z"/><circle cx="12" cy="14" r="3.2"/>`,
+  share: `<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.3 10.8l7.4-4.1M8.3 13.2l7.4 4.1"/>`,
 };
 function ico(name, cls = "") {
   const path = WH_ICONS[name] || "";
   return `<svg class="wh-ico${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 }
 function renderPortraitThumb(st, sizeCls = "md", { editable = false } = {}) {
-  const src = st && typeof st.portrait === "string" && st.portrait.startsWith("data:image/") ? st.portrait : "";
+  const src = st && isSafePortraitDataUrl(st.portrait) ? st.portrait : "";
   const inner = src
-    ? `<img src="${src}" alt="${esc(st.name || "Character")} portrait" class="portrait-img">`
+    ? `<img src="${esc(src)}" alt="${esc(st.name || "Character")} portrait" class="portrait-img">`
     : `<span class="portrait-empty">${ico("portrait", "lg")}</span>`;
   if (editable) {
     return `<button type="button" class="portrait-frame ${sizeCls} editable${src ? "" : " is-empty"}" data-act="uploadPortrait" title="${src ? "Change portrait" : "Upload portrait"}" aria-label="${src ? "Change character portrait" : "Upload character portrait"}">${inner}<span class="portrait-cam no-print">${ico("camera")}</span></button>`;
@@ -143,6 +145,7 @@ let gmUi = {
   xpTarget: "all",
   secretInputs: {},
   corrInputs: {},
+  gearInputs: {},
   singleXpInputs: {},
   fateNotes: {},
   inspectSlotId: null,
@@ -165,6 +168,8 @@ let devUi = {
   feedback: { items: [], filter: "open", loading: false, loaded: false, error: "" },
 };
 let feedbackUi = { open: false, kind: "bug", title: "", details: "", author: "", busy: false, error: "" };
+let shareUi = { open: false, source: "player", slotId: "", charId: "", name: "", shareId: "", shareOwnerUid: "", busy: false, error: "" };
+let sharedView = { shareId: typeof getShareIdFromLocation === "function" ? getShareIdFromLocation() : "", loading: false, error: "", record: null };
 let charAssignUi = { pickIdx: null, swapCh: null };
 let toastState = { msg: "", kind: "info", timer: null };
 let gmPollTimer = null;
@@ -253,6 +258,48 @@ function renderModalIntoDom() {
           ${btn("submitFeedback", feedbackUi.busy ? "Sending…" : "Send Feedback", "", "primary", feedbackUi.busy)}
           ${btn("closeFeedback", "Cancel", "", "", feedbackUi.busy)}
         </div>
+      </div>
+    </div>`;
+    return;
+  }
+  if (shareUi.open) {
+    const user = getAuthUser();
+    const hasLink = !!shareUi.shareId;
+    const shareUrl = hasLink ? buildShareUrl(shareUi.shareId) : "";
+    const isOwner = !!(user && shareUi.shareOwnerUid && shareUi.shareOwnerUid === user.uid);
+    const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+    const bodyHtml = !user
+      ? `<p class="small">Sign in to your Firebase account to publish a live read-only Character Sheet link.</p>
+         <div class="modal-actions">
+           ${btn("shareOpenSignIn", "Sign In", "", "primary")}
+           ${btn("closeShareModal", "Close", "")}
+         </div>`
+      : hasLink
+        ? `<p class="small">Anyone with this link can view a <b>read-only</b> Character Sheet for <b>${esc(shareUi.name || "Unnamed")}</b> (no sign-in needed).${isOwner ? " Live updates sync automatically when you edit this character." : ""}</p>
+           ${shareUi.error ? `<p class="warn small" style="margin:0">${esc(shareUi.error)}</p>` : ""}
+           <div class="share-url-row">
+             <input type="text" class="share-url-in" value="${esc(shareUrl)}" readonly aria-label="Read-only character share URL">
+             ${btn("shareCopyUrl", "Copy Link", "", "sm primary", shareUi.busy)}
+           </div>
+           <div class="modal-actions">
+             ${canNativeShare ? btn("shareNativeUrl", `${ico("share")} Share…`, "", "sm", shareUi.busy) : ""}
+             ${isOwner ? btn("sharePublish", shareUi.busy ? "Updating…" : "↻ Update Snapshot", "", "sm", shareUi.busy) : btn("sharePublishNew", shareUi.busy ? "Creating…" : "Create My Own Link", "", "sm", shareUi.busy)}
+             ${isOwner ? btn("shareRevoke", shareUi.busy ? "Revoking…" : "Revoke Link", "", "sm", shareUi.busy) : ""}
+             ${btn("closeShareModal", "Done", "", "sm", shareUi.busy)}
+           </div>`
+        : `<p class="small">Publish a private, <b>read-only</b> Character Sheet link for <b>${esc(shareUi.name || "Unnamed")}</b>. Anyone with the link can view it without signing in, and you can revoke access anytime.</p>
+           ${shareUi.error ? `<p class="warn small" style="margin:0">${esc(shareUi.error)}</p>` : ""}
+           <div class="modal-actions">
+             ${btn("sharePublish", shareUi.busy ? "Creating…" : `${ico("share")} Create Live Share Link`, "", "primary", shareUi.busy)}
+             ${btn("closeShareModal", "Cancel", "", "", shareUi.busy)}
+           </div>`;
+    el.innerHTML = `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Share Character View">
+      <div class="modal-card fb-modal-card">
+        <div class="fb-modal-head">
+          <h3>${ico("share")} Share Character View</h3>
+          <button type="button" class="btn sm" data-act="closeShareModal" aria-label="Close">×</button>
+        </div>
+        ${bodyHtml}
       </div>
     </div>`;
     return;
@@ -1226,39 +1273,16 @@ function viewGear() {
         ${btn("shopToggleCustom", "Cancel", "", "sm")}
       </div>
     </div>` : "";
-    const invRows = items.length ? items.map((it) => {
-      const note = itemNoteOf(S, it.key);
-      const editingNote = shopFilter.noteKey === it.key;
-      return `<div class="gear-inv-row">
-        <div class="gear-inv-top">
-          <div class="gear-inv-info">
-            <div class="gear-inv-name">
-              <b>${esc(it.name)}</b>
-              <span class="shop-stat">Enc ${itemEnc(it)}</span>
-              <span class="tag">${esc(it.source)}</span>
-            </div>
-            ${!editingNote && note ? `<button type="button" class="gear-note-preview" data-act="gearToggleNote" data-arg="${esc(it.key)}" title="Edit note">✎ ${esc(note)}</button>` : ""}
-          </div>
-          <div class="gear-inv-ctl">
-            ${storageSelect(it, storageLocs)}
-            <button type="button" class="btn sm${editingNote || note ? " active" : ""}" data-act="gearToggleNote" data-arg="${esc(it.key)}" title="${note ? "Edit note" : "Add note"}">✎</button>
-            ${gearItemActions(it)}
-          </div>
-        </div>
-        ${editingNote ? `<div class="gear-note-edit">
-          <input type="text" class="item-note-in" data-item-note="${esc(it.key)}" value="${esc(note)}" placeholder="Note (e.g. silvered, damaged, gifted)…">
-          ${btn("gearToggleNote", "Done", it.key, "sm")}
-        </div>` : ""}
-      </div>`;
-    }).join("") : `<div class="box"><p class="small muted">No gear yet. Switch to <b>${ico("market")} Market</b> to buy or loot equipment, or add a custom item.</p></div>`;
     const discardLog = discardedGearPanel();
+    const gearWorkspace = items.length
+      ? trappingsSheetBlock(S, items, total, D.enc, containers, { readonly: false, mode: "gear" })
+      : `<div class="box"><p class="small muted">No gear yet. Switch to <b>${ico("market")} Market</b> to buy or loot equipment, or add a custom item.</p></div>`;
     panel = `<div class="gear-owned-head">
-      <span class="small muted"><b>Worn</b> gives −1 Enc on armour &amp; bags · tap <b>✎</b> to add a note.</span>
+      <span class="small muted">Organized just like your Character Sheet: <b>Worn</b> (−1 Enc), <b>Carried</b>, and <b>Containers</b> · tap <b>✎</b> to add a note.</span>
       ${btn("shopToggleCustom", shopFilter.customOpen ? "× Close Custom" : "+ Custom Item", "", shopFilter.customOpen ? "sm" : "sm primary")}
     </div>
     ${customDrawer}
-    <div class="gear-inv-list">${invRows}</div>
-    ${containerPanels(containers)}
+    <div class="gear-sheet-mirror">${gearWorkspace}</div>
     ${discardLog ? `<details class="box gear-discard-box"><summary class="small"><b>Discarded gear log</b> (${S.discardedLog.length})</summary><div style="margin-top:8px">${discardLog}</div></details>` : ""}`;
   } else {
     const mode = shopFilter.cashMode === "loss" ? "loss" : "add";
@@ -1528,24 +1552,69 @@ function trappingEncBarHtml(total, encMax) {
     </div>
   </div>`;
 }
+function groupTrappingsByCategory(st, list, stack = true) {
+  const byCat = {};
+  list.forEach((it) => {
+    const cat = trappingCategory(st, it);
+    (byCat[cat] = byCat[cat] || []).push(it);
+  });
+  return TRAPPING_CAT_ORDER
+    .filter((cat) => byCat[cat]?.length)
+    .map((cat) => {
+      const rows = stackTrappingItems(st, byCat[cat], stack);
+      const enc = rows.reduce((s, r) => s + r.effectiveEnc, 0);
+      return { cat, rows, enc, rawItems: byCat[cat] };
+    });
+}
 function partitionSheetTrappings(st, items, containers, prefs) {
   const containerLabels = new Set(containers.map((c) => c.label));
   const onPersonAll = items.filter((it) => !containerLabels.has(itemStorageLoc(st, it.key)));
   const hiddenCount = prefs.hideCombat ? onPersonAll.filter((it) => isShownInCombatTables(st, it)).length : 0;
   const onPerson = prefs.hideCombat ? onPersonAll.filter((it) => !isShownInCombatTables(st, it)) : onPersonAll;
-  const byCat = {};
-  onPerson.forEach((it) => {
-    const cat = trappingCategory(st, it);
-    (byCat[cat] = byCat[cat] || []).push(it);
-  });
-  const groups = TRAPPING_CAT_ORDER
-    .filter((cat) => byCat[cat]?.length)
-    .map((cat) => {
-      const rows = stackTrappingItems(st, byCat[cat], prefs.stack);
-      const enc = rows.reduce((s, r) => s + r.effectiveEnc, 0);
-      return { cat, rows, enc };
-    });
-  return { groups, hiddenCount };
+  const wornItems = onPerson.filter((it) => itemStorageLoc(st, it.key) === "Worn");
+  const carriedItems = onPerson.filter((it) => itemStorageLoc(st, it.key) !== "Worn");
+  const wornGroups = groupTrappingsByCategory(st, wornItems, prefs.stack);
+  const carriedGroups = groupTrappingsByCategory(st, carriedItems, prefs.stack);
+  const wornEnc = wornGroups.reduce((s, g) => s + g.enc, 0);
+  const carriedEnc = carriedGroups.reduce((s, g) => s + g.enc, 0);
+  const groups = groupTrappingsByCategory(st, onPerson, prefs.stack);
+  return { groups, wornGroups, carriedGroups, wornEnc, carriedEnc, wornCount: wornItems.length, carriedCount: carriedItems.length, hiddenCount };
+}
+function personLocArtSvg(loc) {
+  const isWorn = loc === "Worn";
+  const shape = isWorn
+    ? `<path class="container-stroke" d="M12 8 L18 11 L24 8 L30 13 L26 19 L24 17 V32 H12 V17 L10 19 L6 13 Z"/><path class="container-stroke" d="M15 9 Q18 13 21 9"/>`
+    : `<path class="container-stroke" d="M7 18 H29 V24 H7 Z"/><rect class="container-stroke" x="15" y="16" width="6" height="10" rx="1.5"/><path class="container-stroke" d="M11 24 V32 M25 24 V30"/><circle class="container-stroke" cx="18" cy="21" r="1.2"/>`;
+  return `<div class="container-art" aria-hidden="true">
+    <svg viewBox="0 0 36 40" role="img" aria-label="${esc(loc)}"><title>${esc(loc)}</title>${shape}</svg>
+  </div>`;
+}
+function gearManageItemRow(it, storageLocs, { showWornDiscount = false } = {}) {
+  const note = itemNoteOf(S, it.key);
+  const editingNote = shopFilter.noteKey === it.key;
+  const loc = itemStorageLoc(S, it.key);
+  const rawEnc = itemEnc(it);
+  const effEnc = trappingEffectiveEnc(it, loc);
+  const discTag = showWornDiscount && loc === "Worn" && rawEnc > 0 ? ` <span class="muted small">(−1)</span>` : "";
+  const encTxt = showWornDiscount ? `${effEnc} Enc` : `${rawEnc} Enc`;
+  return `<li class="trap-row trap-row-gear">
+    <div class="trap-gear-top">
+      <div class="trap-item-name">
+        <b>${esc(it.name)}</b>${discTag}
+        ${!editingNote && note ? `<button type="button" class="gear-note-preview" data-act="gearToggleNote" data-arg="${esc(it.key)}" title="Edit note">✎ ${esc(note)}</button>` : ""}
+      </div>
+      <div class="trap-item-right trap-gear-ctl">
+        <span class="trap-enc-val">${encTxt}</span>
+        ${storageSelect(it, storageLocs)}
+        <button type="button" class="btn sm${editingNote || note ? " active" : ""}" data-act="gearToggleNote" data-arg="${esc(it.key)}" title="${note ? "Edit note" : "Add note"}">✎</button>
+        ${gearItemActions(it)}
+      </div>
+    </div>
+    ${editingNote ? `<div class="gear-note-edit">
+      <input type="text" class="item-note-in" data-item-note="${esc(it.key)}" value="${esc(note)}" placeholder="Note (e.g. silvered, damaged, gifted)…">
+      ${btn("gearToggleNote", "Done", it.key, "sm")}
+    </div>` : ""}
+  </li>`;
 }
 function containerFillSvg(used, capacity) {
   if (!capacity) return "";
@@ -1581,14 +1650,20 @@ function containerCapBarHtml(c) {
   const pct = c.capacity > 0 ? Math.min(100, Math.round((c.used / c.capacity) * 100)) : 0;
   return `<div class="container-cap-bar" role="progressbar" aria-valuenow="${c.used}" aria-valuemin="0" aria-valuemax="${c.capacity}"><div class="container-cap-fill${over ? " over" : ""}" style="width:${pct}%"></div></div>`;
 }
-function containerIconSvg(c, st, storageLocs, prefs) {
-  const rows = stackTrappingItems(st, c.items, prefs.stack);
-  const itemList = rows.length
-    ? `<ul class="container-items-list">${rows.map((r) => `<li class="container-item-row">
-        <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
-        <span class="trap-item-right"><span class="muted">${r.rawEnc} Enc</span>${trappingMoveSelect(r, storageLocs, prefs)}</span>
-      </li>`).join("")}</ul>`
-    : `<p class="container-items-empty small muted">Empty</p>`;
+function containerIconSvg(c, st, storageLocs, prefs, { mode = "sheet" } = {}) {
+  const itemList = mode === "gear"
+    ? (c.items.length
+        ? `<ul class="container-items-list">${c.items.map((it) => gearManageItemRow(it, storageLocs, { showWornDiscount: false })).join("")}</ul>`
+        : `<p class="container-items-empty small muted">Empty</p>`)
+    : (() => {
+        const rows = stackTrappingItems(st, c.items, prefs.stack);
+        return rows.length
+          ? `<ul class="container-items-list">${rows.map((r) => `<li class="container-item-row">
+              <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
+              <span class="trap-item-right"><span class="muted">${r.rawEnc} Enc</span>${trappingMoveSelect(r, storageLocs, prefs)}</span>
+            </li>`).join("")}</ul>`
+          : `<p class="container-items-empty small muted">Empty</p>`;
+      })();
   const over = c.used > c.capacity;
   const ownEff = Math.max(0, c.ownEnc - (c.loc === "Worn" ? 1 : 0));
   return `<figure class="container-card${over ? " container-over" : ""}">
@@ -1600,32 +1675,54 @@ function containerIconSvg(c, st, storageLocs, prefs) {
       ${itemList}
     </figcaption></figure>`;
 }
-function trappingsContainerArt(containers, st, storageLocs, prefs) {
+function trappingsContainerArt(containers, st, storageLocs, prefs, { mode = "sheet" } = {}) {
   if (!containers.length) return "";
-  return `<div class="trappings-containers-art" aria-label="Containers in use">${containers.map((c) => containerIconSvg(c, st, storageLocs, prefs)).join("")}</div>`;
+  return `<div class="trappings-containers-art" aria-label="Containers in use">
+    <div class="trap-panel-head"><b>Containers &amp; Bags</b><span class="small muted">Stowed items use bag capacity</span></div>
+    ${containers.map((c) => containerIconSvg(c, st, storageLocs, prefs, { mode })).join("")}
+  </div>`;
 }
-function trappingsSheetBlock(st, items, total, encMax, containers, { readonly = false } = {}) {
-  const prefs = Object.assign({}, trappingsPrefs(), readonly ? { quickMove: false } : {});
-  const storageLocs = ownedStorageLocations(st);
-  const { groups, hiddenCount } = partitionSheetTrappings(st, items, containers, prefs);
-  const personGroupsHtml = groups.length
+function renderPersonLocContainerCard(loc, groups, locEnc, storageLocs, prefs, { mode = "sheet" } = {}) {
+  const isWorn = loc === "Worn";
+  const sub = isWorn ? "Armour, clothing &amp; worn bags (−1 Enc each)" : "Weapons, belt &amp; handheld gear";
+  const emptyMsg = isWorn ? "Nothing worn (set armour, clothing, or bags to Worn for −1 Enc)." : "Nothing carried loose.";
+  const bodyHtml = groups.length
     ? groups.map((g) => `<div class="trap-cat-group">
         <div class="trap-cat-head"><span>${esc(g.cat)}</span><span class="muted">${g.enc} Enc</span></div>
-        <ul class="trap-list">${g.rows.map((r) => `<li class="trap-row">
-          <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""} <span class="muted">(${esc(r.loc)}${r.loc === "Worn" && r.rawEnc > 0 ? " −1" : ""})</span>${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
-          <span class="trap-item-right"><span class="trap-enc-val">${r.effectiveEnc} Enc</span>${trappingMoveSelect(r, storageLocs, prefs)}</span>
-        </li>`).join("")}</ul>
+        <ul class="trap-list">${mode === "gear"
+          ? g.rawItems.map((it) => gearManageItemRow(it, storageLocs, { showWornDiscount: isWorn })).join("")
+          : g.rows.map((r) => `<li class="trap-row">
+              <span class="trap-item-name">${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}${isWorn && r.rawEnc > 0 ? ` <span class="muted">(−1)</span>` : ""}${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
+              <span class="trap-item-right"><span class="trap-enc-val">${r.effectiveEnc} Enc</span>${trappingMoveSelect(r, storageLocs, prefs)}</span>
+            </li>`).join("")
+        }</ul>
       </div>`).join("")
-    : `<p class="small muted">${items.length ? "All on-person items are stowed in containers or hidden by filter." : "No trappings."}</p>`;
-  return `<h3>Trappings</h3>
-    ${trappingEncBarHtml(total, encMax)}
-    ${readonly ? "" : trappingToolbarHtml(prefs, hiddenCount)}
+    : `<p class="container-items-empty small muted">${emptyMsg}</p>`;
+  return `<figure class="container-card loc-card ${isWorn ? "loc-worn" : "loc-carried"}">
+    ${personLocArtSvg(loc)}
+    <figcaption class="container-caption">
+      <div class="container-head"><b>${esc(loc)}</b> <span class="container-cap">${locEnc} Enc</span></div>
+      <div class="muted small">${sub}</div>
+      ${bodyHtml}
+    </figcaption>
+  </figure>`;
+}
+function trappingsSheetBlock(st, items, total, encMax, containers, { readonly = false, mode = "sheet" } = {}) {
+  const prefs = mode === "gear"
+    ? { stack: false, hideCombat: false, quickMove: true }
+    : Object.assign({}, trappingsPrefs(), readonly ? { quickMove: false } : {});
+  const storageLocs = ownedStorageLocations(st);
+  const { wornGroups, carriedGroups, wornEnc, carriedEnc, hiddenCount } = partitionSheetTrappings(st, items, containers, prefs);
+  const wornCard = renderPersonLocContainerCard("Worn", wornGroups, wornEnc, storageLocs, prefs, { mode });
+  const carriedCard = renderPersonLocContainerCard("Carried", carriedGroups, carriedEnc, storageLocs, prefs, { mode });
+  const headingHtml = mode === "gear" ? "" : `<h3>Trappings</h3>${trappingEncBarHtml(total, encMax)}${readonly ? "" : trappingToolbarHtml(prefs, hiddenCount)}`;
+  return `${headingHtml}
     <div class="trappings-hybrid${containers.length ? "" : " no-containers"}">
-      <div class="trap-person-panel">
-        <div class="trap-panel-head"><b>On Person (Worn &amp; Carried)</b></div>
-        ${personGroupsHtml}
+      <div class="trap-person-panel trap-loc-stack">
+        ${wornCard}
+        ${carriedCard}
       </div>
-      ${trappingsContainerArt(containers, st, storageLocs, prefs)}
+      ${trappingsContainerArt(containers, st, storageLocs, prefs, { mode })}
     </div>`;
 }
 function armourLocationsLabel(g) {
@@ -1727,6 +1824,7 @@ function sheetMobile(D, { readonly = false } = {}) {
     <div class="w m-head-id">
       ${renderPortraitThumb(S, "sheet-m", { editable: !readonly })}
       <div class="m-head-name"><span class="lbl">Name</span><b class="m-name">${esc(S.name || "—")}</b></div>
+      ${readonly ? "" : `<button type="button" class="btn sm m-share-btn no-print${S.shareId ? " is-shared" : ""}" data-act="openSharePlayer" title="${S.shareId ? "Manage live share link" : "Share read-only sheet"}">${ico("share")} Share</button>`}
     </div>
     <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
     <div><span class="lbl">Class</span>${esc(c.class)}</div>
@@ -1785,15 +1883,26 @@ function sheetMobile(D, { readonly = false } = {}) {
     : `<p class="small muted">No armour worn.</p>`}</div></div>`;
   const tPrefs = Object.assign({}, trappingsPrefs(), readonly ? { quickMove: false } : {});
   const storageLocs = ownedStorageLocations(S);
-  const { groups: tGroups, hiddenCount } = partitionSheetTrappings(S, items, containers, tPrefs);
-  const mPersonHtml = tGroups.length ? `<div class="m-bag">
-    <div class="m-bag-h"><span>On Person (Worn &amp; Carried)</span></div>
-    ${tGroups.map((g) => `<div class="m-sub">${esc(g.cat)} <span class="muted">(${g.enc} Enc)</span></div>
-      <ul>${g.rows.map((r) => `<li>
-        <span>${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""} <span class="muted small">(${esc(r.loc)}${r.loc === "Worn" && r.rawEnc > 0 ? " −1" : ""})</span>${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
-        <span class="trap-item-right"><span class="muted small">${r.effectiveEnc}</span>${trappingMoveSelect(r, storageLocs, tPrefs)}</span>
-      </li>`).join("")}</ul>`).join("")}
-  </div>` : "";
+  const { wornGroups, carriedGroups, wornEnc, carriedEnc, hiddenCount } = partitionSheetTrappings(S, items, containers, tPrefs);
+  const renderMobileLocBag = (loc, locGroups, locEnc) => {
+    const isWorn = loc === "Worn";
+    const sub = isWorn ? "−1 Enc per worn item" : "In hand, at belt, or loose";
+    return `<div class="m-bag loc-card ${isWorn ? "loc-worn" : "loc-carried"}">
+      <div class="m-bag-cap">
+        ${personLocArtSvg(loc)}
+        <div class="m-bag-meta">
+          <div class="m-bag-h"><span>${esc(loc)}</span><span class="muted">${locEnc} Enc</span></div>
+          <div class="small muted">${sub}</div>
+        </div>
+      </div>
+      ${locGroups.length ? locGroups.map((g) => `<div class="m-sub">${esc(g.cat)} <span class="muted">(${g.enc} Enc)</span></div>
+        <ul>${g.rows.map((r) => `<li>
+          <span>${esc(r.name)}${r.qty > 1 ? ` <span class="trap-qty">×${r.qty}</span>` : ""}${isWorn && r.rawEnc > 0 ? ` <span class="muted small">(−1)</span>` : ""}${r.note ? `<div class="item-note-text small muted">${esc(r.note)}</div>` : ""}</span>
+          <span class="trap-item-right"><span class="muted small">${r.effectiveEnc}</span>${trappingMoveSelect(r, storageLocs, tPrefs)}</span>
+        </li>`).join("")}</ul>`).join("") : `<p class="container-items-empty small muted">${isWorn ? "Nothing worn." : "Nothing carried loose."}</p>`}
+    </div>`;
+  };
+  const mPersonHtml = `${renderMobileLocBag("Worn", wornGroups, wornEnc)}${renderMobileLocBag("Carried", carriedGroups, carriedEnc)}`;
   const mContainersHtml = containers.map((ct) => {
     const rows = stackTrappingItems(S, ct.items, tPrefs.stack);
     const over = ct.used > ct.capacity;
@@ -1813,7 +1922,7 @@ function sheetMobile(D, { readonly = false } = {}) {
   }).join("");
   const trappings = `${trappingEncBarHtml(total, D.enc)}
     ${readonly ? "" : trappingToolbarHtml(tPrefs, hiddenCount)}
-    ${mPersonHtml}${mContainersHtml}${!mPersonHtml && !mContainersHtml ? `<p class="small muted">No trappings.</p>` : ""}`;
+    ${mPersonHtml}${mContainersHtml}`;
   const M = magicProfile(S, D);
   const spells = S.spells.map(findSpell).filter(Boolean);
   const blessings = M.hasBless && M.deity ? BLESSINGS_BY_CULT[M.deity] : [];
@@ -1913,6 +2022,10 @@ function viewSheet({ readonly = false } = {}) {
       ${need ? `<div class="trap-enc-bar"><div class="trap-enc-fill" style="width:${tickPct}%"></div></div>` : ""}
     </div>`;
   return `<div class="sheet">
+    ${readonly ? "" : `<div class="sheet-top-bar no-print">
+      <span class="small muted">${S.shareId ? `${ico("share")} Live read-only link active` : ""}</span>
+      ${btn("openSharePlayer", `${ico("share")} ${S.shareId ? "Share Link (Live)" : "Share View"}`, "", S.shareId ? "sm is-shared" : "sm")}
+    </div>`}
     <section class="sheet-page sheet-page-1">
     <div class="sheet-head${S.portrait || !readonly ? " has-portrait" : ""}">
       ${renderPortraitThumb(S, "sheet-d", { editable: !readonly })}
@@ -1960,7 +2073,7 @@ function viewSheet({ readonly = false } = {}) {
     <div class="sheet-full-block sheet-ambitions"><h3>Ambitions</h3>
       <p><b>Long-term:</b> ${esc(S.ambition) || "<span class='muted'>—</span>"}</p>
       <p><b>Party:</b> ${esc(S.partyAmbition) || "<span class='muted'>—</span>"}</p>
-      ${S.dooming?.text ? `<p><b>Dooming:</b> <i>${esc(S.dooming.text)}</i>${S.dooming.custom ? " <span class='muted small'>(custom)</span>" : ""}${S.dooming.roll != null ? ` <span class="muted small">(rolled ${S.dooming.roll})</span>` : ""}</p>` : ""}
+      ${S.dooming?.text ? `<p><b>Dooming:</b> <i>${esc(S.dooming.text)}</i>${S.dooming.custom ? " <span class='muted small'>(custom)</span>" : ""}${S.dooming.roll != null ? ` <span class="muted small">(rolled ${esc(S.dooming.roll)})</span>` : ""}</p>` : ""}
     </div>
     ${spells.length || blessings.length || miracles.length ? `<h3>Spells and Prayers</h3><table class="grid sheet-spells"><tr><th>Name</th><th>CN</th><th>Range</th><th>Target</th><th>Duration</th><th>Effect</th></tr>
       ${spells.map((s) => `<tr><td><b>${esc(s.name)}</b> <span class="muted small">${esc(s.lore)}</span></td><td>${esc(s.cn)}</td><td>${esc(s.range)}</td><td>${esc(s.target)}</td><td>${esc(s.duration)}</td><td class="small">${esc(s.desc)}</td></tr>`).join("")}
@@ -2112,11 +2225,14 @@ function xpLogTables() {
       const ctl = isGm
         ? `<span class="tag gm-src-tag">GM</span>`
         : `<span class="xp-row-ctl">${btn("editPlayerXpStart", "✎", String(idx), "sm")} ${btn("deletePlayerXpAward", "×", String(idx), "sm")}</span>`;
-      return row(`<td>${esc(e.label)}</td><td class="xp-gain tabular-nums">+${e.award}</td><td class="xp-act-cell">${ctl}</td>`);
+      return row(`<td>${esc(e.label)}</td><td class="xp-gain tabular-nums">+${esc(Math.trunc(+e.award || 0))}</td><td class="xp-act-cell">${ctl}</td>`);
     }).join("")
     : empty3;
   const usedRows = used.length
-    ? used.map(({ e }) => row(`<td>${e.type === "setup" ? `<span class="tag gm-src-tag">GM</span> ` : ""}${esc(e.label)}</td><td class="${e.type === "setup" ? "muted" : "xp-spend"} tabular-nums">${e.type === "setup" ? "🔒" : (e.cost > 0 ? "−" + e.cost : "—")}</td>`)).join("")
+    ? used.map(({ e }) => {
+      const cVal = Math.trunc(+e.cost || 0);
+      return row(`<td>${e.type === "setup" ? `<span class="tag gm-src-tag">GM</span> ` : ""}${esc(e.label)}</td><td class="${e.type === "setup" ? "muted" : "xp-spend"} tabular-nums">${e.type === "setup" ? "🔒" : (cVal > 0 ? `−${esc(cVal)}` : "—")}</td>`);
+    }).join("")
     : empty2;
   return `<div class="cols tight xp-log-cols">
     <div><h4>Awarded</h4><table class="grid small"><tr><th>Note</th><th>XP</th><th></th></tr>${awardedRows}</table></div>
@@ -2514,7 +2630,10 @@ function renderGmInspectSheet(p) {
         <b>${esc(st.name || "Unnamed")}</b>${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}
         <span class="small muted">· Read-only GM view of player's full Character Sheet</span>
       </div>
-      ${btn("gmCloseInspect", "← Back to GM Party", "", "sm primary")}
+      <div class="row" style="gap:6px">
+        ${btn("openShareGm", `${ico("share")} Share View`, p.slotId, "sm")}
+        ${btn("gmCloseInspect", "← Back to GM Party", "", "sm primary")}
+      </div>
     </div>
     <div class="gm-readonly-sheet">${fullSheetHtml}</div>
   </div>`;
@@ -2619,6 +2738,7 @@ function renderGmOverviewCard(p) {
         <div class="small muted">${esc(spShort)} · ${esc(carTitle)}</div>
       </div>
       <div class="gm-card-actions">
+        <button type="button" class="btn sm${st.shareId ? " is-shared" : ""}" data-act="openShareGm" data-arg="${esc(slotId)}" title="${st.shareId ? "Manage live share link" : "Share read-only sheet"}" aria-label="Share read-only sheet">${ico("share")}</button>
         ${btn("gmInspectSlot", "View Sheet", slotId, "sm")}
       </div>`,
     `${multiCharPick}${unlockReqHtml}${lockBarHtml}
@@ -2756,7 +2876,9 @@ function renderGmXpCard(p) {
   const isEditingCard = gmUi.editXp && gmUi.editXp.slotId === slotId;
   const logRows = logIndexed.length
     ? logIndexed.map(({ e, idx }) => {
-      const isAward = e.award > 0;
+      const awardNum = Math.trunc(+e.award || 0);
+      const costNum = Math.trunc(+e.cost || 0);
+      const isAward = awardNum > 0;
       if (isAward && isEditingCard && gmUi.editXp.idx === idx) {
         return `<tr><td colspan="3"><div class="xp-edit-row">
           <input type="text" data-gm-edit-xp="label" value="${esc(gmUi.editXp.label)}" placeholder="Reason">
@@ -2771,7 +2893,7 @@ function renderGmXpCard(p) {
         ? `<span class="xp-row-ctl">${btn("gmEditXpStart", "✎", `${slotId}|${idx}`, "sm")} ${btn("gmDeleteXpAward", "×", `${slotId}|${idx}`, "sm")}</span>`
         : "";
       const valCls = e.type === "setup" ? "muted" : (isAward ? "xp-gain" : "xp-spend");
-      const valTxt = e.type === "setup" ? "🔒" : (isAward ? `+${e.award}` : `−${e.cost}`);
+      const valTxt = e.type === "setup" ? "🔒" : (isAward ? `+${esc(awardNum)}` : `−${esc(costNum)}`);
       return `<tr><td>${srcTag}${esc(e.label || "")}${when}</td><td class="${valCls} tabular-nums">${valTxt}</td><td class="xp-act-cell">${act}</td></tr>`;
     }).join("")
     : `<tr><td colspan="3" class="muted">No XP activity yet.</td></tr>`;
@@ -3006,6 +3128,121 @@ function renderGmCorruptionCard(p) {
     </div>`
   );
 }
+function renderGmGearCard(p) {
+  const { slotId, slot, secretKey, st, D } = p;
+  const enc = computeEncumbrance(st);
+  const { items, personTotal, containers } = enc;
+  const storageLocs = ownedStorageLocations(st);
+  const rec = getGmGearRecord(secretKey);
+  const removedByKey = new Map(rec.removals.map((r) => [r.key, r]));
+  const addCount = rec.adds.length;
+  const remCount = rec.removals.length;
+  const hasPending = addCount > 0 || remCount > 0;
+  const pendingSummary = [addCount ? `+${addCount}` : "", remCount ? `−${remCount}` : ""].filter(Boolean).join(" / ");
+  const inp = gmUi.gearInputs[slotId] || { name: "", enc: "", loc: "Carried", note: "", removeReason: "" };
+  const activeLoc = storageLocs.includes(inp.loc) ? inp.loc : "Carried";
+  const purseTxt = fmtMoney(purseTotal(st));
+
+  const containerLabels = new Set(containers.map((c) => c.label));
+  const wornItems = items.filter((it) => !containerLabels.has(itemStorageLoc(st, it.key)) && itemStorageLoc(st, it.key) === "Worn");
+  const carriedItems = items.filter((it) => !containerLabels.has(itemStorageLoc(st, it.key)) && itemStorageLoc(st, it.key) !== "Worn");
+
+  const renderItemRow = (it, { showWornDisc = false } = {}) => {
+    const staged = removedByKey.get(it.key);
+    const note = itemNoteOf(st, it.key).trim();
+    const rawEnc = itemEnc(it);
+    const effEnc = showWornDisc ? trappingEffectiveEnc(it, "Worn") : rawEnc;
+    const arg = `${slotId}|${encodeURIComponent(it.key)}`;
+    return `<li class="gm-gear-row${staged ? " is-secret-removed" : ""}">
+      <div class="gm-gear-item-info">
+        <span class="gm-gear-item-name">${esc(it.name)}${showWornDisc && rawEnc > 0 ? ` <span class="muted small">(−1)</span>` : ""}</span>
+        ${staged ? `<span class="tag gm-secret-tag">Secret Remove${staged.reason ? `: ${esc(staged.reason)}` : ""}</span>` : ""}
+        ${note ? `<div class="item-note-text small muted">${esc(note)}</div>` : ""}
+      </div>
+      <div class="gm-gear-item-ctl">
+        <span class="small muted tabular-nums">${effEnc} Enc</span>
+        ${staged ? btn("gmGearToggleRemove", "↺ Undo", arg, "sm") : btn("gmGearToggleRemove", "− Secret", arg, "sm")}
+      </div>
+    </li>`;
+  };
+
+  const renderLocSection = (title, sub, list, opts = {}) => `<div class="gm-gear-group">
+    <div class="gm-gear-group-head"><b>${esc(title)}</b> <span class="small muted">${esc(sub)}</span></div>
+    ${list.length ? `<ul class="gm-gear-list">${list.map((it) => renderItemRow(it, opts)).join("")}</ul>` : `<p class="small muted" style="margin:3px 0 0">Empty</p>`}
+  </div>`;
+
+  const containerSections = containers.map((c) => renderLocSection(
+    c.label,
+    `${c.used}/${c.capacity} Enc · ${c.loc}`,
+    c.items,
+    { showWornDisc: false }
+  )).join("");
+
+  const pendingAddsHtml = rec.adds.map((a, idx) => `<div class="gm-gear-pending-row is-add">
+    <div class="gm-gear-pending-info small">
+      <span class="tag gm-gear-add-tag">+ Add</span>
+      <b>${esc(a.name)}</b>
+      <span class="muted">· ${esc(a.enc)} Enc · ${esc(a.loc || "Carried")}</span>
+      ${a.note ? `<div class="muted">${esc(a.note)}</div>` : ""}
+    </div>
+    ${btn("gmGearRemovePendingAdd", "×", `${encodeURIComponent(secretKey)}|${idx}`, "sm")}
+  </div>`).join("");
+
+  const pendingRemsHtml = rec.removals.map((r) => `<div class="gm-gear-pending-row is-rem">
+    <div class="gm-gear-pending-info small">
+      <span class="tag gm-gear-rem-tag">− Remove</span>
+      <b>${esc(r.name)}</b>
+      ${r.reason ? `<span class="muted">· ${esc(r.reason)}</span>` : ""}
+    </div>
+    ${btn("gmGearToggleRemove", "↺", `${slotId}|${encodeURIComponent(r.key)}`, "sm")}
+  </div>`).join("");
+
+  return gmCharCardWrap(
+    "gear",
+    slotId,
+    `gm-combat-card gm-gear-card${hasPending ? " has-secret" : ""}`,
+    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
+        <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Purse: <b>${esc(purseTxt)}</b></div>
+      </div>
+      <div class="gm-combat-badges">
+        ${hasPending ? `<span class="gm-tb-pill is-secret">${esc(pendingSummary)} secret</span>` : ""}
+        <span class="gm-tb-pill">Enc <b class="${personTotal > D.enc ? "warn" : ""}">${personTotal}/${D.enc}</b></span>
+        <span class="gm-tb-pill"><b>${items.length}</b> items</span>
+      </div>`,
+    `${hasPending ? `<div class="gm-secret-gear-box">
+      <div class="gm-sec-lbl">Pending Secret Item Changes (${addCount + remCount})</div>
+      <div class="gm-gear-pending-list">${pendingAddsHtml}${pendingRemsHtml}</div>
+    </div>` : ""}
+    <div class="gm-secret-ctl">
+      <div class="gm-sec-lbl" style="margin-bottom:2px">Add Secret Item <span class="muted">(catalog or custom · free / no purse cost)</span></div>
+      <div class="gm-gear-add-grid">
+        <input type="text" class="gm-gear-name-in" list="dl-gm-gear-catalog" data-gm-gear-f="${esc(slotId)}|name" value="${esc(inp.name)}" placeholder="Item name (e.g. Healing Draught, Cursed Ring)…">
+        <input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|enc" value="${esc(inp.enc)}" placeholder="Enc">
+        <select data-gm-gear-f="${esc(slotId)}|loc" aria-label="Storage location">${storageLocs.map((l) => opt(l, l, activeLoc === l)).join("")}</select>
+      </div>
+      <div class="gm-corr-source-row">
+        <input type="text" data-gm-gear-f="${esc(slotId)}|note" value="${esc(inp.note)}" placeholder="Secret note / origin (optional, shown on reveal)…">
+        ${btn("gmGearAddSecret", "+ Add Secret", slotId, "sm")}
+      </div>
+      <div class="gm-secret-reveal">
+        ${btn("gmRevealGear", "Reveal / Sync to Player", slotId, "sm primary", !hasPending)}
+        ${hasPending ? btn("gmClearGear", "Discard All", encodeURIComponent(secretKey), "sm") : ""}
+      </div>
+    </div>
+    <div class="gm-section">
+      <div class="gm-gear-inv-head">
+        <span class="gm-sec-lbl" style="margin:0">Current Inventory (${items.length})</span>
+        <input type="text" class="gm-gear-rem-reason" data-gm-gear-f="${esc(slotId)}|removeReason" value="${esc(inp.removeReason)}" placeholder="Removal reason (optional, e.g. Pickpocketed)…">
+      </div>
+      <div class="gm-gear-groups">
+        ${renderLocSection("Worn", "−1 Enc each", wornItems, { showWornDisc: true })}
+        ${renderLocSection("Carried", "In hand / belt / loose", carriedItems, { showWornDisc: false })}
+        ${containerSections}
+      </div>
+    </div>`
+  );
+}
 function renderGmVaultsManager(party) {
   const rows = party.length
     ? party.map((p, idx) => {
@@ -3061,9 +3298,13 @@ function renderGmVaultsManager(party) {
 function viewGmApp() {
   const party = gmPartyRows();
   const activeParty = party.filter((p) => p.st && p.D);
-  const hasCardGrid = ["overview", "xp", "combat", "corruption"].includes(gmUi.tab) && activeParty.length > 0 && !gmUi.inspectSlotId;
+  const hasCardGrid = ["overview", "xp", "combat", "corruption", "gear"].includes(gmUi.tab) && activeParty.length > 0 && !gmUi.inspectSlotId;
   const allMin = hasCardGrid && activeParty.every((p) => !!gmUi.collapsedCards[`${gmUi.tab}:${p.slotId}`]);
   const pendingUnlocks = activeParty.filter((p) => p.slot?.unlockRequest?.status === "pending");
+  const pendingSecretGearCount = activeParty.reduce((sum, p) => {
+    const r = getGmGearRecord(p.secretKey);
+    return sum + r.adds.length + r.removals.length;
+  }, 0);
   const unlockAlertBar = pendingUnlocks.length && !gmUi.inspectSlotId ? `<div class="box gm-unlock-alert">
     <div class="gm-unlock-alert-head"><b>⏳ Setup Unlock Requests (${pendingUnlocks.length})</b></div>
     ${pendingUnlocks.map((p) => `<div class="gm-unlock-alert-row">
@@ -3081,6 +3322,7 @@ function viewGmApp() {
       <button type="button" class="chip-btn${gmUi.tab === "xp" ? " active" : ""}" data-act="gmTab" data-arg="xp">${ico("xp")} XP &amp; Audit</button>
       <button type="button" class="chip-btn${gmUi.tab === "combat" ? " active" : ""}" data-act="gmTab" data-arg="combat">${ico("combat")} Combat &amp; Secret HP</button>
       <button type="button" class="chip-btn${gmUi.tab === "corruption" ? " active" : ""}" data-act="gmTab" data-arg="corruption">${ico("corruption")} Corruption</button>
+      <button type="button" class="chip-btn${gmUi.tab === "gear" ? " active" : ""}" data-act="gmTab" data-arg="gear">${ico("gear")} Gear${pendingSecretGearCount ? ` <span class="badge">${pendingSecretGearCount}</span>` : ""}</button>
       <button type="button" class="chip-btn${gmUi.tab === "vaults" ? " active" : ""}" data-act="gmTab" data-arg="vaults">${ico("invite")} Players &amp; Invite (${party.length})</button>
     </div>
     <div class="gm-sync-row">
@@ -3122,6 +3364,13 @@ function viewGmApp() {
     return `<h1>GM View — Corruption &amp; Mutations</h1>${topBar}
       <p class="small muted">Track hidden Corruption points, sources, and Mutations privately in GM mode. Players' sheets remain unchanged until you click <b>Reveal / Sync to Player</b>.</p>
       ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmCorruptionCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from joined players yet. Click <b>↻ Sync Party</b>.</p></div>`}`;
+  }
+  if (gmUi.tab === "gear") {
+    const catalogOpts = [...new Set(gearIndex().map((g) => g.name))].sort().map((n) => `<option value="${esc(n)}">`).join("");
+    return `<h1>GM View — Gear &amp; Secret Items</h1>${topBar}
+      <datalist id="dl-gm-gear-catalog">${catalogOpts}</datalist>
+      <p class="small muted">Inspect every character's Worn, Carried, and stowed items. Secretly add or remove items (e.g. pickpocketing, planted clues, hidden loot) — players cannot see changes until you click <b>Reveal / Sync to Player</b>.</p>
+      ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmGearCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from joined players yet. Click <b>↻ Sync Party</b>.</p></div>`}`;
   }
   if (gmUi.tab === "xp") {
     const targetOpts = `<option value="all"${gmUi.xpTarget === "all" ? " selected" : ""}>All Party (${activeParty.length})</option>`
@@ -3243,14 +3492,6 @@ function renderVaultDrawer() {
           ${btn("playerJoinCmp", "Join", "", "sm primary", syncState.status === "syncing")}
         </div>
       </div>
-      <details class="legacy-import-box">
-        <summary class="small muted">Import from old Vault Code…</summary>
-        <p class="small muted" style="margin:4px 0">Copy characters from an older Vault Code (<code>dkl-…</code>) into your Firebase account without altering the old vault.</p>
-        <div class="vault-connect-row">
-          <input type="text" class="vault-code-input" data-vault="legacy" value="${esc(syncState.legacyCodeInput)}" placeholder="dkl-xxxx-xxxx-xxxx-xxxx" autocomplete="off">
-          ${btn("importLegacyVault", "Import", "", "sm")}
-        </div>
-      </details>
       <details class="legacy-import-box">
         <summary class="small warn">Account Danger Zone…</summary>
         <p class="small muted" style="margin:4px 0">Permanently delete your Firebase account and cloud characters.</p>
@@ -3531,24 +3772,32 @@ function renderGlobalLookupIntoDom() {
   renderMobileBottomNavIntoDom();
 }
 
+let renderIssuesCache = null;
+function cachedIssues(st, k) {
+  if (renderIssuesCache && st === S) {
+    if (!Object.prototype.hasOwnProperty.call(renderIssuesCache, k)) renderIssuesCache[k] = issues(st, k);
+    return renderIssuesCache[k];
+  }
+  return issues(st, k);
+}
 function stepNavMark(k) {
   if (["sheet", "advance", "gear", "modifiers"].includes(k)) return "";
   if (k === "magic" && magicStepOptional(S)) return "";
-  const n = issues(S, k).length;
+  const n = cachedIssues(S, k).length;
   if (n) return `<span class="badge">${n}</span>`;
   if (k === "species" && S.species) return `<span class="done">${esc(SPECIES[S.species].short)}</span>`;
   if (k === "career" && S.career) return `<span class="done">${esc(S.career)}</span>`;
   return "<span class='done'>✔</span>";
 }
 function isStepDoneCreation(k) {
-  if (CREATION_STEPS.has(k)) return issues(S, k).length === 0;
+  if (CREATION_STEPS.has(k)) return cachedIssues(S, k).length === 0;
   if (k === "magic") return !!S.career && magicStepOptional(S);
   return false;
 }
 function isPastCreation(st) {
   if (!st || !st.species || !st.career || !baseChars(st)) return false;
   if ((st.xp?.total || 0) > 0 || (st.xp?.log || []).length > 0) return true;
-  return ["species", "career", "chars", "skills", "talents"].every((k) => issues(st, k).length === 0);
+  return ["species", "career", "chars", "skills", "talents"].every((k) => cachedIssues(st, k).length === 0);
 }
 function defaultStepForCharacter(st) {
   if (isPastCreation(st)) return "sheet";
@@ -3565,6 +3814,10 @@ function applySyncedActiveCharacter(st) {
 function renderMobileBottomNavIntoDom() {
   const el = document.getElementById("mobileBottomNav");
   if (!el) return;
+  if (sharedView.shareId) {
+    el.innerHTML = "";
+    return;
+  }
   if (appRole === "player") {
     const searchOn = !!lookupFilter.open;
     const inSetup = !searchOn && (CREATION_STEPS.has(step) || step === "magic");
@@ -3588,6 +3841,7 @@ function renderMobileBottomNavIntoDom() {
       { arg: "xp", icon: ico("xp", "nav"), label: "XP" },
       { arg: "combat", icon: ico("combat", "nav"), label: "Combat" },
       { arg: "corruption", icon: ico("corruption", "nav"), label: "Corr" },
+      { arg: "gear", icon: ico("gear", "nav"), label: "Gear" },
       { arg: "vaults", icon: ico("invite", "nav"), label: "Invite" },
     ];
     el.innerHTML = items.map((it) =>
@@ -3597,6 +3851,92 @@ function renderMobileBottomNavIntoDom() {
   }
   el.innerHTML = "";
 }
+function copyTextHelper(text, okMsg = "Copied to clipboard.") {
+  const s = String(text || "");
+  if (!s) return;
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    navigator.clipboard.writeText(s).then(() => showToast(okMsg, "ok")).catch(() => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = s;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        showToast(okMsg, "ok");
+      } catch {
+        showToast("Copy failed — select and copy the URL manually.", "error");
+      }
+    });
+  } else {
+    showToast("Select and copy the URL manually.", "info");
+  }
+}
+function loadSharedCharacterFromUrl() {
+  if (!sharedView.shareId) return;
+  sharedView.loading = true;
+  sharedView.error = "";
+  sharedView.record = null;
+  render();
+  fetchCharacterShare(sharedView.shareId).then((rec) => {
+    sharedView.loading = false;
+    sharedView.record = rec;
+    sharedView.error = "";
+    render();
+  }).catch((err) => {
+    sharedView.loading = false;
+    sharedView.record = null;
+    sharedView.error = err.message || "Could not load shared character.";
+    render();
+  });
+}
+function viewSharedCharacter() {
+  if (sharedView.loading) {
+    return `<div class="box shared-banner" style="max-width:560px;margin:24px auto;text-align:center">
+      <h2>${ico("share")} Loading Shared Character…</h2>
+      <p class="small muted">Fetching live read-only sheet.</p>
+    </div>`;
+  }
+  if (sharedView.error || !sharedView.record?.state) {
+    return `<div class="box shared-banner" style="max-width:560px;margin:24px auto;text-align:center">
+      <h2>${ico("share")} Shared Character Unavailable</h2>
+      <p class="warn small">${esc(sharedView.error || "This link may have been revoked.")}</p>
+      <div class="row" style="justify-content:center;margin-top:12px">
+        ${btn("sharedRetry", "↻ Retry", "", "sm")}
+        ${btn("sharedOpenApp", "Open Full App", "", "sm primary")}
+      </div>
+    </div>`;
+  }
+  const rec = sharedView.record;
+  const st = rec.state;
+  const prevS = S;
+  let fullSheetHtml = "";
+  try {
+    S = st;
+    fullSheetHtml = viewSheet({ readonly: true });
+  } finally {
+    S = prevS;
+  }
+  const updatedTxt = rec.updatedAt ? ` · Updated ${esc(fmtShortTime(rec.updatedAt))}` : "";
+  return `<div class="gm-inspect-wrap shared-view-wrap">
+    <div class="box gm-inspect-banner shared-banner no-print">
+      <div>
+        <span class="tag gm-src-tag">${ico("share")} Shared View</span>
+        <b>${esc(st.name || "Unnamed")}</b>
+        <span class="small muted">· Read-only live sheet${updatedTxt}</span>
+      </div>
+      <div class="row" style="gap:6px">
+        ${btn("sharedCopyLink", "Copy Link", "", "sm")}
+        ${btn("sharedImportCopy", "Save Copy to My Vault", "", "sm primary")}
+        ${btn("print", "Print", "", "sm")}
+        ${btn("sharedOpenApp", "Open App", "", "sm")}
+      </div>
+    </div>
+    <div class="gm-readonly-sheet">${fullSheetHtml}</div>
+  </div>`;
+}
 function render() {
   if (typeof NATIVE_OAUTH_HANDOFF === "string" && NATIVE_OAUTH_HANDOFF) {
     document.body?.setAttribute?.("data-role", "pick");
@@ -3605,6 +3945,25 @@ function render() {
     return;
   }
   const brand = document.getElementById("brandTitle");
+  if (sharedView.shareId) {
+    document.body?.setAttribute?.("data-role", "share");
+    document.body?.setAttribute?.("data-nav-mode", "hidden");
+    const st = sharedView.record?.state;
+    if (brand) {
+      brand.innerHTML = st?.name
+        ? `${esc(st.name)}${st.career ? ` <small>${esc(st.career)}</small>` : ""}`
+        : `Shared <small>Character</small>`;
+    }
+    document.getElementById("nav").innerHTML = "";
+    const vd = document.getElementById("vaultDrawer"); if (vd) vd.innerHTML = "";
+    const gl = document.getElementById("globalLookup"); if (gl) gl.innerHTML = "";
+    document.getElementById("main").innerHTML = viewSharedCharacter();
+    renderMobileBottomNavIntoDom();
+    renderModalIntoDom();
+    renderToastIntoDom();
+    updateGmPolling();
+    return;
+  }
   if (!appRole) {
     document.body?.setAttribute?.("data-role", "pick");
     document.body?.setAttribute?.("data-nav-mode", "hidden");
@@ -3652,65 +4011,69 @@ function render() {
     return;
   }
   document.body?.setAttribute?.("data-role", "player");
-  if (!step || !VIEWS[step]) step = defaultStepForCharacter(S);
-  const inCreationStep = CREATION_STEPS.has(step) || step === "magic";
-  document.body?.setAttribute?.("data-nav-mode", (inCreationStep || navShowCompleted || !isPastCreation(S)) ? "show" : "compact");
-  if (brand) {
-    brand.innerHTML = S.name
-      ? `${esc(S.name)}${S.career ? ` <small>${esc(S.career)}</small>` : ""}`
-      : `Character <small>Creator</small>`;
-  }
-  const collapsible = STEPS.filter(([k]) => isStepDoneCreation(k) && k !== step);
-  const isHidden = (k) => !navShowCompleted && isStepDoneCreation(k) && k !== step;
-  const toggleBtn = collapsible.length
-    ? `<button type="button" class="step step-toggle" data-act="toggleNavDone"><span class="step-lbl">${navShowCompleted ? "▾ Hide done" : `✔ Creation (${collapsible.length}) ▸`}</span></button>`
-    : "";
-  const setupLock = activeSetupLockState();
-  const nav = toggleBtn + STEPS.map(([k, l]) => {
-    const mark = stepNavMark(k);
-    const lockIco = setupLock.locked && LOCKABLE_SETUP_STEPS.has(k) ? `<span class="nav-lock" title="Locked by GM">${ico("lock")}</span>` : "";
-    const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
-    const hiddenCls = isHidden(k) ? " step-hidden" : "";
-    const sheetCls = k === "sheet" ? " step-sheet" : "";
-    return `${sep}<button class="step ${k === step ? "active" : ""}${hiddenCls}${sheetCls}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${lockIco}${mark}</button>`;
-  }).join("");
-  const visibleSteps = STEPS.filter(([k]) => !isHidden(k));
-  const idx = visibleSteps.findIndex(([k]) => k === step);
-  const stepIssues = issues(S, step);
-  const sheetBtn = document.getElementById("sheetJumpBtn");
-  if (sheetBtn) sheetBtn.classList.toggle("active", step === "sheet");
-  renderVaultDrawerIntoDom();
-  renderGlobalLookupIntoDom();
-  renderMobileBottomNavIntoDom();
-  renderModalIntoDom();
-  renderToastIntoDom();
-  document.getElementById("nav").innerHTML = nav;
-  let bodyHtml = VIEWS[step]();
-  if (LOCKABLE_SETUP_STEPS.has(step) && step !== "appearance" && (setupLock.locked || setupLock.mode === "gm-unlocked")) {
-    const banner = renderSetupLockBanner(setupLock);
-    const m = bodyHtml.match(/^(\s*<h1[^>]*>[\s\S]*?<\/h1>)([\s\S]*)$/i);
-    if (m) {
-      bodyHtml = setupLock.locked
-        ? `${m[1]}${banner}<div class="setup-locked-body" data-setup-locked="1">${m[2]}</div>`
-        : `${m[1]}${banner}${m[2]}`;
-    } else if (setupLock.locked) {
-      bodyHtml = `${banner}<div class="setup-locked-body" data-setup-locked="1">${bodyHtml}</div>`;
-    } else {
-      bodyHtml = `${banner}${bodyHtml}`;
+  renderIssuesCache = Object.create(null);
+  try {
+    if (!step || !VIEWS[step]) step = defaultStepForCharacter(S);
+    const inCreationStep = CREATION_STEPS.has(step) || step === "magic";
+    document.body?.setAttribute?.("data-nav-mode", (inCreationStep || navShowCompleted || !isPastCreation(S)) ? "show" : "compact");
+    if (brand) {
+      brand.innerHTML = S.name
+        ? `${esc(S.name)}${S.career ? ` <small>${esc(S.career)}</small>` : ""}`
+        : `Character <small>Creator</small>`;
     }
+    const collapsible = STEPS.filter(([k]) => isStepDoneCreation(k) && k !== step);
+    const isHidden = (k) => !navShowCompleted && isStepDoneCreation(k) && k !== step;
+    const toggleBtn = collapsible.length
+      ? `<button type="button" class="step step-toggle" data-act="toggleNavDone"><span class="step-lbl">${navShowCompleted ? "▾ Hide done" : `✔ Creation (${collapsible.length}) ▸`}</span></button>`
+      : "";
+    const setupLock = activeSetupLockState();
+    const nav = toggleBtn + STEPS.map(([k, l]) => {
+      const mark = stepNavMark(k);
+      const lockIco = setupLock.locked && LOCKABLE_SETUP_STEPS.has(k) ? `<span class="nav-lock" title="Locked by GM">${ico("lock")}</span>` : "";
+      const sep = k === "sheet" ? `<div class="nav-sep" aria-hidden="true"><span>Play &amp; Sheet</span></div>` : "";
+      const hiddenCls = isHidden(k) ? " step-hidden" : "";
+      const sheetCls = k === "sheet" ? " step-sheet" : "";
+      return `${sep}<button class="step ${k === step ? "active" : ""}${hiddenCls}${sheetCls}" data-act="go" data-arg="${k}"><span class="step-lbl">${l}</span> ${lockIco}${mark}</button>`;
+    }).join("");
+    const visibleSteps = STEPS.filter(([k]) => !isHidden(k));
+    const idx = visibleSteps.findIndex(([k]) => k === step);
+    const stepIssues = cachedIssues(S, step);
+    const sheetBtn = document.getElementById("sheetJumpBtn");
+    if (sheetBtn) sheetBtn.classList.toggle("active", step === "sheet");
+    renderVaultDrawerIntoDom();
+    renderGlobalLookupIntoDom();
+    renderModalIntoDom();
+    renderToastIntoDom();
+    document.getElementById("nav").innerHTML = nav;
+    let bodyHtml = VIEWS[step]();
+    if (LOCKABLE_SETUP_STEPS.has(step) && step !== "appearance" && (setupLock.locked || setupLock.mode === "gm-unlocked")) {
+      const banner = renderSetupLockBanner(setupLock);
+      const m = bodyHtml.match(/^(\s*<h1[^>]*>[\s\S]*?<\/h1>)([\s\S]*)$/i);
+      if (m) {
+        bodyHtml = setupLock.locked
+          ? `${m[1]}${banner}<div class="setup-locked-body" data-setup-locked="1">${m[2]}</div>`
+          : `${m[1]}${banner}${m[2]}`;
+      } else if (setupLock.locked) {
+        bodyHtml = `${banner}<div class="setup-locked-body" data-setup-locked="1">${bodyHtml}</div>`;
+      } else {
+        bodyHtml = `${banner}${bodyHtml}`;
+      }
+    }
+    const mainEl = document.getElementById("main");
+    mainEl.innerHTML = bodyHtml
+      + (stepIssues.length ? `<div class="box issues">${stepIssues.map((i) => `<p class="warn">• ${esc(i)}</p>`).join("")}</div>` : "")
+      + `<div class="pager no-print">${idx > 0 ? btn("go", "← Back", visibleSteps[idx - 1][0]) : ""}${idx >= 0 && idx < visibleSteps.length - 1 ? btn("go", "Next →", visibleSteps[idx + 1][0], "primary") : ""}</div>`;
+    if (mainEl && typeof mainEl.querySelectorAll === "function") {
+      mainEl.querySelectorAll('[data-setup-locked="1"] button, [data-setup-locked="1"] input, [data-setup-locked="1"] select, [data-setup-locked="1"] textarea').forEach((n) => {
+        n.disabled = true;
+      });
+    }
+    centerActiveStep();
+    updateGmPolling();
+    save();
+  } finally {
+    renderIssuesCache = null;
   }
-  const mainEl = document.getElementById("main");
-  mainEl.innerHTML = bodyHtml
-    + (stepIssues.length ? `<div class="box issues">${stepIssues.map((i) => `<p class="warn">• ${esc(i)}</p>`).join("")}</div>` : "")
-    + `<div class="pager no-print">${idx > 0 ? btn("go", "← Back", visibleSteps[idx - 1][0]) : ""}${idx >= 0 && idx < visibleSteps.length - 1 ? btn("go", "Next →", visibleSteps[idx + 1][0], "primary") : ""}</div>`;
-  if (mainEl && typeof mainEl.querySelectorAll === "function") {
-    mainEl.querySelectorAll('[data-setup-locked="1"] button, [data-setup-locked="1"] input, [data-setup-locked="1"] select, [data-setup-locked="1"] textarea').forEach((n) => {
-      n.disabled = true;
-    });
-  }
-  centerActiveStep();
-  updateGmPolling();
-  save();
 }
 function centerActiveStep() {
   if (!isMobile()) return;
@@ -4211,26 +4574,166 @@ const ACTIONS = {
       render();
     });
   },
-  importLegacyVault: () => {
-    const code = (syncState.legacyCodeInput || "").trim();
-    if (code.length < 12) { showToast("Legacy vault code must be at least 12 characters.", "error"); return; }
-    importFromLegacyVault(code).then((res) => {
-      syncState.legacyCodeInput = "";
-      if (res.activeId) {
-        const loaded = rosterLoadStateById(res.activeId);
-        if (loaded) {
-          S = loaded;
-          step = defaultStepForCharacter(S);
-          safeSessionSet(STEP_KEY, step);
-        }
+  openSharePlayer: () => {
+    const charId = rosterActiveId() || "";
+    shareUi = {
+      open: true,
+      source: "player",
+      slotId: "",
+      charId,
+      name: S.name || "Unnamed",
+      shareId: S.shareId || "",
+      shareOwnerUid: S.shareOwnerUid || "",
+      busy: false,
+      error: "",
+    };
+    renderModalIntoDom();
+  },
+  openShareGm: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st) return;
+    shareUi = {
+      open: true,
+      source: "gm",
+      slotId,
+      charId: row.charId || "",
+      name: row.st.name || "Unnamed",
+      shareId: row.st.shareId || "",
+      shareOwnerUid: row.st.shareOwnerUid || "",
+      busy: false,
+      error: "",
+    };
+    renderModalIntoDom();
+  },
+  closeShareModal: () => {
+    shareUi.open = false;
+    shareUi.error = "";
+    renderModalIntoDom();
+  },
+  shareOpenSignIn: () => {
+    shareUi.open = false;
+    syncState.drawerOpen = true;
+    renderModalIntoDom();
+    renderVaultDrawerIntoDom();
+  },
+  sharePublish: () => {
+    const isGmSrc = shareUi.source === "gm";
+    const row = isGmSrc ? gmPartyRows().find((r) => r.slotId === shareUi.slotId) : null;
+    const stateObj = isGmSrc ? row?.st : S;
+    const charId = isGmSrc ? row?.charId : rosterActiveId();
+    if (!stateObj) { shareUi.error = "Character data not available."; renderModalIntoDom(); return; }
+    shareUi.busy = true;
+    shareUi.error = "";
+    renderModalIntoDom();
+    const user = getAuthUser();
+    const reuseId = shareUi.shareId && shareUi.shareOwnerUid === user?.uid ? shareUi.shareId : "";
+    publishCharacterShare({ charId, stateObj, existingShareId: reuseId }).then(async (res) => {
+      if (isGmSrc && row && row.st && row.charId) {
+        const nextSt = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
+        nextSt.shareId = res.shareId;
+        nextSt.shareOwnerUid = res.ownerUid;
+        await gmSaveSlotCharacter(row.slotId, row.charId, nextSt).catch(() => {});
+      } else {
+        S.shareId = res.shareId;
+        S.shareOwnerUid = res.ownerUid;
+        save();
       }
-      showToast(`Imported ${res.count} character${res.count === 1 ? "" : "s"} from legacy vault into your account!`, "ok");
+      shareUi.shareId = res.shareId;
+      shareUi.shareOwnerUid = res.ownerUid;
+      shareUi.busy = false;
+      shareUi.error = "";
+      renderModalIntoDom();
       render();
+      showToast(reuseId ? "Live share link updated." : "Live share link created!", "ok");
     }).catch((err) => {
-      showToast(err.message || String(err), "error");
-      render();
+      shareUi.busy = false;
+      shareUi.error = err.message || String(err);
+      renderModalIntoDom();
     });
   },
+  sharePublishNew: () => {
+    shareUi.shareId = "";
+    shareUi.shareOwnerUid = "";
+    ACTIONS.sharePublish();
+  },
+  shareCopyUrl: () => {
+    if (!shareUi.shareId) return;
+    copyTextHelper(buildShareUrl(shareUi.shareId), "Share link copied to clipboard!");
+  },
+  shareNativeUrl: () => {
+    if (!shareUi.shareId || typeof navigator === "undefined" || typeof navigator.share !== "function") return;
+    navigator.share({
+      title: `${shareUi.name || "Character"} — Character Sheet`,
+      url: buildShareUrl(shareUi.shareId),
+    }).catch(() => {});
+  },
+  shareRevoke: () => {
+    if (!shareUi.shareId) return;
+    if (!confirm("Revoke this share link? Anyone opening the old link will no longer be able to view this character.")) return;
+    const sid = shareUi.shareId;
+    const isGmSrc = shareUi.source === "gm";
+    shareUi.busy = true;
+    shareUi.error = "";
+    renderModalIntoDom();
+    revokeCharacterShare(sid).then(async () => {
+      if (isGmSrc) {
+        const row = gmPartyRows().find((r) => r.slotId === shareUi.slotId);
+        if (row && row.st && row.charId) {
+          const nextSt = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
+          nextSt.shareId = "";
+          nextSt.shareOwnerUid = "";
+          await gmSaveSlotCharacter(row.slotId, row.charId, nextSt).catch(() => {});
+        }
+      } else {
+        S.shareId = "";
+        S.shareOwnerUid = "";
+        save();
+      }
+      shareUi.shareId = "";
+      shareUi.shareOwnerUid = "";
+      shareUi.busy = false;
+      renderModalIntoDom();
+      render();
+      showToast("Share link revoked.", "info");
+    }).catch((err) => {
+      shareUi.busy = false;
+      shareUi.error = err.message || String(err);
+      renderModalIntoDom();
+    });
+  },
+  sharedCopyLink: () => {
+    if (!sharedView.shareId) return;
+    copyTextHelper(buildShareUrl(sharedView.shareId), "Share link copied!");
+  },
+  sharedImportCopy: () => {
+    const st = sharedView.record?.state;
+    if (!st) return;
+    const out = rosterUpsertImported(st, { mode: "copy" });
+    S = out.state;
+    undoStack.length = 0;
+    sharedView = { shareId: "", loading: false, error: "", record: null };
+    try {
+      if (window.history && typeof window.history.replaceState === "function") {
+        window.history.replaceState(null, "", `${window.location.origin}${window.location.pathname}`);
+      }
+    } catch { /* ignore */ }
+    appRole = "player";
+    saveAppRole("player");
+    step = "sheet";
+    safeSessionSet(STEP_KEY, step);
+    showToast(`Saved "${S.name || "Character"}" to your vault.`, "ok");
+    render();
+  },
+  sharedOpenApp: () => {
+    sharedView = { shareId: "", loading: false, error: "", record: null };
+    try {
+      if (window.history && typeof window.history.replaceState === "function") {
+        window.history.replaceState(null, "", `${window.location.origin}${window.location.pathname}`);
+      }
+    } catch { /* ignore */ }
+    render();
+  },
+  sharedRetry: () => { loadSharedCharacterFromUrl(); },
   lookupType: (t) => { lookupFilter.type = t; lookupFilter.open = true; },
   lookupOwned: () => { lookupFilter.ownedOnly = !lookupFilter.ownedOnly; lookupFilter.open = true; },
   lookupToggle: () => { lookupFilter.open = !lookupFilter.open; if (!lookupFilter.open) lookupFilter.q = ""; },
@@ -4721,7 +5224,7 @@ const ACTIONS = {
     }).catch((err) => showToast(err.message || String(err), "error"));
   },
   gmTab: (tab) => {
-    gmUi.tab = ["overview", "party", "xp", "combat", "corruption", "vaults"].includes(tab) ? tab : "overview";
+    gmUi.tab = ["overview", "party", "xp", "combat", "corruption", "gear", "vaults"].includes(tab) ? tab : "overview";
     gmUi.inspectSlotId = null;
   },
   gmToggleAllCards: (tab) => {
@@ -4730,17 +5233,35 @@ const ACTIONS = {
     active.forEach((p) => { gmUi.collapsedCards[`${tab}:${p.slotId}`] = !allMin; });
   },
   gmRemoveVault: (slotId) => {
-    if (!confirm("Remove this character from the campaign? (The player's own character data is NOT deleted.)")) return;
-    gmRemovePlayerVault(slotId).then(() => {
+    const cmp = getActiveGmCampaign();
+    const party = cmp?.party || [];
+    const slot = party.find((s) => s.slotId === slotId);
+    const sameUidCount = slot ? party.filter((s) => s.uid === slot.uid && s.charId).length : 0;
+    const promptMsg = sameUidCount <= 1
+      ? "Remove this player from the campaign and rotate the invite code so they cannot rejoin with the old code? (Their own character data is NOT deleted.)"
+      : "Remove this character from the campaign? (The player remains in the campaign with their other character(s), and their own data is NOT deleted.)";
+    if (!confirm(promptMsg)) return;
+    gmRemovePlayerVault(slotId).then((res) => {
       if (gmUi.inspectSlotId === slotId) gmUi.inspectSlotId = null;
       if (gmUi.xpTarget === slotId) gmUi.xpTarget = "all";
-      showToast("Character removed from campaign.", "info");
+      const msg = res?.removedMember && res.newInviteCode
+        ? `Player removed & invite code rotated to ${res.newInviteCode}.`
+        : "Character removed from campaign.";
+      showToast(msg, "ok");
       render();
+    }).catch((err) => {
+      showToast(`Failed to remove player: ${err.message || err}`, "error");
+      gmSyncAllVaults().then(() => { if (appRole === "gm") render(); });
     });
   },
   gmMoveVault: (arg) => {
     const [slotId, delta] = arg.split("|");
-    gmMovePlayerVault(slotId, +delta || 0).then(() => { if (appRole === "gm") render(); });
+    gmMovePlayerVault(slotId, +delta || 0).then(() => {
+      if (appRole === "gm") render();
+    }).catch((err) => {
+      showToast(`Failed to reorder party: ${err.message || err}`, "error");
+      gmSyncAllVaults().then(() => { if (appRole === "gm") render(); });
+    });
   },
   gmToggleHideTalent: (arg) => {
     const [encKey, encName] = arg.split("|");
@@ -5035,6 +5556,140 @@ const ACTIONS = {
       render();
     }).catch((err) => {
       showToast(`Failed to sync mutation: ${err.message || err}`, "error");
+      render();
+    });
+  },
+  gmGearAddSecret: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.secretKey) return;
+    const inp = gmUi.gearInputs[slotId] || {};
+    const name = String(inp.name || "").trim().slice(0, 120);
+    if (!name) { showToast("Enter an item name first.", "error"); return; }
+    const catMatch = findGear(name);
+    const encRaw = String(inp.enc ?? "").trim();
+    const encVal = encRaw !== "" ? Math.max(0, Math.trunc(+encRaw || 0)) : (catMatch ? encOf(catMatch.name) : 0);
+    const locs = ownedStorageLocations(row.st);
+    let loc = locs.includes(inp.loc) ? inp.loc : "Carried";
+    if (loc === "Worn" && catMatch && /WEAPON|AMMUNITION/i.test(catMatch.table)) loc = "Carried";
+    const note = String(inp.note || "").trim().slice(0, 200);
+    updateGmGearRecord(row.secretKey, (rec) => {
+      rec.adds.push({
+        name: catMatch ? catMatch.name : name,
+        enc: encVal,
+        loc,
+        note,
+        catalog: !!catMatch,
+        ts: Date.now(),
+      });
+    });
+    gmUi.gearInputs[slotId] = Object.assign({}, inp, { name: "", enc: "", note: "" });
+    showToast(`Staged secret addition "${catMatch ? catMatch.name : name}" for ${row.st.name || "Character"}.`, "ok");
+  },
+  gmGearRemovePendingAdd: (arg) => {
+    const [encKey, idxStr] = String(arg || "").split("|");
+    const key = decodeURIComponent(encKey);
+    const idx = +idxStr;
+    updateGmGearRecord(key, (rec) => { rec.adds.splice(idx, 1); });
+  },
+  gmGearToggleRemove: (arg) => {
+    const [slotId, encItemKey] = String(arg || "").split("|");
+    const itemKey = decodeURIComponent(encItemKey || "");
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.secretKey || !itemKey) return;
+    const item = inventoryItems(row.st).find((it) => it.key === itemKey);
+    const inp = gmUi.gearInputs[slotId] || {};
+    const reason = String(inp.removeReason || "").trim().slice(0, 160);
+    let added = false;
+    updateGmGearRecord(row.secretKey, (rec) => {
+      const idx = rec.removals.findIndex((r) => r.key === itemKey);
+      if (idx >= 0) {
+        rec.removals.splice(idx, 1);
+      } else if (item) {
+        rec.removals.push({ key: itemKey, name: item.name, reason, ts: Date.now() });
+        added = true;
+      }
+    });
+    if (added && reason) {
+      gmUi.gearInputs[slotId] = Object.assign({}, inp, { removeReason: "" });
+    }
+  },
+  gmClearGear: (encKey) => {
+    const key = decodeURIComponent(encKey);
+    updateGmGearRecord(key, (rec) => { rec.adds = []; rec.removals = []; });
+    showToast("Pending secret item changes discarded.", "info");
+  },
+  gmRevealGear: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.charId || !row.secretKey) return;
+    const rec = getGmGearRecord(row.secretKey);
+    if (!rec.adds.length && !rec.removals.length) return;
+    const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
+
+    // 1. Apply removals safely: start: keys first, then buy: & custom: sorted highest-index first so splices never shift earlier targets
+    const remRank = (k) => {
+      if (k.startsWith("buy:")) return [1, -(+k.slice(4) || 0)];
+      if (k.startsWith("custom:")) return [2, -(+k.slice(7) || 0)];
+      return [0, 0];
+    };
+    const sortedRems = rec.removals.slice().sort((a, b) => {
+      const [ga, ia] = remRank(a.key);
+      const [gb, ib] = remRank(b.key);
+      return (ga - gb) || (ia - ib);
+    });
+    let removedApplied = 0;
+    sortedRems.forEach((rem) => {
+      const liveItems = inventoryItems(st);
+      let target = liveItems.find((it) => it.key === rem.key && it.name === rem.name);
+      if (!target) target = liveItems.find((it) => it.name === rem.name);
+      if (!target) return;
+      const beforeLen = (st.discardedLog || []).length;
+      discardGearByKey(st, target.key);
+      removedApplied += 1;
+      if (rem.reason && (st.discardedLog || []).length > beforeLen) {
+        const entry = st.discardedLog[st.discardedLog.length - 1];
+        entry.note = entry.note ? `${entry.note} · GM: ${rem.reason}` : `GM: ${rem.reason}`;
+      }
+    });
+
+    // 2. Apply additions cleanly (catalog -> looted inventory entry; custom -> customItems)
+    let addedApplied = 0;
+    rec.adds.forEach((a) => {
+      const cleanName = String(a.name || "").trim();
+      if (!cleanName) return;
+      const catMatch = findGear(cleanName);
+      const encVal = Number.isFinite(+a.enc) ? Math.max(0, Math.trunc(+a.enc)) : (catMatch ? encOf(catMatch.name) : 0);
+      let newKey = "";
+      if (catMatch) {
+        st.inventory = st.inventory || [];
+        st.inventory.push({ name: catMatch.name, price: 0, enc: encVal, loot: true });
+        newKey = `buy:${st.inventory.length - 1}`;
+      } else {
+        st.customItems = st.customItems || [];
+        st.customItems.push({ name: cleanName, enc: encVal, category: "trap" });
+        newKey = `custom:${st.customItems.length - 1}`;
+      }
+      const validLocs = ownedStorageLocations(st);
+      let loc = validLocs.includes(a.loc) ? a.loc : "Carried";
+      if (loc === "Worn" && catMatch && /WEAPON|AMMUNITION/i.test(catMatch.table)) loc = "Carried";
+      st.itemLoc = st.itemLoc || {};
+      if (loc !== "Carried") st.itemLoc[newKey] = loc;
+      if (a.note) {
+        st.itemNotes = st.itemNotes || {};
+        st.itemNotes[newKey] = String(a.note).trim();
+      }
+      addedApplied += 1;
+    });
+
+    migrateState(st);
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      updateGmGearRecord(row.secretKey, (r) => { r.adds = []; r.removals = []; });
+      const parts = [];
+      if (addedApplied) parts.push(`+${addedApplied} added`);
+      if (removedApplied) parts.push(`−${removedApplied} removed`);
+      showToast(`Synced ${parts.join(", ") || "items"} to ${st.name || "Character"}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to sync gear: ${err.message || err}`, "error");
       render();
     });
   },
@@ -5334,10 +5989,6 @@ document.addEventListener("input", (ev) => {
     syncState.inviteInput = el.value;
     return;
   }
-  if (el.dataset.vault === "legacy") {
-    syncState.legacyCodeInput = el.value;
-    return;
-  }
   if (el.dataset.auth) {
     authUi[el.dataset.auth] = el.value;
     return;
@@ -5361,6 +6012,11 @@ document.addEventListener("input", (ev) => {
   if (el.dataset.gmCorrF) {
     const [slotId, field] = el.dataset.gmCorrF.split("|");
     gmUi.corrInputs[slotId] = Object.assign({ amt: "", note: "", mutType: "Physical", mutName: "", mutEffect: "" }, gmUi.corrInputs[slotId], { [field]: el.value });
+    return;
+  }
+  if (el.dataset.gmGearF) {
+    const [slotId, field] = el.dataset.gmGearF.split("|");
+    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "" }, gmUi.gearInputs[slotId], { [field]: el.value });
     return;
   }
   if (el.dataset.gmXpAmt) {
@@ -5437,6 +6093,11 @@ document.addEventListener("change", (ev) => {
     gmUi.corrInputs[slotId] = Object.assign({ amt: "", note: "", mutType: "Physical", mutName: "", mutEffect: "" }, gmUi.corrInputs[slotId], { [field]: el.value });
     return;
   }
+  if (el.dataset.gmGearF) {
+    const [slotId, field] = el.dataset.gmGearF.split("|");
+    gmUi.gearInputs[slotId] = Object.assign({ name: "", enc: "", loc: "Carried", note: "", removeReason: "" }, gmUi.gearInputs[slotId], { [field]: el.value });
+    return;
+  }
   if (el.dataset.actChange) { ACTIONS[el.dataset.actChange](el.dataset.arg ?? el.value, el); render(); return; }
   if (el.dataset.bind) { applyBind(el); if (el.dataset.rerender !== undefined || el.tagName === "SELECT") render(); else save(); }
 });
@@ -5468,7 +6129,11 @@ if (portraitInEl && portraitInEl.addEventListener) {
   });
 }
 applyTheme(loadTheme());
-render();
+if (sharedView.shareId) {
+  loadSharedCharacterFromUrl();
+} else {
+  render();
+}
 if (typeof window !== "undefined" && window.addEventListener) {
   window.addEventListener("online", () => {
     if (!isSignedIn()) return;

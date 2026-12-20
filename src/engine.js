@@ -8,7 +8,7 @@ const bonus = (v) => Math.floor(v / 10);
 
 function newState() {
   return {
-    version: 4, name: "", portrait: "", appearance: { age: "", height: "", eyes: "", hair: "", desc: "" },
+    version: 4, name: "", portrait: "", shareId: "", shareOwnerUid: "", appearance: { age: "", height: "", eyes: "", hair: "", desc: "" },
     species: null, speciesMode: null, speciesRoll: null,
     career: null, careerMode: null, careerRolls: [], l2Trappings: [],
     charMethod: null, rollsA: null, rollsC: null, assign: null, points: null, charBonus: {}, charOther: {}, manualChars: false,
@@ -750,19 +750,142 @@ function stackTrappingItems(st, items, stack = true) {
   return rows.sort((a, b) => a.name.localeCompare(b.name) || a.note.localeCompare(b.note));
 }
 
+const SAFE_PORTRAIT_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]{16,80000}$/;
+function isSafePortraitDataUrl(val) {
+  return typeof val === "string" && SAFE_PORTRAIT_RE.test(val);
+}
+
+function sanitizeIntMap(obj, { allowedKeys = null, min = -9999, max = 9999 } = {}) {
+  const out = {};
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return out;
+  Object.entries(obj).forEach(([k, v]) => {
+    if (allowedKeys && !allowedKeys.includes(k)) return;
+    if (v == null || v === "") return;
+    const n = +v;
+    if (!Number.isFinite(n)) return;
+    out[k] = Math.min(max, Math.max(min, Math.trunc(n)));
+  });
+  return out;
+}
+
 function migrateState(st) {
-  if (!st.moneyLost) st.moneyLost = [];
+  if (!st || typeof st !== "object") return newState();
+  st.name = String(st.name || "");
+  st.ambition = String(st.ambition || st.longAmbition || "");
+  st.partyAmbition = String(st.partyAmbition || "");
+  st.notes = String(st.notes || "");
+  st.characterNotes = String(st.characterNotes || "");
+  const ap = st.appearance && typeof st.appearance === "object" && !Array.isArray(st.appearance) ? st.appearance : {};
+  st.appearance = {
+    age: String(ap.age ?? ""),
+    height: String(ap.height ?? ""),
+    eyes: String(ap.eyes ?? ""),
+    hair: String(ap.hair ?? ""),
+    desc: String(ap.desc ?? ""),
+  };
+  if (!isSafePortraitDataUrl(st.portrait)) st.portrait = "";
+  if (typeof st.shareId !== "string" || !/^shr_[a-zA-Z0-9_-]{12,24}$/.test(st.shareId)) st.shareId = "";
+  if (typeof st.shareOwnerUid !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(st.shareOwnerUid)) st.shareOwnerUid = "";
+
+  st.careerLevel = Math.min(4, Math.max(1, Math.trunc(+st.careerLevel || 1)));
+  st.ticks = Math.max(0, Math.trunc(+st.ticks || 0));
+  st.careerHistory = (Array.isArray(st.careerHistory) ? st.careerHistory : []).map((x) => String(x || "")).filter(Boolean);
+  st.boughtTalents = (Array.isArray(st.boughtTalents) ? st.boughtTalents : []).map((x) => String(x || "")).filter(Boolean);
+  st.spells = (Array.isArray(st.spells) ? st.spells : []).map((x) => String(x || "")).filter(Boolean);
+  st.miracles = (Array.isArray(st.miracles) ? st.miracles : []).map((x) => String(x || "")).filter(Boolean);
+  st.l2Trappings = (Array.isArray(st.l2Trappings) ? st.l2Trappings : []).map((x) => String(x || "")).filter(Boolean);
+
+  st.charBonus = sanitizeIntMap(st.charBonus, { allowedKeys: CHARS, min: -50, max: 50 });
+  st.charOther = sanitizeIntMap(st.charOther, { allowedKeys: CHARS, min: -200, max: 200 });
+  if (st.points && typeof st.points === "object" && !Array.isArray(st.points)) {
+    const pts = {};
+    CHARS.forEach((c) => {
+      const n = +st.points[c];
+      pts[c] = Number.isFinite(n) ? Math.min(100, Math.max(0, Math.trunc(n))) : 0;
+    });
+    st.points = pts;
+  } else {
+    st.points = null;
+  }
+  if (Array.isArray(st.rollsA)) {
+    st.rollsA = st.rollsA.map((v) => (v == null || v === "" ? null : (Number.isFinite(+v) ? Math.trunc(+v) : null)));
+  } else {
+    st.rollsA = null;
+  }
+  if (Array.isArray(st.rollsC)) {
+    st.rollsC = st.rollsC.map((v) => (v == null || v === "" ? null : (Number.isFinite(+v) ? Math.trunc(+v) : null)));
+  } else {
+    st.rollsC = null;
+  }
+  if (st.assign && typeof st.assign === "object" && !Array.isArray(st.assign)) {
+    const asg = {};
+    CHARS.forEach((c) => {
+      const v = st.assign[c];
+      if (v != null && v !== "" && Number.isFinite(+v)) asg[c] = Math.trunc(+v);
+    });
+    st.assign = asg;
+  } else {
+    st.assign = null;
+  }
+  const rawAdv = st.adv && typeof st.adv === "object" && !Array.isArray(st.adv) ? st.adv : {};
+  st.adv = {
+    chars: sanitizeIntMap(rawAdv.chars, { allowedKeys: CHARS, min: 0, max: 50 }),
+    skills: sanitizeIntMap(rawAdv.skills, { min: 0, max: 50 }),
+  };
+  st.careerAdv = sanitizeIntMap(st.careerAdv, { min: 0, max: 50 });
+
+  const rawXp = st.xp && typeof st.xp === "object" && !Array.isArray(st.xp) ? st.xp : {};
+  const rawLog = Array.isArray(rawXp.log) ? rawXp.log : [];
+  st.xp = {
+    total: Number.isFinite(+rawXp.total) ? Math.trunc(+rawXp.total) : 0,
+    log: rawLog.filter((e) => e && typeof e === "object").map((e) => {
+      const out = {
+        label: String(e.label || ""),
+        cost: Number.isFinite(+e.cost) ? Math.max(0, Math.trunc(+e.cost)) : 0,
+      };
+      if (Number.isFinite(+e.award) && Math.trunc(+e.award) > 0) out.award = Math.trunc(+e.award);
+      if (e.source === "gm" || e.source === "player") out.source = e.source;
+      if (e.type === "setup") out.type = "setup";
+      if (Number.isFinite(+e.ts) && +e.ts > 0) out.ts = Math.trunc(+e.ts);
+      return out;
+    }),
+  };
+
+  if (st.dooming && typeof st.dooming === "object" && !Array.isArray(st.dooming)) {
+    st.dooming = {
+      text: String(st.dooming.text || ""),
+      custom: !!st.dooming.custom,
+      roll: st.dooming.roll != null && Number.isFinite(+st.dooming.roll) ? Math.trunc(+st.dooming.roll) : null,
+    };
+  } else {
+    st.dooming = null;
+  }
+
+  if (st.wealth && typeof st.wealth === "object" && !Array.isArray(st.wealth)) {
+    st.wealth = {
+      pennies: Number.isFinite(+st.wealth.pennies) ? Math.max(0, Math.trunc(+st.wealth.pennies)) : 0,
+      text: String(st.wealth.text || ""),
+    };
+  } else {
+    st.wealth = null;
+  }
+  const sanitizeMoneyList = (arr) => (Array.isArray(arr) ? arr : [])
+    .filter((m) => m && typeof m === "object")
+    .map((m) => ({
+      pennies: Number.isFinite(+m.pennies) ? Math.max(0, Math.trunc(+m.pennies)) : 0,
+      note: String(m.note || ""),
+    }));
+  st.moneyAdded = sanitizeMoneyList(st.moneyAdded);
+  st.moneyLost = sanitizeMoneyList(st.moneyLost);
   st.fateLog = (Array.isArray(st.fateLog) ? st.fateLog : [])
     .filter((e) => e && (e.stat === "fate" || e.stat === "fortune") && Number.isFinite(+e.delta) && +e.delta !== 0)
     .map((e) => ({ stat: e.stat, delta: Math.trunc(+e.delta), note: String(e.note || "") }));
-  if (!st.itemLoc) st.itemLoc = {};
-  if (!st.itemNotes) st.itemNotes = {};
-  if (!st.removedGear) st.removedGear = [];
-  if (st.gearDiscardedSpend == null) st.gearDiscardedSpend = 0;
-  if (!st.discardedLog) st.discardedLog = [];
+  if (!st.itemLoc || typeof st.itemLoc !== "object" || Array.isArray(st.itemLoc)) st.itemLoc = {};
+  if (!st.itemNotes || typeof st.itemNotes !== "object" || Array.isArray(st.itemNotes)) st.itemNotes = {};
+  if (!Array.isArray(st.removedGear)) st.removedGear = [];
+  st.gearDiscardedSpend = Number.isFinite(+st.gearDiscardedSpend) ? Math.max(0, Math.trunc(+st.gearDiscardedSpend)) : 0;
+  if (!Array.isArray(st.discardedLog)) st.discardedLog = [];
   if (st.manualChars == null) st.manualChars = false;
-  if (typeof st.portrait !== "string" || (st.portrait && !st.portrait.startsWith("data:image/"))) st.portrait = "";
-  if (st.longAmbition && !st.ambition) st.ambition = st.longAmbition;
   st.statusMod = Math.trunc(+st.statusMod || 0);
   if (st.curWounds != null) st.curWounds = Math.max(0, Math.trunc(+st.curWounds || 0));
   st.fortuneSpent = Math.max(0, Math.trunc(+st.fortuneSpent || 0));
@@ -783,6 +906,7 @@ function migrateState(st) {
   inventoryItems(st).forEach((it) => {
     if (itemIsWeapon(st, it) && itemStorageLoc(st, it.key) === "Worn") st.itemLoc[it.key] = "Carried";
   });
+  return st;
 }
 
 function startingTrappings(st) {
@@ -814,7 +938,7 @@ function careerTalentEntries(st) {
   return out;
 }
 const ticksNeeded = (st) => LEVEL_TICKS[st.careerLevel + 1] || null;
-const xpSpent = (st) => st.xp.log.reduce((a, e) => a + e.cost, 0);
+const xpSpent = (st) => (st.xp?.log || []).reduce((a, e) => a + (Number.isFinite(+e?.cost) ? Math.trunc(+e.cost) : 0), 0);
 
 /* ---------- magic ---------- */
 function magicProfile(st, D) {

@@ -35,6 +35,14 @@ EXCELJS = ROOT / "node_modules" / "exceljs" / "dist" / "exceljs.min.js"
 
 
 def load_data():
+    if not RAW.is_file():
+        for candidate in (OUT, PAGES / "index.html"):
+            if candidate.is_file():
+                m = re.search(r"const DATA = (.*?);</script>", candidate.read_text(encoding="utf-8"), flags=re.S)
+                if m:
+                    print(f"using embedded DATA from {candidate.name} ({RAW.name} not present)")
+                    return scrub_brand(json.loads(m.group(1)))
+        raise SystemExit(f"Missing data source: {RAW} (and no built HTML fallback found)")
     data = json.loads(RAW.read_text(encoding="utf-8"))
     for c in data["careers"]:
         c["name"] = c["name"].replace("'", "'")
@@ -111,20 +119,18 @@ def build_html(data, for_site=False):
 
 def build_pages(data):
     """GitHub Pages only publishes from / (root) or /docs — not /site."""
-    if not TEMPLATE_SRC.is_file():
-        raise SystemExit(f"Missing Excel template: {TEMPLATE_SRC}")
-    if not EXCELJS.is_file():
-        raise SystemExit(f"Missing ExcelJS — run: npm install (in {ROOT})")
     PAGES.mkdir(exist_ok=True)
     (PAGES / "index.html").write_text(build_html(data, for_site=True), encoding="utf-8")
-    shutil.copy2(TEMPLATE_SRC, PAGES / TEMPLATE_OUT)
-    lib = PAGES / "lib"
-    lib.mkdir(exist_ok=True)
-    shutil.copy2(EXCELJS, lib / "exceljs.min.js")
     (PAGES / ".nojekyll").write_text("", encoding="utf-8")
     print(f"wrote {PAGES / 'index.html'}")
-    print(f"wrote {PAGES / TEMPLATE_OUT}")
-    print(f"wrote {lib / 'exceljs.min.js'}")
+    if TEMPLATE_SRC.is_file():
+        shutil.copy2(TEMPLATE_SRC, PAGES / TEMPLATE_OUT)
+        print(f"wrote {PAGES / TEMPLATE_OUT}")
+    if EXCELJS.is_file():
+        lib = PAGES / "lib"
+        lib.mkdir(exist_ok=True)
+        shutil.copy2(EXCELJS, lib / "exceljs.min.js")
+        print(f"wrote {lib / 'exceljs.min.js'}")
 
 
 def main():

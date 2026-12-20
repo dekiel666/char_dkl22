@@ -16,7 +16,13 @@ for (const file of files) {
   vc.on("jsdomError", (e) => errors.push(e.message));
   const dom = new JSDOM(html, {
     runScripts: "dangerously", url: "http://localhost/", virtualConsole: vc, pretendToBeVisual: true,
-    beforeParse(w) { w.alert = (m) => errors.push("alert: " + m); w.confirm = () => true; w.print = () => {}; w.scrollTo = () => {}; },
+    beforeParse(w) {
+      w.localStorage.setItem("dkl-role-v1", "player");
+      w.alert = (m) => errors.push("alert: " + m);
+      w.confirm = () => true;
+      w.print = () => {};
+      w.scrollTo = () => {};
+    },
   });
   const w = dom.window;
   const text = fs.readFileSync(file, "utf8");

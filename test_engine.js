@@ -3,13 +3,11 @@ const path = require("path");
 const vm = require("vm");
 
 const src = (f) => fs.readFileSync(path.join(__dirname, "src", f), "utf8");
-const dataPkg = String.fromCharCode(119, 102, 114, 112) + "_extract";
-const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "..", dataPkg, "data_raw.json"), "utf8"));
 const html = fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "utf8");
 const dataJson = html.match(/const DATA = (.*?);<\/script>/s)[1];
 const ctx = { console, Math, JSON };
 vm.createContext(ctx);
-vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent};`, ctx);
+vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent};`, ctx);
 const A = ctx.api;
 let fails = 0;
 const check = (cond, msg) => { if (!cond) { fails++; console.log("FAIL", msg); } };
@@ -81,5 +79,27 @@ const allTrap = new Set();
 A.DATA.careers.forEach((c) => c.levels[0].trappings.forEach((t) => allTrap.add(t)));
 const notFound = [...allTrap].filter((t) => A.parseChoice(t).fixed && !A.findGear(t));
 console.log(`level-1 trappings not in shop (${notFound.length}/${allTrap.size}):`, notFound.slice(0, 40).join("; "));
+
+// Security & state migration checks
+check(!A.isSafePortraitDataUrl('data:image/png;base64," onerror="alert(1)'), "rejects attribute-injection portrait");
+check(!A.isSafePortraitDataUrl("data:image/svg+xml;base64,PHN2Zy8+"), "rejects SVG portrait");
+check(A.isSafePortraitDataUrl("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA=="), "accepts valid JPEG portrait");
+const evil = A.migrateState(Object.assign(A.newState(), {
+  portrait: 'data:image/png;base64," onerror="alert(1)',
+  shareId: 'shr_bad"><script>',
+  ticks: "<img src=x onerror=alert(1)>",
+  dooming: { text: "Doom", roll: "<img src=x>" },
+  charOther: { WS: "<script>1</script>", T: 5 },
+  xp: { total: "<img src=x>", log: [{ label: "ok", award: "<img src=x onerror=alert(1)>", cost: "<b>10</b>" }, { label: "real", award: 50, cost: 0 }] },
+}));
+check(evil && evil.portrait === "", "migrateState clears malicious portrait and returns state");
+check(evil.shareId === "", "migrateState clears malicious shareId");
+check(evil.ticks === 0, "migrateState coerces ticks to int");
+check(evil.dooming.roll === null, "migrateState coerces dooming.roll");
+check(evil.charOther.WS === undefined && evil.charOther.T === 5, "migrateState strips non-numeric charOther");
+check(evil.xp.total === 0, "migrateState coerces xp.total");
+check(evil.xp.log[0].award === undefined && evil.xp.log[0].cost === 0 && evil.xp.log[1].award === 50, "migrateState coerces xp.log award/cost");
+check(A.xpSpent(evil) === 0, "xpSpent returns numeric total");
+
 console.log(fails ? `${fails} FAILURES` : "ALL CHECKS PASSED");
 process.exit(fails ? 1 : 0);

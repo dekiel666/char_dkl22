@@ -4,38 +4,26 @@ rules_version = '2';
 // Assumed Data Model
 // ===============================================================
 //
-// This security rules file supports TWO side-by-side sync models plus
-// a lightweight non-PII in-app Feedback Tracker:
+// This security rules file protects the Authenticated Account & Campaign
+// Sync model, a developer-only In-App Feedback Tracker, and capability-URL
+// Live Read-Only Character View Sharing:
 //
 // ---------------------------------------------------------------
-// MODEL A (Legacy live `main` compatibility — DO NOT BREAK)
+// RETIRED: LEGACY /vaults/{vaultId}
 // ---------------------------------------------------------------
-// Access Model:
-//   Unauthenticated capability-token sync (no Firebase Auth).
-//   Each user or RPG party enters a secret Vault Code (min 12 chars),
-//   which the client hashes with SHA-256 into a 64-character lowercase
-//   hex `vaultId`. Knowledge of `vaultId` grants read/write access only
-//   to that vault's `characters` subcollection.
-//
-// Collection: /vaults/{vaultId}
-//   - Direct read/write/list is ALWAYS DENIED to prevent vault
-//     enumeration and arbitrary writes to parent vault documents.
-//
-// Subcollection: /vaults/{vaultId}/characters/{charId}
-//   Document ID (`vaultId`): ^[0-9a-f]{64}$ (excluding empty-string & all-zero)
-//   Document ID (`charId`):  ^[a-zA-Z0-9_-]{8,40}$
-//   Fields (exact required set; no extra fields allowed):
-//     - name:      string (required, 0..120 chars)
-//     - species:   string (required, 0..40 chars)
-//     - career:    string (required, 0..80 chars)
-//     - updatedAt: int    (required, 1..9999999999999)
-//     - data:      string (required, 2..100000 chars)
+// Legacy unauthenticated capability-token vaults (`/vaults/{vaultId}` and
+// `/vaults/{vaultId}/characters/{charId}`) are permanently retired and have
+// NO match block; all reads and writes fall through to the root default deny
+// (`allow read, write: if false;`).
 //
 // ---------------------------------------------------------------
 // MODEL B (Authenticated Account & Campaign Sync)
 // ---------------------------------------------------------------
 // Access Model:
-//   Firebase Authentication required for all reads and writes.
+//   Non-anonymous Firebase Authentication (`isNonAnonymousUser()`) is
+//   required for all account, character, campaign, member, GM secret,
+//   invite, and share write operations. Anonymous Firebase Auth sessions
+//   are explicitly blocked here and may ONLY create `/feedback` reports.
 //   Strict PII separation on /users/{uid}; mutual-consent GM access
 //   to campaign-linked player characters; invite-code gated campaign
 //   membership; strictly GM-only secrets subcollection.
@@ -46,7 +34,7 @@ rules_version = '2';
 //      - displayName: string (required, 0..80 chars)
 //      - email:       string (required, 0..160 chars; empty or valid email) [PII]
 //      - updatedAt:   int    (required, 1..9999999999999)
-//    Access: Owner only (get, create, update, delete). List ALWAYS DENIED.
+//    Access: Non-anonymous owner only (get, create, update, delete). List ALWAYS DENIED.
 //
 // 2. Subcollection: /users/{uid}/characters/{charId}
 //    Document ID (`charId`): ^[a-zA-Z0-9_-]{8,40}$
@@ -58,9 +46,9 @@ rules_version = '2';
 //      - updatedAt:  int    (required, 1..9999999999999)
 //      - data:       string (required, 2..100000 chars) - Serialized character JSON
 //    Access:
-//      - Owner: get, list (limit <= 50), create, update, delete.
-//      - Campaign GM: get & update ONLY when character is linked to a valid
-//        campaignId where caller is in gmUids AND owner is in memberUids.
+//      - Non-anonymous owner: get, list (limit <= 50), create, update, delete.
+//      - Non-anonymous Campaign GM: get & update ONLY when character is linked
+//        to a valid campaignId where caller is in gmUids AND owner is in memberUids.
 //        GM cannot modify campaignId, list, create, or delete.
 //
 // 3. Collection: /campaigns/{campaignId}
@@ -76,13 +64,13 @@ rules_version = '2';
 //      - createdAt:  int    (required, 1..9999999999999, immutable)
 //      - updatedAt:  int    (required, 1..9999999999999)
 //    Access:
-//      - get, list (limit <= 50): Authenticated GMs (in gmUids) or members
+//      - get, list (limit <= 50): Non-anonymous GMs (in gmUids) or members
 //        (in memberUids). Supports ARRAY_CONTAINS queries on gmUids/memberUids.
-//      - create: Authenticated creator; gmUid == auth.uid, gmUids == [auth.uid],
+//      - create: Non-anonymous creator; gmUid == auth.uid, gmUids == [auth.uid],
 //        empty memberUids & order.
 //      - update: Full schema + immutable gmUid/createdAt + either GM update,
 //        verified player self-join (requires /members/{uid}), or player self-leave.
-//      - delete: Primary creator (auth.uid == resource.data.gmUid) only.
+//      - delete: Non-anonymous primary creator (auth.uid == resource.data.gmUid) only.
 //
 // 4. Subcollection: /campaigns/{campaignId}/members/{memberUid}
 //    Document ID (`memberUid`): Firebase Auth UID of member
@@ -96,20 +84,20 @@ rules_version = '2';
 //      - setupLocks:     string (optional, 0..8000 chars) - JSON map keyed by charId storing GM lock overrides (GM-only write)
 //      - unlockRequests: string (optional, 0..4000 chars) - JSON map keyed by charId storing player unlock requests & GM denial status
 //    Access:
-//      - get: Member self or campaign GM.
-//      - list (limit <= 50): Campaign GM only.
-//      - create: Member self; inviteCode must match parent campaign's inviteCode;
-//        setupLocks must be absent or empty string ('').
-//      - update: Full schema + immutable uid/joinedAt; member self (inviteCode
-//        and setupLocks immutable) or campaign GM (may update setupLocks).
-//      - delete: Member self or campaign GM.
+//      - get: Non-anonymous member self or campaign GM.
+//      - list (limit <= 50): Non-anonymous campaign GM only.
+//      - create: Non-anonymous member self; inviteCode must match parent campaign's
+//        inviteCode; setupLocks must be absent or empty string ('').
+//      - update: Full schema + immutable uid/joinedAt; non-anonymous member self
+//        (inviteCode and setupLocks immutable) or campaign GM (may update setupLocks).
+//      - delete: Non-anonymous member self or campaign GM.
 //
 // 5. Subcollection: /campaigns/{campaignId}/gmSecrets/{docId}
 //    Document ID (`docId`): ^[a-zA-Z0-9_-]{1,40}$
 //    Fields (exact required set):
 //      - updatedAt: int    (required, 1..9999999999999)
 //      - data:      string (required, 2..100000 chars)
-//    Access: STRICTLY GM ONLY (get, list <= 20, create, update, delete).
+//    Access: STRICTLY non-anonymous GM ONLY (get, list <= 20, create, update, delete).
 //
 // 6. Collection: /invites/{inviteCode}
 //    Document ID (`inviteCode`): ^[A-Z0-9-]{6,24}$
@@ -121,11 +109,11 @@ rules_version = '2';
 //      - createdAt:  int    (required, 1..9999999999999, immutable)
 //    Access:
 //      - list: ALWAYS DENIED (prevents invite enumeration).
-//      - get: Authenticated exact lookup by code.
-//      - create/update/delete: Campaign GM only (with immutable fields on update).
+//      - get: Non-anonymous exact lookup by code.
+//      - create/update/delete: Non-anonymous Campaign GM only (with immutable fields on update).
 //
 // ---------------------------------------------------------------
-// IN-APP FEEDBACK TRACKER (Bug Reports & Improvement Ideas)
+// IN-APP FEEDBACK TRACKER (Hardened — Developer Read/Triage Only)
 // ---------------------------------------------------------------
 // 7. Collection: /feedback/{reportId}
 //    Document ID (`reportId`): ^fb_[a-z0-9]{8,20}$
@@ -141,13 +129,35 @@ rules_version = '2';
 //      - createdAt:   int    (required, 1..9999999999999, immutable)
 //      - updatedAt:   int    (required, 1..9999999999999)
 //    Access:
-//      - get: Valid reportId (non-PII tracker, readable for CLI reader & status lookup).
-//      - list (limit <= 50): Non-PII tracker listing for CLI reader.
-//      - create: Valid reportId + full schema + status == 'open' + resolution == ''
-//        (unauthenticated allowed so signed-out/local users can report login bugs).
-//      - update: STRICTLY app developer only (verified email dekiel666@gmail.com) +
-//        valid reportId + full schema + immutable createdAt & kind.
+//      - get: STRICTLY app developer only (verified email dekiel666@gmail.com) + valid reportId.
+//      - list (limit <= 50): STRICTLY app developer only.
+//      - create: Any authenticated user (`isAuthenticated()`, including Firebase Anonymous Auth
+//        so signed-out/local users can report login bugs) + valid reportId + full schema +
+//        status == 'open' + resolution == ''.
+//      - update: STRICTLY app developer only + valid reportId + full schema +
+//        immutable createdAt & kind.
 //      - delete: STRICTLY app developer only + valid reportId.
+//
+// ---------------------------------------------------------------
+// LIVE READ-ONLY CHARACTER VIEW SHARING (Option B)
+// ---------------------------------------------------------------
+// 8. Collection: /shares/{shareId}
+//    Document ID (`shareId`): ^shr_[a-zA-Z0-9_-]{12,24}$
+//    Fields (exact required set; no PII / no email):
+//      - ownerUid:  string (required, 1..128 chars, immutable; must match creator UID)
+//      - charId:    string (required, ^[a-zA-Z0-9_-]{8,40}$, immutable)
+//      - name:      string (required, 0..120 chars)
+//      - species:   string (required, 0..40 chars)
+//      - career:    string (required, 0..80 chars)
+//      - updatedAt: int    (required, 1..9999999999999)
+//      - data:      string (required, 2..100000 chars) - Serialized read-only character JSON
+//    Access:
+//      - list: ALWAYS DENIED (prevents share link enumeration).
+//      - get: Public read-only access by exact high-entropy shareId (no login required).
+//      - create: Non-anonymous owner (`ownerUid == request.auth.uid`) + valid shareId + full schema.
+//      - update: Non-anonymous owner (`resource.data.ownerUid == request.auth.uid`) + valid shareId +
+//        full schema + immutable ownerUid & charId.
+//      - delete: Non-anonymous owner (`resource.data.ownerUid == request.auth.uid`) + valid shareId.
 //
 // ===============================================================
 
@@ -162,12 +172,17 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isNonAnonymousUser() {
+      return isAuthenticated() &&
+             request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+      return isNonAnonymousUser() && request.auth.uid == userId;
     }
 
     function isAppDeveloper() {
-      return isAuthenticated() &&
+      return isNonAnonymousUser() &&
              request.auth.token.email == 'dekiel666@gmail.com' &&
              request.auth.token.email_verified == true;
     }
@@ -233,25 +248,29 @@ service cloud.firestore {
       return id is string && id.matches('^fb_[a-z0-9]{8,20}$');
     }
 
+    function isValidShareId(id) {
+      return id is string && id.matches('^shr_[a-zA-Z0-9_-]{12,24}$');
+    }
+
     function campaignExists(campaignId) {
       return exists(/databases/$(database)/documents/campaigns/$(campaignId));
     }
 
     function isCampaignGm(campaignId) {
-      return isAuthenticated() &&
+      return isNonAnonymousUser() &&
              campaignExists(campaignId) &&
              request.auth.uid in get(/databases/$(database)/documents/campaigns/$(campaignId)).data.gmUids;
     }
 
     function isCampaignGmAfter(campaignId) {
-      return isAuthenticated() &&
+      return isNonAnonymousUser() &&
              existsAfter(/databases/$(database)/documents/campaigns/$(campaignId)) &&
              request.auth.uid in getAfter(/databases/$(database)/documents/campaigns/$(campaignId)).data.gmUids;
     }
 
     function isCampaignGmForMember(campaignId, memberUid) {
       let cmpPath = /databases/$(database)/documents/campaigns/$(campaignId);
-      return isAuthenticated() &&
+      return isNonAnonymousUser() &&
              exists(cmpPath) &&
              request.auth.uid in get(cmpPath).data.gmUids &&
              memberUid in get(cmpPath).data.memberUids;
@@ -348,6 +367,19 @@ service cloud.firestore {
              isValidEpochInt(data.updatedAt);
     }
 
+    function isValidCharacterShare(data) {
+      return hasExactFields(data, [
+               'ownerUid', 'charId', 'name', 'species', 'career', 'updatedAt', 'data'
+             ]) &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             isValidDocCharId(data.charId) &&
+             data.name is string && data.name.size() <= 120 &&
+             data.species is string && data.species.size() <= 40 &&
+             data.career is string && data.career.size() <= 80 &&
+             isValidEpochInt(data.updatedAt) &&
+             data.data is string && data.data.size() >= 2 && data.data.size() <= 100000;
+    }
+
     // Campaign membership transition helpers
     function isPlayerSelfJoin(campaignId) {
       let diffKeys = request.resource.data.diff(resource.data).affectedKeys();
@@ -395,67 +427,6 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // LEGACY /vaults/{vaultId} (Live `main` Compatibility — Intact)
-    // ===============================================================
-
-    match /vaults/{vaultId} {
-      // Explicitly deny all access to /vaults and /vaults/{vaultId}
-      // so vaults can never be enumerated, read, or written directly.
-      allow read, write: if false;
-
-      match /characters/{charId} {
-        // Helpers kept flat inside the leaf match block to satisfy the
-        // Firebase Rules compiler complexity limits.
-        function isValidVaultId() {
-          return vaultId is string &&
-                 vaultId.matches('^[0-9a-f]{64}$') &&
-                 vaultId != 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' &&
-                 vaultId != '0000000000000000000000000000000000000000000000000000000000000000';
-        }
-
-        function isValidCharId() {
-          return charId is string &&
-                 charId.matches('^[a-zA-Z0-9_-]{8,40}$');
-        }
-
-        // Domain validator called on BOTH create and update to prevent
-        // Update Bypass, schema pollution, and oversized payloads.
-        function isValidCharacter(data) {
-          return data.keys().hasOnly(['name', 'species', 'career', 'updatedAt', 'data']) &&
-                 data.keys().hasAll(['name', 'species', 'career', 'updatedAt', 'data']) &&
-                 data.name is string && data.name.size() <= 120 &&
-                 data.species is string && data.species.size() <= 40 &&
-                 data.career is string && data.career.size() <= 80 &&
-                 data.updatedAt is int && data.updatedAt > 0 && data.updatedAt <= 9999999999999 &&
-                 data.data is string && data.data.size() >= 2 && data.data.size() <= 100000;
-        }
-
-        // List characters within a valid vault (do not reference charId here;
-        // Firestore evaluates list rules at query time).
-        allow list: if isValidVaultId() &&
-                       (request.query.limit == null ||
-                        (request.query.limit is int &&
-                         request.query.limit > 0 &&
-                         request.query.limit <= 50));
-
-        // Read a specific character document.
-        allow get: if isValidVaultId() && isValidCharId();
-
-        // Create and update both enforce full schema validation.
-        allow create: if isValidVaultId() &&
-                         isValidCharId() &&
-                         isValidCharacter(request.resource.data);
-
-        allow update: if isValidVaultId() &&
-                         isValidCharId() &&
-                         isValidCharacter(request.resource.data);
-
-        // Delete a specific character document.
-        allow delete: if isValidVaultId() && isValidCharId();
-      }
-    }
-
-    // ===============================================================
     // 1. /users/{uid} — Private Account Profile (Contains PII)
     // ===============================================================
 
@@ -481,7 +452,7 @@ service cloud.firestore {
         // linked to a valid campaign where caller is GM and owner is a member.
         allow get: if isValidDocCharId(charId) &&
                       (isOwner(uid) ||
-                       (isAuthenticated() &&
+                       (isNonAnonymousUser() &&
                         request.auth.uid != uid &&
                         resource != null &&
                         resource.data.campaignId is string &&
@@ -499,7 +470,7 @@ service cloud.firestore {
         allow update: if isValidDocCharId(charId) &&
                          isValidUserCharacter(request.resource.data) &&
                          (isOwner(uid) ||
-                          (isAuthenticated() &&
+                          (isNonAnonymousUser() &&
                            request.auth.uid != uid &&
                            resource.data.campaignId is string &&
                            resource.data.campaignId.size() >= 8 &&
@@ -517,22 +488,22 @@ service cloud.firestore {
     // ===============================================================
 
     match /campaigns/{campaignId} {
-      // Visibility restricted strictly to GMs and joined members.
+      // Visibility restricted strictly to non-anonymous GMs and joined members.
       // Supports ARRAY_CONTAINS queries on gmUids or memberUids.
-      allow list: if isAuthenticated() &&
+      allow list: if isNonAnonymousUser() &&
                      (request.auth.uid in resource.data.gmUids ||
                       request.auth.uid in resource.data.memberUids) &&
                      isValidQueryLimit(50);
 
       allow get: if isValidCampaignId(campaignId) &&
-                    isAuthenticated() &&
+                    isNonAnonymousUser() &&
                     resource != null &&
                     (request.auth.uid in resource.data.gmUids ||
                      request.auth.uid in resource.data.memberUids);
 
-      // Authenticated creator initializes campaign with empty roster.
+      // Non-anonymous creator initializes campaign with empty roster.
       allow create: if isValidCampaignId(campaignId) &&
-                       isAuthenticated() &&
+                       isNonAnonymousUser() &&
                        isValidCampaign(request.resource.data) &&
                        request.resource.data.gmUid == request.auth.uid &&
                        request.resource.data.gmUids == [request.auth.uid] &&
@@ -541,7 +512,7 @@ service cloud.firestore {
 
       // Full schema validation + immutable gmUid & createdAt on every update.
       allow update: if isValidCampaignId(campaignId) &&
-                       isAuthenticated() &&
+                       isNonAnonymousUser() &&
                        isValidCampaign(request.resource.data) &&
                        request.resource.data.gmUid == resource.data.gmUid &&
                        request.resource.data.createdAt == resource.data.createdAt &&
@@ -552,7 +523,7 @@ service cloud.firestore {
 
       // Only the primary campaign creator can delete the campaign.
       allow delete: if isValidCampaignId(campaignId) &&
-                       isAuthenticated() &&
+                       isNonAnonymousUser() &&
                        request.auth.uid == resource.data.gmUid;
 
       // =============================================================
@@ -561,7 +532,7 @@ service cloud.firestore {
 
       match /members/{memberUid} {
         allow get: if isValidCampaignId(campaignId) &&
-                      isAuthenticated() &&
+                      isNonAnonymousUser() &&
                       (request.auth.uid == memberUid || isCampaignGm(campaignId));
 
         // Only campaign GMs can list all member slots.
@@ -572,7 +543,7 @@ service cloud.firestore {
         // Player creates their own slot by proving knowledge of the real inviteCode.
         // setupLocks must be absent or empty on create so players cannot pre-seed unlock overrides.
         allow create: if isValidCampaignId(campaignId) &&
-                         isAuthenticated() &&
+                         isNonAnonymousUser() &&
                          request.auth.uid == memberUid &&
                          isValidCampaignMember(request.resource.data, memberUid) &&
                          request.resource.data.get('setupLocks', '') == '' &&
@@ -583,7 +554,7 @@ service cloud.firestore {
         // Player can update own slot (inviteCode and setupLocks immutable) or GM can update any slot.
         // uid and joinedAt are always immutable.
         allow update: if isValidCampaignId(campaignId) &&
-                         isAuthenticated() &&
+                         isNonAnonymousUser() &&
                          isValidCampaignMember(request.resource.data, memberUid) &&
                          request.resource.data.uid == resource.data.uid &&
                          request.resource.data.joinedAt == resource.data.joinedAt &&
@@ -594,7 +565,7 @@ service cloud.firestore {
 
         // Member self or campaign GM can remove the member slot.
         allow delete: if isValidCampaignId(campaignId) &&
-                         isAuthenticated() &&
+                         isNonAnonymousUser() &&
                          (request.auth.uid == memberUid || isCampaignGm(campaignId));
       }
 
@@ -635,19 +606,19 @@ service cloud.firestore {
       // Never allow listing/enumerating invite codes.
       allow list: if false;
 
-      // Authenticated exact lookup by code.
-      allow get: if isValidInviteCode(inviteCode) && isAuthenticated();
+      // Non-anonymous exact lookup by code.
+      allow get: if isValidInviteCode(inviteCode) && isNonAnonymousUser();
 
       // Campaign GM creates invite (supports sequential or atomic batch creation).
       allow create: if isValidInviteCode(inviteCode) &&
-                       isAuthenticated() &&
+                       isNonAnonymousUser() &&
                        isValidInvite(request.resource.data) &&
                        request.resource.data.gmUid == request.auth.uid &&
                        isCampaignGmAfter(request.resource.data.campaignId);
 
       // Campaign GM updates invite metadata; campaignId, gmUid, createdAt immutable.
       allow update: if isValidInviteCode(inviteCode) &&
-                       isAuthenticated() &&
+                       isNonAnonymousUser() &&
                        isValidInvite(request.resource.data) &&
                        request.resource.data.campaignId == resource.data.campaignId &&
                        request.resource.data.gmUid == resource.data.gmUid &&
@@ -657,26 +628,27 @@ service cloud.firestore {
       // Campaign GM deletes invite (also allows original gmUid to clean up
       // orphaned invite if parent campaign was deleted first).
       allow delete: if isValidInviteCode(inviteCode) &&
-                       isAuthenticated() &&
+                       isNonAnonymousUser() &&
                        (isCampaignGm(resource.data.campaignId) ||
                         (!campaignExists(resource.data.campaignId) &&
                          request.auth.uid == resource.data.gmUid));
     }
 
     // ===============================================================
-    // 7. /feedback/{reportId} — In-App Bug Reports & Ideas (No PII)
+    // 7. /feedback/{reportId} — In-App Bug Reports & Ideas (Hardened)
     // ===============================================================
 
     match /feedback/{reportId} {
-      // Non-PII tracker: readable so developer CLI reader & clients can fetch reports.
-      // Do not reference reportId in list rules.
-      allow list: if isValidQueryLimit(50);
+      // Strictly app developer only (do not reference reportId in list rules).
+      allow list: if isAppDeveloper() && isValidQueryLimit(50);
 
-      allow get: if isValidFeedbackId(reportId);
+      allow get: if isAppDeveloper() && isValidFeedbackId(reportId);
 
-      // Anyone (including signed-out/local players reporting login issues) may submit
-      // a new report with strict schema validation and initial open/empty-resolution state.
-      allow create: if isValidFeedbackId(reportId) &&
+      // Any authenticated user (including Firebase Anonymous Auth sessions so
+      // signed-out/local players can report login issues) may submit a new report
+      // with strict schema validation and initial open/empty-resolution state.
+      allow create: if isAuthenticated() &&
+                       isValidFeedbackId(reportId) &&
                        isValidFeedback(request.resource.data) &&
                        request.resource.data.status == 'open' &&
                        request.resource.data.resolution == '';
@@ -690,6 +662,37 @@ service cloud.firestore {
 
       // Only the verified app developer may delete reports.
       allow delete: if isAppDeveloper() && isValidFeedbackId(reportId);
+    }
+
+    // ===============================================================
+    // 8. /shares/{shareId} — Live Read-Only Character View Sharing
+    // ===============================================================
+
+    match /shares/{shareId} {
+      // Never allow listing/enumerating share links.
+      allow list: if false;
+
+      // Public read-only access by exact high-entropy shareId (no login required).
+      allow get: if isValidShareId(shareId);
+
+      // Non-anonymous owner creates a share snapshot with full schema validation.
+      allow create: if isNonAnonymousUser() &&
+                       isValidShareId(shareId) &&
+                       isValidCharacterShare(request.resource.data) &&
+                       request.resource.data.ownerUid == request.auth.uid;
+
+      // Only the non-anonymous owner may update; ownerUid and charId are immutable.
+      allow update: if isNonAnonymousUser() &&
+                       isValidShareId(shareId) &&
+                       resource.data.ownerUid == request.auth.uid &&
+                       isValidCharacterShare(request.resource.data) &&
+                       request.resource.data.ownerUid == resource.data.ownerUid &&
+                       request.resource.data.charId == resource.data.charId;
+
+      // Only the non-anonymous owner may revoke/delete the share link.
+      allow delete: if isNonAnonymousUser() &&
+                       isValidShareId(shareId) &&
+                       resource.data.ownerUid == request.auth.uid;
     }
   }
 }

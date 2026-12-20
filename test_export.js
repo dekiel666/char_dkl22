@@ -5,7 +5,10 @@ const { JSDOM } = require("jsdom");
 
 const src = path.join(__dirname, "src");
 const dataPkg = String.fromCharCode(119, 102, 114, 112) + "_extract";
-const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "..", dataPkg, "data_raw.json"), "utf8"));
+const rawPath = path.join(__dirname, "..", dataPkg, "data_raw.json");
+const raw = fs.existsSync(rawPath)
+  ? JSON.parse(fs.readFileSync(rawPath, "utf8"))
+  : JSON.parse(fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "utf8").match(/const DATA = (.*?);<\/script>/s)[1]);
 const js = ["rules.js", "engine.js", "export_xlsx.js"].map((f) => fs.readFileSync(path.join(src, f), "utf8")).join("\n");
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });

@@ -1,20 +1,24 @@
 // Headless end-to-end test of the built HTML using jsdom: node test_ui.js
+// Runs all career×species combinations + random rolls + security/feature checks across parallel workers.
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
+const { Worker, isMainThread, parentPort, workerData } = require("worker_threads");
 const { JSDOM, VirtualConsole } = require("jsdom");
 
-const html = fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "utf8");
-const failures = [];
-let runs = 0;
+const html = fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "utf8")
+  .replace(/<style>[\s\S]*?<\/style>/, "<style></style>");
 
-function boot() {
+function boot({ role = "player", url = "http://localhost/", mockFetch = null } = {}) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => errors.push(e.message));
   vc.on("error", (e) => errors.push(String(e)));
   const dom = new JSDOM(html, {
-    runScripts: "dangerously", url: "http://localhost/", virtualConsole: vc, pretendToBeVisual: true,
+    runScripts: "dangerously", url, virtualConsole: vc, pretendToBeVisual: true,
     beforeParse(w) {
+      if (role) w.localStorage.setItem("dkl-role-v1", role);
+      if (mockFetch) w.fetch = mockFetch;
       w.alert = (m) => errors.push("alert: " + m);
       w.confirm = () => true;
       w.print = () => {};
@@ -25,6 +29,30 @@ function boot() {
     },
   });
   return { dom, w: dom.window, d: dom.window.document, errors };
+}
+
+function resetCtx(ctx) {
+  ctx.errors.length = 0;
+  ctx.w.eval(`
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem("dkl-role-v1", "player");
+    appRole = "player";
+    sharedView = { shareId: "", loading: false, error: "", record: null };
+    S = newState();
+    step = "species";
+    undoStack.length = 0;
+    navShowCompleted = false;
+    shopFilter = { q: "", table: "", cat: "All", all: false, tab: "market", affordable: false, customOpen: false, cashMode: "add", noteKey: "" };
+    careerFilter = { cls: "All", q: "" };
+    sheetUi = { mobileTab: "combat", skillQ: "", trainedOnly: false };
+    lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
+    liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
+    charAssignUi = { pickIdx: null, swapCh: null };
+    pendingImport = null;
+    render();
+  `);
+  return ctx;
 }
 
 function make(ctx) {
@@ -62,18 +90,17 @@ function make(ctx) {
   return { q, qa, click, change, go, issues, S, resolveAll, clickWhile };
 }
 
-function createCharacter(species, career, opts = {}) {
-  runs++;
-  const ctx = boot();
+function runCharacterJob(ctx, job, failures) {
+  let { species, career, opts = {} } = job;
+  resetCtx(ctx);
   const t = make(ctx);
   const tag = `${species}/${career}${opts.label ? " " + opts.label : ""}`;
   const fail = (m) => failures.push(`${tag}: ${m}`);
   try {
-    // species
     if (opts.rollSpecies) { t.click("[data-act=rollSpecies]"); t.click("[data-act=keepSpecies]"); }
     else t.click(`[data-act=chooseSpecies][data-arg="${species}"]`);
     species = t.S().species;
-    // career
+
     t.go("career");
     if (opts.rollCareer) {
       t.click("[data-act=rollCareer]");
@@ -85,7 +112,7 @@ function createCharacter(species, career, opts = {}) {
     career = t.S().career;
     t.clickWhile("[data-act=toggleL2]:not(:checked)", () => !t.issues("career").length);
     if (t.issues("career").length) fail("career issues: " + t.issues("career"));
-    // characteristics
+
     t.go("chars");
     t.click("[data-act=rollChars]");
     const method = opts.method || "A";
@@ -94,7 +121,7 @@ function createCharacter(species, career, opts = {}) {
     if (method === "B") { const s = t.q("select[data-act-change=assignRoll]"); if (s) t.change(s, "3"); }
     t.clickWhile("[data-act=charBonus][data-arg$='|1']", () => !t.issues("chars").length);
     if (t.issues("chars").length) fail("chars issues: " + t.issues("chars"));
-    // skills
+
     t.go("skills");
     t.clickWhile("[data-act=toggleSpeciesSkill]:not(:checked)", () => t.S().speciesSkills.length >= 5);
     t.resolveAll();
@@ -105,47 +132,56 @@ function createCharacter(species, career, opts = {}) {
     t.clickWhile("[data-act=careerAdv][data-arg$='|1']", () => Object.values(t.S().careerAdv).reduce((a, b) => a + b, 0) >= 8, 20);
     t.resolveAll();
     if (t.issues("skills").length) fail("skills issues: " + t.issues("skills"));
-    // talents & trappings
+
     t.go("talents");
     const groups = new Set(t.qa("[data-act=speciesTalent]").map((r) => r.name));
     groups.forEach((g) => t.click(t.q(`[data-act=speciesTalent][name="${g}"]`)));
     t.clickWhile("[data-act=rollRandomTalent]", () => false, 10);
-    t.click(t.qa("[data-act=careerTalent]")[opts.talentIdx || 0]);
+    if (t.q("[data-act=rollDooming]")) t.click("[data-act=rollDooming]");
+    const cTals = t.qa("[data-act=careerTalent]");
+    const allowedTals = cTals.filter((el) => ctx.w.eval(`canAddCreationTalent(S, ${JSON.stringify(el.dataset.arg || "")}, { skipCareer: true })`));
+    t.click(allowedTals[opts.talentIdx || 0] || allowedTals[0] || cTals[0]);
     t.resolveAll();
+    if (t.q("[data-act=rollDooming]")) t.click("[data-act=rollDooming]");
     if (t.q("[data-act=rollWealth]")) t.click("[data-act=rollWealth]");
     if (t.issues("talents").length) fail("talents issues: " + t.issues("talents") + " " + JSON.stringify(t.S().randomTalents));
-    // magic
+
     t.go("magic");
     t.resolveAll();
     const sp = t.qa("[data-act=toggleSpell]").slice(0, 2);
-    sp.forEach((_, i) => { const el = t.qa("[data-act=toggleSpell]:not(:checked)")[0]; if (el) t.click(el); });
+    sp.forEach(() => { const el = t.qa("[data-act=toggleSpell]:not(:checked)")[0]; if (el) t.click(el); });
     const mi = t.qa("[data-act=toggleMiracle]:not(:checked)")[0]; if (mi) t.click(mi);
-    // gear
+
     t.go("gear");
     const buy = t.qa("[data-act=buyItem]").find((b) => !b.disabled);
     if (buy) t.click(buy);
-    const worn = t.q("[data-act=toggleWorn]"); if (worn) t.click(worn);
-    // background
-    t.go("background");
+    const ownedTab = t.q('[data-act=shopTab][data-arg="owned"]');
+    if (ownedTab) t.click(ownedTab);
+
+    t.go("appearance");
     if (t.q("[data-act=randomName]")) t.click("[data-act=randomName]");
     ["rollAge", "rollHeight", "rollEyes", "rollHair"].forEach((a) => t.q(`[data-act=${a}]`) && t.click(`[data-act=${a}]`));
+    const appNm = t.q("main [data-bind=name]");
+    if (appNm && !appNm.value) { appNm.value = "Test Name"; appNm.dispatchEvent(new ctx.w.Event("change", { bubbles: true })); }
+
+    t.go("background");
     const nm = t.q("main [data-bind=name]");
     if (nm && !nm.value) { nm.value = "Test Name"; nm.dispatchEvent(new ctx.w.Event("change", { bubbles: true })); }
     const amb = t.q("[data-bind=ambition]");
     if (amb) { amb.value = "Get rich"; amb.dispatchEvent(new ctx.w.Event("change", { bubbles: true })); }
     else fail("no ambition field");
-    // everything resolved?
-    for (const k of ["species", "career", "chars", "skills", "talents", "magic", "background"]) {
+
+    for (const k of ["species", "appearance", "career", "chars", "skills", "talents", "magic", "background"]) {
       const is = t.issues(k);
       if (is.length) fail(`${k} still has issues: ${is.join(" | ")}`);
     }
-    // sheet
+
     t.go("sheet");
     const sheet = t.q("main").textContent;
     if (!sheet.includes(career)) fail("sheet lacks career name");
     if (/undefined|NaN|\[object Object\]/.test(sheet)) fail("sheet contains undefined/NaN: " + (sheet.match(/.{40}(undefined|NaN|\[object Object\]).{20}/) || [""])[0]);
     t.click("[data-act=print]");
-    // advancement
+
     t.go("advance");
     t.q("#xpAdd").value = "2000";
     t.click("[data-act=addXp]");
@@ -161,34 +197,226 @@ function createCharacter(species, career, opts = {}) {
     if (nc && nc.options.length > 1) { t.change(nc, nc.options[1].value); t.click("[data-act=changeCareer]"); }
     const advText = t.q("main").textContent;
     if (/undefined|NaN/.test(advText)) fail("advance view contains undefined/NaN: " + (advText.match(/.{40}(undefined|NaN).{20}/) || [""])[0]);
-    // json round trip via localStorage reload
+
     const saved = ctx.w.localStorage.getItem("dkl-character-v1");
     if (!saved || JSON.parse(saved).career !== t.S().career) fail("autosave mismatch");
   } catch (e) {
     fail("EXCEPTION " + e.stack.split("\n").slice(0, 3).join(" / "));
   }
   ctx.errors.filter((e) => !/Not implemented: navigation/.test(e)).forEach((e) => fail("runtime error: " + e));
+}
+
+if (!isMainThread) {
+  const ctx = boot();
+  const failures = [];
+  for (const job of workerData.jobs) runCharacterJob(ctx, job, failures);
   ctx.w.close();
-}
+  parentPort.postMessage({ runs: workerData.jobs.length, failures });
+} else {
+  (async function main() {
+    const probe = boot();
+    const careers = probe.w.eval("DATA.careers.map(c => [c.name, c.species])");
+    const species = probe.w.eval("Object.entries(SPECIES).map(([id, s]) => [id, s.short])");
 
-const probe = boot();
-const careers = probe.w.eval("DATA.careers.map(c => [c.name, c.species])");
-const species = probe.w.eval("Object.entries(SPECIES).map(([id, s]) => [id, s.short])");
-probe.w.close();
+    const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
+    const jobs = [];
+    for (const [name, allowed] of careers) {
+      if (only && !only.test(name)) continue;
+      species.filter(([, short]) => allowed.includes(short)).forEach(([id]) => jobs.push({ species: id, career: name, opts: {} }));
+    }
+    if (!only) {
+      ["B", "C", "P"].forEach((m) => jobs.push({ species: "human", career: "Wizard", opts: { method: m, label: "method " + m } }));
+      for (let i = 0; i < 30; i++) jobs.push({ species: null, career: null, opts: { rollSpecies: true, rollCareer: i % 2 ? "three" : "first", label: "random#" + i } });
+      jobs.push({ species: "human", career: "Priest", opts: { talentIdx: 1, label: "talent2" } });
+    }
 
-const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
-for (const [name, allowed] of careers) {
-  if (only && !only.test(name)) continue;
-  species.filter(([, short]) => allowed.includes(short)).forEach(([id]) => createCharacter(id, name));
-}
-if (!only) {
-  ["B", "C", "P"].forEach((m) => createCharacter("human", "Wizard", { method: m, label: "method " + m }));
-  for (let i = 0; i < 30; i++) createCharacter(null, null, { rollSpecies: true, rollCareer: i % 2 ? "three" : "first", label: "random#" + i });
-  createCharacter("human", "Priest", { talentIdx: 1, label: "talent2" });
-}
+    const failures = [];
+    let runs = 0;
 
-console.log(`${runs} characters created, ${failures.length} problem(s)`);
-const grouped = {};
-failures.forEach((f) => { const k = f.replace(/^[^:]+: /, "").replace(/\d+/g, "#").slice(0, 120); (grouped[k] = grouped[k] || []).push(f.split(":")[0]); });
-Object.entries(grouped).forEach(([k, v]) => console.log(`- [${v.length}] ${k}\n    e.g. ${v.slice(0, 4).join(", ")}`));
-process.exit(failures.length ? 1 : 0);
+    // Run feature & security checks on main thread (XSS, unified Worn/Carried gear, Live Share View)
+    if (!only) {
+      runs++;
+      try {
+        resetCtx(probe);
+        const { w, d } = probe;
+        w.eval(`
+          S = Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Dietrich", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            inventory: [{ name: "Mail Shirt", price: 0, enc: 2, loot: true }, { name: "Backpack", price: 0, enc: 2, loot: true }],
+            itemLoc: { "buy:0": "Worn", "buy:1": "Worn" },
+          });
+          migrateState(S);
+          step = "sheet";
+          render();
+        `);
+        if (!d.querySelector(".sheet .loc-card.loc-worn") || !d.querySelector(".sheet .loc-card.loc-carried")) {
+          failures.push("gear-unification: Character Sheet missing Worn/Carried container cards");
+        }
+        w.eval(`step = "gear"; shopFilter.tab = "owned"; render();`);
+        if (!d.querySelector(".gear-sheet-mirror .loc-card.loc-worn") || !d.querySelector(".gear-sheet-mirror .loc-card.loc-carried")) {
+          failures.push("gear-unification: Gear Shop My Gear tab missing Worn/Carried container cards");
+        }
+
+        w.eval(`
+          const evilChar = {
+            species: "human", career: "Soldier", name: 'Evil <img src=x onerror=alert(1)>',
+            portrait: 'data:image/png;base64," onerror="alert(1)',
+            charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            charOther: { WS: '<img src=x onerror=alert(1)>' },
+            ticks: '<img src=x onerror=alert(1)>',
+            dooming: { text: 'Doom', roll: '<img src=x onerror=alert(1)>' },
+            xp: { total: '<img src=x>', log: [{ label: '<b>Note</b>', award: '<img src=x onerror=alert(1)>', cost: '<script>alert(1)</script>' }] },
+          };
+          saveAuthSession({ uid: "gm1", email: "gm@test.invalid", displayName: "GM", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          saveGmCampaigns([{
+            id: "cmp_xsstest001", name: "Test", gmUid: "gm1", gmUids: ["gm1"], gmName: "GM",
+            inviteCode: "WFRP-AAAA-BBBB", memberUids: ["p1"], order: ["p1:char_evil1234"],
+            createdAt: 1000, updatedAt: Date.now(),
+            party: [{ slotId: "p1:char_evil1234", uid: "p1", memberUid: "p1", playerLabel: "P1", charId: "char_evil1234", selectedCharId: "char_evil1234", status: "synced", chars: [{ id: "char_evil1234", name: "Evil", data: JSON.stringify(evilChar) }] }],
+            secrets: {}, hiddenTalents: {}, corruptionData: {},
+          }]);
+          setActiveGmCampaignId("cmp_xsstest001");
+          appRole = "gm";
+        `);
+        for (const tab of ["overview", "xp", "combat", "corruption", "gear"]) {
+          w.eval(`gmUi.tab = ${JSON.stringify(tab)}; gmUi.inspectSlotId = null; render();`);
+          if (d.querySelectorAll("#main img, #main script, #main [onerror]").length > 0) {
+            failures.push(`gm-xss: injected element or handler detected in GM tab ${tab}`);
+          }
+        }
+        w.eval(`gmUi.inspectSlotId = "p1:char_evil1234"; render();`);
+        if (d.querySelectorAll("#main img, #main script, #main [onerror]").length > 0) {
+          failures.push("gm-xss: injected element or handler detected in GM inspect sheet");
+        }
+
+        // GM Secret Gear add/remove + index-safe reveal test
+        const gearRes = await w.eval(`(async () => {
+          const hero = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Dietrich", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            inventory: [
+              { name: "Mail Shirt", price: 0, enc: 2, loot: true },
+              { name: "Lantern", price: 120, enc: 1, loot: false },
+              { name: "Backpack", price: 0, enc: 2, loot: true },
+              { name: "Healing Draught", price: 0, enc: 0, loot: true },
+            ],
+            itemLoc: { "buy:0": "Worn", "buy:2": "Worn", "buy:3": "Backpack" },
+          }));
+          saveGmCampaigns([{
+            id: "cmp_geartest01", name: "Gear Test", gmUid: "gm1", gmUids: ["gm1"], gmName: "GM",
+            inviteCode: "WFRP-GGGG-1111", memberUids: ["p1"], order: ["p1:char_gear1234"],
+            createdAt: 1000, updatedAt: Date.now(),
+            party: [{ slotId: "p1:char_gear1234", uid: "p1", memberUid: "p1", playerLabel: "P1", charId: "char_gear1234", selectedCharId: "char_gear1234", status: "synced", chars: [{ id: "char_gear1234", name: "Dietrich", data: JSON.stringify(hero) }] }],
+            secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_geartest01");
+          appRole = "gm";
+          gmUi.tab = "gear";
+          gmUi.inspectSlotId = null;
+          render();
+          // Stage 2 removals (buy:1 Lantern AND buy:3 Healing Draught — tests reverse-index safety!) + 2 secret adds
+          gmUi.gearInputs["p1:char_gear1234"] = { name: "Cursed Sigil", enc: "0", loc: "Backpack", note: "Planted by cultist", removeReason: "Pickpocketed" };
+          ACTIONS.gmGearAddSecret("p1:char_gear1234");
+          gmUi.gearInputs["p1:char_gear1234"] = { name: "Dagger", enc: "", loc: "Carried", note: "Silvered", removeReason: "Pickpocketed" };
+          ACTIONS.gmGearAddSecret("p1:char_gear1234");
+          ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:1"));
+          ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:3"));
+          render();
+          const beforeSyncSt = JSON.parse(getActiveGmCampaign().party[0].chars[0].data);
+          const pendingRec = getGmGearRecord("p1:char_gear1234");
+          // Mock authFetch for gmSaveSlotCharacter
+          let savedCharState = null;
+          const origFetch = window.fetch;
+          window.fetch = async (url, opts) => {
+            if (opts && opts.method === "PATCH" && String(url).includes("/characters/char_gear1234")) {
+              const b = JSON.parse(opts.body);
+              savedCharState = JSON.parse(b.fields.data.stringValue);
+            }
+            return { ok: true, status: 200, json: async () => ({}) };
+          };
+          ACTIONS.gmRevealGear("p1:char_gear1234");
+          await new Promise((r) => setTimeout(r, 30));
+          window.fetch = origFetch;
+          const afterPending = getGmGearRecord("p1:char_gear1234");
+          return {
+            untouchedBeforeReveal: beforeSyncSt.inventory.length === 4 && (beforeSyncSt.customItems || []).length === 0,
+            pendingCountsOk: pendingRec.adds.length === 2 && pendingRec.removals.length === 2,
+            hasMailAndBackpack: !!savedCharState && savedCharState.inventory.some((x) => x.name === "Mail Shirt") && savedCharState.inventory.some((x) => x.name === "Backpack"),
+            removedLanternAndDraught: !!savedCharState && !savedCharState.inventory.some((x) => x.name === "Lantern") && !savedCharState.inventory.some((x) => x.name === "Healing Draught"),
+            addedCatalogAndCustom: !!savedCharState && savedCharState.inventory.some((x) => x.name === "Dagger" && x.loot) && savedCharState.customItems.some((x) => x.name === "Cursed Sigil"),
+            customInBackpack: !!savedCharState && savedCharState.itemLoc["custom:0"] === "Backpack" && savedCharState.itemNotes["custom:0"] === "Planted by cultist",
+            pendingCleared: afterPending.adds.length === 0 && afterPending.removals.length === 0,
+          };
+        })()`);
+        Object.entries(gearRes).forEach(([k, v]) => {
+          if (!v) failures.push(`gm-secret-gear: failed check ${k}`);
+        });
+      } catch (e) {
+        failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
+      }
+
+      // Live Read-Only Shared View (?share=shr_...)
+      runs++;
+      const sampleShare = {
+        species: "human", career: "Soldier", name: "Shared Dietrich", charMethod: "P",
+        points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+        portrait: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==",
+      };
+      const shareDoc = {
+        name: "projects/char-dkl22-vault/databases/(default)/documents/shares/shr_TestShareLink12345",
+        fields: {
+          ownerUid: { stringValue: "u1" },
+          charId: { stringValue: "ch_1234567890" },
+          name: { stringValue: "Shared Dietrich" },
+          species: { stringValue: "Human" },
+          career: { stringValue: "Soldier" },
+          updatedAt: { integerValue: String(Date.now()) },
+          data: { stringValue: JSON.stringify(sampleShare) },
+        },
+      };
+      const shareCtx = boot({
+        role: null,
+        url: "http://localhost/?share=shr_TestShareLink12345",
+        mockFetch: async () => ({ ok: true, status: 200, json: async () => shareDoc }),
+      });
+      await new Promise((r) => setTimeout(r, 40));
+      const roleAttr = shareCtx.d.body.getAttribute("data-role");
+      const mainTxt = shareCtx.d.getElementById("main").textContent;
+      if (roleAttr !== "share" || !mainTxt.includes("Shared Dietrich") || !shareCtx.d.querySelector(".shared-banner")) {
+        failures.push(`shared-view: failed to render read-only shared sheet (role=${roleAttr})`);
+      }
+      if (shareCtx.d.querySelector("[data-act=uploadPortrait]")) {
+        failures.push("shared-view: portrait edit button should not appear in read-only shared sheet");
+      }
+      shareCtx.w.close();
+    }
+    probe.w.close();
+
+    const workerCount = Math.min(jobs.length, Math.max(1, Math.min(8, os.cpus().length)));
+    if (workerCount <= 1) {
+      const single = boot();
+      for (const j of jobs) { runs++; runCharacterJob(single, j, failures); }
+      single.w.close();
+    } else {
+      const shards = Array.from({ length: workerCount }, () => []);
+      jobs.forEach((j, idx) => shards[idx % workerCount].push(j));
+      const results = await Promise.all(shards.map((shard) => new Promise((resolve, reject) => {
+        const worker = new Worker(__filename, { workerData: { jobs: shard } });
+        worker.on("message", resolve);
+        worker.on("error", reject);
+      })));
+      results.forEach((r) => {
+        runs += r.runs;
+        failures.push(...r.failures);
+      });
+    }
+
+    console.log(`${runs} runs completed, ${failures.length} problem(s)`);
+    const grouped = {};
+    failures.forEach((f) => { const k = f.replace(/^[^:]+: /, "").replace(/\d+/g, "#").slice(0, 120); (grouped[k] = grouped[k] || []).push(f.split(":")[0]); });
+    Object.entries(grouped).forEach(([k, v]) => console.log(`- [${v.length}] ${k}\n    e.g. ${v.slice(0, 4).join(", ")}`));
+    process.exit(failures.length ? 1 : 0);
+  })();
+}

@@ -1,9 +1,15 @@
 #!/usr/bin/env node
 // Reads in-app Bug Reports & Improvement Ideas from Firestore `/feedback`.
+// Authenticates with the local Firebase CLI OAuth token (or FIREBASE_ACCESS_TOKEN env var).
 // Usage:
 //   node scripts/read_feedback.js           # open reports only
 //   node scripts/read_feedback.js --all     # all reports (open + resolved)
 //   node scripts/read_feedback.js --json    # machine-readable JSON output
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync } = require("child_process");
 
 const PROJECT_ID = "char-dkl22-vault";
 const BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/feedback`;
@@ -20,8 +26,32 @@ function num(fields, key) {
   return v != null ? Number(v) : 0;
 }
 
+function readCliAccessToken() {
+  if (process.env.FIREBASE_ACCESS_TOKEN) return process.env.FIREBASE_ACCESS_TOKEN;
+  const cfgPath = path.join(os.homedir(), ".config", "configstore", "firebase-tools.json");
+  const loadTok = () => {
+    const j = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    return { token: j?.tokens?.access_token || "", expiresAt: Number(j?.tokens?.expires_at || 0) };
+  };
+  let cur = { token: "", expiresAt: 0 };
+  try { cur = loadTok(); } catch { /* not logged in */ }
+  if (cur.token && cur.expiresAt > Date.now() + 60_000) return cur.token;
+  // Trigger firebase CLI token refresh cleanly
+  try {
+    const cmd = process.platform === "win32" ? "firebase.cmd" : "firebase";
+    execFileSync(cmd, ["projects:list", "--non-interactive"], { stdio: "ignore", timeout: 20_000 });
+    cur = loadTok();
+    if (cur.token) return cur.token;
+  } catch { /* fall through */ }
+  if (cur.token) return cur.token;
+  throw new Error("No Firebase CLI credentials found. Run `firebase login` first or set FIREBASE_ACCESS_TOKEN.");
+}
+
 async function main() {
-  const res = await fetch(`${BASE}?pageSize=50`);
+  const token = readCliAccessToken();
+  const res = await fetch(`${BASE}?pageSize=50`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   if (!res.ok) {
     throw new Error(`Firestore read failed (HTTP ${res.status}): ${await res.text()}`);
   }
