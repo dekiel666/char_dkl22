@@ -628,6 +628,27 @@ function restoreDiscardedGear(st, index) {
   }
   st.discardedLog.splice(index, 1);
 }
+function releaseCharacterFromCampaignConstraints(st) {
+  if (!st || typeof st !== "object") return false;
+  let changed = false;
+  if (Array.isArray(st.discardedLog)) {
+    st.discardedLog.forEach((e) => {
+      if (!e || typeof e !== "object") return;
+      if (e.removedByGm || e.restoreRequest) {
+        if (e.gmReason) {
+          const prevNote = String(e.note || "").trim();
+          const tag = `Prev. GM: ${String(e.gmReason).trim()}`;
+          if (!prevNote.includes(tag)) e.note = prevNote ? `${prevNote} · ${tag}` : tag;
+        }
+        delete e.removedByGm;
+        delete e.gmReason;
+        delete e.restoreRequest;
+        changed = true;
+      }
+    });
+  }
+  return changed;
+}
 function itemEnc(it) {
   if (it.enc != null && it.enc !== "") return parseInt(it.enc, 10) || 0;
   return encOf(it.name);

@@ -507,6 +507,217 @@ if (!isMainThread) {
         Object.entries(gearRes).forEach(([k, v]) => {
           if (!v) failures.push(`gm-secret-gear: failed check ${k}`);
         });
+
+        // All 6 Feedback Items E2E Check:
+        // #1 Max 10 chars/account, #2 GM Join Approval, #3 Leave releases GM locks/items,
+        // #4 Permanent discard from log, #5 Permanent GM Archive + 14-day delete restore, #6 Same-session GM reveal sync
+        const fbRes = await w.eval(`(async () => {
+          localStorage.clear();
+          sessionStorage.clear();
+          saveRoster({ activeId: null, chars: {} });
+          savePlayerPendingJoins([]);
+          savePlayerJoinedCampaigns([]);
+          // #1 Max 10 characters per account
+          for (let i = 0; i < 10; i++) rosterCreateNew(Object.assign(newState(), { name: "Hero " + i }));
+          let capBlockedCreate = false;
+          try { rosterCreateNew(newState()); } catch (e) { capBlockedCreate = /max 10/i.test(e.message); }
+          let capBlockedDup = false;
+          try { rosterDuplicateById(rosterActiveId()); } catch (e) { capBlockedDup = /max 10/i.test(e.message); }
+          let overwriteAllowedAtCap = false;
+          try {
+            rosterUpsertImported(Object.assign(newState(), { name: "Hero Overwritten" }), { mode: "overwrite", targetId: rosterActiveId() });
+            overwriteAllowedAtCap = rosterEntries().length === 10;
+          } catch {}
+
+          // #4 Permanent discard from log (both GM-removed and player-discarded, without GM approval)
+          S = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Dietrich", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            discardedLog: [
+              { kind: "buy", name: "Lantern", price: 120, enc: 1, removedByGm: true, gmReason: "Confiscated" },
+              { kind: "buy", name: "Dagger", price: 96, enc: 0, removedByGm: true, gmReason: "Confiscated" },
+              { kind: "buy", name: "Rope, 10 yards", price: 120, enc: 1, removedByGm: true, gmReason: "Dropped" },
+              { kind: "buy", name: "Blanket", price: 24, enc: 1 },
+              { kind: "buy", name: "Torch", price: 4, enc: 0 },
+            ],
+          }));
+          shopFilter.restoreSel = {};
+          ACTIONS.deleteDiscardedPermanently("0"); // Deletes GM-removed Lantern directly!
+          const permDeleteGmItemOk = !S.discardedLog.some((e) => e.name === "Lantern") && S.discardedLog.length === 4;
+          shopFilter.restoreSel = { 0: true, 1: true };
+          ACTIONS.deleteSelectedDiscarded(); // Deletes Dagger & Rope in bulk!
+          const permDeleteBulkOk = S.discardedLog.length === 2 && S.discardedLog.every((e) => !e.removedByGm);
+          ACTIONS.clearPlayerDiscarded();
+          const clearPlayerDiscardedOk = S.discardedLog.length === 0;
+
+          // #3 Leaving campaign releases GM constraints
+          const trapped = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Freed Hero",
+            discardedLog: [{ kind: "buy", name: "Lantern", price: 120, enc: 1, removedByGm: true, gmReason: "Confiscated", restoreRequest: { status: "pending", reason: "Please", at: Date.now() } }],
+          }));
+          const releasedChanged = releaseCharacterFromCampaignConstraints(trapped);
+          const leaveReleasesGmConstraints = releasedChanged
+            && !trapped.discardedLog[0].removedByGm
+            && !trapped.discardedLog[0].restoreRequest
+            && String(trapped.discardedLog[0].note || "").includes("Prev. GM: Confiscated");
+
+          // #6 Same-session GM reveal immediately updates active in-memory S for player
+          localStorage.clear();
+          saveAuthSession({ uid: "same_u1", email: "same@test.invalid", displayName: "SameUser", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          const sameHero = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Self Hero", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            inventory: [{ name: "Lantern", price: 120, enc: 1, loot: false }],
+          }));
+          saveRoster({
+            activeId: "ch_same123456",
+            chars: { ch_same123456: { id: "ch_same123456", name: "Self Hero", species: "Human", career: "Soldier", campaignId: "cmp_same0001", updatedAt: 1000, dirty: false, deleted: false, data: JSON.stringify(sameHero) } },
+          });
+          S = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(sameHero))));
+          saveGmCampaigns([{
+            id: "cmp_same0001", name: "Same Cmp", gmUid: "same_u1", gmUids: ["same_u1"], gmName: "GM",
+            inviteCode: "WFRP-SAME-1111", memberUids: ["same_u1"], order: ["same_u1:ch_same123456"],
+            createdAt: 1000, updatedAt: Date.now(),
+            party: [{ slotId: "same_u1:ch_same123456", uid: "same_u1", memberUid: "same_u1", playerLabel: "SameUser", charId: "ch_same123456", selectedCharId: "ch_same123456", status: "synced", chars: [{ id: "ch_same123456", name: "Self Hero", data: JSON.stringify(sameHero) }] }],
+            joinRequests: [], archives: [], secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_same0001");
+          appRole = "gm";
+          gmUi.tab = "gear";
+          gmUi.gearInputs["same_u1:ch_same123456"] = { name: "", enc: "", loc: "Carried", note: "", removeReason: "Stolen in session", coinGC: "", coinSS: "", coinDD: "", coinNote: "" };
+          ACTIONS.gmGearToggleRemove("same_u1:ch_same123456|" + encodeURIComponent("buy:0"));
+          const origFetch = window.fetch;
+          window.fetch = async (url, opts) => {
+            if (opts && opts.method === "PATCH" && String(url).includes("/characters/ch_same123456")) {
+              return { ok: true, status: 200, json: async () => ({}) };
+            }
+            return { ok: false, status: 500, json: async () => ({}) };
+          };
+          ACTIONS.gmRevealGear("same_u1:ch_same123456");
+          await new Promise((r) => setTimeout(r, 30));
+          // Switch straight to Player role in same session (no reload!)
+          ACTIONS.setRole("player");
+          const sameSessionSyncVisible = !S.inventory.some((x) => x.name === "Lantern")
+            && (S.discardedLog || []).some((e) => e.name === "Lantern" && e.removedByGm && e.gmReason === "Stolen in session");
+
+          // #2 GM Approval to join campaign (player submits joinRequest, GM approves / denies)
+          saveAuthSession({ uid: "p2_uid", email: "p2@test.invalid", displayName: "Krzysztof", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          saveRoster({
+            activeId: "ch_p2hero1234",
+            chars: { ch_p2hero1234: { id: "ch_p2hero1234", name: "Hans", species: "Human", career: "Soldier", campaignId: "", updatedAt: 1000, dirty: false, deleted: false, data: JSON.stringify(sameHero) } },
+          });
+          let joinReqWritten = null;
+          let illegalMemberCreate = false;
+          window.fetch = async (url, opts) => {
+            const u = String(url);
+            const m = opts?.method || "GET";
+            if (m === "GET" && u.includes("/invites/WFRP-JOIN-9999")) {
+              return { ok: true, status: 200, json: async () => ({ name: "invites/WFRP-JOIN-9999", fields: { campaignId: { stringValue: "cmp_join0001" }, name: { stringValue: "Reikland" }, gmName: { stringValue: "GM" }, gmUid: { stringValue: "gm_other" }, createdAt: { integerValue: "1000" } } }) };
+            }
+            if (m === "GET" && u.includes("/members/p2_uid")) return { ok: false, status: 404, json: async () => ({}) };
+            if (m === "GET" && u.includes("/joinRequests/p2_uid")) {
+              if (joinReqWritten) return { ok: true, status: 200, json: async () => ({ name: "joinRequests/p2_uid", fields: joinReqWritten.fields }) };
+              return { ok: false, status: 404, json: async () => ({}) };
+            }
+            if (m === "PATCH" && u.includes("/joinRequests/p2_uid")) {
+              joinReqWritten = JSON.parse(opts.body);
+              return { ok: true, status: 200, json: async () => ({}) };
+            }
+            if (m === "PATCH" && u.includes("/members/p2_uid")) { illegalMemberCreate = true; return { ok: false, status: 403, json: async () => ({}) }; }
+            return { ok: false, status: 500, json: async () => ({}) };
+          };
+          const joinOut = await playerJoinCampaign("WFRP-JOIN-9999", "ch_p2hero1234", "Krzysztof", "Ready for session 1");
+          let dupJoinBlocked = false;
+          try { await playerJoinCampaign("WFRP-JOIN-9999", "ch_p2hero1234", "Krzysztof", "Spam!"); } catch (e) { dupJoinBlocked = /already have a pending/i.test(e.message); }
+          const joinRequestFlowOk = joinOut.status === "pending"
+            && !illegalMemberCreate
+            && joinReqWritten?.fields?.status?.stringValue === "pending"
+            && joinReqWritten?.fields?.note?.stringValue === "Ready for session 1"
+            && loadPlayerPendingJoins().length === 1
+            && dupJoinBlocked;
+
+          // #5 Permanent GM Archives (left + deleted) & 14-day restore of deleted character
+          saveAuthSession({ uid: "gm_other", email: "gm@test.invalid", displayName: "GM", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          const nowMs = Date.now();
+          const leftArcData = JSON.stringify(migrateState(Object.assign(newState(), { species: "human", career: "Soldier", name: "Departed Otto", charMethod: "P", points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 } })));
+          const delArcData = JSON.stringify(migrateState(Object.assign(newState(), { species: "human", career: "Wizard", name: "Deleted Alaric", charMethod: "P", points: { WS: 10, BS: 10, S: 10, T: 10, I: 12, Ag: 10, Dex: 10, Int: 16, WP: 12, Fel: 10 } })));
+          saveGmCampaigns([{
+            id: "cmp_join0001", name: "Reikland", gmUid: "gm_other", gmUids: ["gm_other"], gmName: "GM",
+            inviteCode: "WFRP-JOIN-9999", memberUids: ["p2_uid"], order: [],
+            createdAt: 1000, updatedAt: nowMs, party: [],
+            joinRequests: [{ uid: "p3_uid", playerLabel: "Anna", charId: "ch_anna123456", charName: "Freya", charSpecies: "Human", charCareer: "Scout", inviteCode: "WFRP-JOIN-9999", note: "Hi!", status: "pending", deniedReason: "", createdAt: nowMs, updatedAt: nowMs }],
+            archives: [
+              { ownerUid: "p_old", charId: "ch_otto123456", playerLabel: "OldPlayer", name: "Departed Otto", species: "Human", career: "Soldier", reason: "left", archivedAt: nowMs - 86400000, restoreUntil: 0, updatedAt: nowMs, data: leftArcData },
+              { ownerUid: "p2_uid", charId: "ch_alaric1234", playerLabel: "Krzysztof", name: "Deleted Alaric", species: "Human", career: "Wizard", reason: "deleted", archivedAt: nowMs - 3600000, restoreUntil: nowMs + 13 * 86400000, updatedAt: nowMs, data: delArcData },
+            ],
+            secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_join0001");
+          appRole = "gm";
+          gmUi.tab = "vaults";
+          gmUi.inspectSlotId = null;
+          gmUi.inspectArchiveCharId = null;
+          render();
+          const gmSeesJoinReqBanner = document.body.textContent.includes("Campaign Join Requests (1)")
+            && document.body.textContent.includes("Freya");
+          const gmSeesArchives = document.body.textContent.includes("Departed Otto")
+            && document.body.textContent.includes("Deleted Alaric")
+            && document.body.textContent.includes("13d left to restore");
+          // Inspect permanent archived sheet of departed character!
+          ACTIONS.gmInspectArchive("ch_otto123456");
+          render();
+          const gmInspectsArchivedSheet = document.body.textContent.includes("Archived Snapshot")
+            && document.body.textContent.includes("Departed Otto")
+            && document.body.textContent.includes("Soldier");
+          // Restore deleted character within 14-day window!
+          let restoredDocPatched = false;
+          let restoredArchiveDeleted = false;
+          let restoredMemberUpdated = false;
+          window.fetch = async (url, opts) => {
+            const u = String(url);
+            const m = opts?.method || "GET";
+            if (m === "PATCH" && u.includes("/users/p2_uid/characters/ch_alaric1234")) {
+              const b = JSON.parse(opts.body);
+              restoredDocPatched = b.fields?.campaignId?.stringValue === "cmp_join0001" && b.fields?.name?.stringValue === "Deleted Alaric";
+              return { ok: true, status: 200, json: async () => ({}) };
+            }
+            if (m === "GET" && u.includes("/campaigns/cmp_join0001/members/p2_uid")) {
+              return { ok: true, status: 200, json: async () => ({ name: "members/p2_uid", fields: { uid: { stringValue: "p2_uid" }, playerLabel: { stringValue: "Krzysztof" }, charIds: { arrayValue: { values: [] } }, inviteCode: { stringValue: "WFRP-JOIN-9999" }, joinedAt: { integerValue: "1000" }, updatedAt: { integerValue: "1000" } } }) };
+            }
+            if (m === "PATCH" && u.includes("/campaigns/cmp_join0001/members/p2_uid")) {
+              const b = JSON.parse(opts.body);
+              restoredMemberUpdated = (b.fields?.charIds?.arrayValue?.values || []).some((v) => v.stringValue === "ch_alaric1234");
+              return { ok: true, status: 200, json: async () => ({}) };
+            }
+            if (m === "DELETE" && u.includes("/campaigns/cmp_join0001/archives/ch_alaric1234")) {
+              restoredArchiveDeleted = true;
+              return { ok: true, status: 200, json: async () => ({}) };
+            }
+            return { ok: false, status: 500, json: async () => ({}) };
+          };
+          await gmRestoreArchivedCharacter("ch_alaric1234");
+          window.fetch = origFetch;
+          const gmRestoreDeletedWorks = restoredDocPatched && restoredMemberUpdated && restoredArchiveDeleted;
+
+          return {
+            capBlockedCreate,
+            capBlockedDup,
+            overwriteAllowedAtCap,
+            permDeleteGmItemOk,
+            permDeleteBulkOk,
+            clearPlayerDiscardedOk,
+            leaveReleasesGmConstraints,
+            sameSessionSyncVisible,
+            joinRequestFlowOk,
+            gmSeesJoinReqBanner,
+            gmSeesArchives,
+            gmInspectsArchivedSheet,
+            gmRestoreDeletedWorks,
+          };
+        })()`);
+        Object.entries(fbRes).forEach(([k, v]) => {
+          if (!v) failures.push(`feedback-batch-6: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

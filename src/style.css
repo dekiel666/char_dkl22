@@ -909,7 +909,8 @@ ul.req { list-style: none; padding-left: 4px; }
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  width: 100%;
+  flex: 1 1 200px;
+  min-width: 0;
   margin: 0;
   font-weight: 400;
   cursor: pointer;
@@ -926,7 +927,7 @@ ul.req { list-style: none; padding-left: 4px; }
 .discard-info { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .discard-info > div { flex: 1 0 100%; }
 .discard-denied-note { margin-top: 2px; }
-.discard-ctl { flex-shrink: 0; }
+.discard-ctl { display: inline-flex; flex-wrap: wrap; gap: 5px; flex-shrink: 0; }
 .discard-batch-bar {
   display: flex;
   flex-wrap: wrap;
@@ -939,9 +940,17 @@ ul.req { list-style: none; padding-left: 4px; }
   border-radius: var(--radius-md);
 }
 .discard-batch-bar input[type="text"] { flex: 1 1 220px; min-width: 0; font-size: 13px; padding: 6px 10px; }
+.discard-batch-btns { display: inline-flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
 .discard-pending-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
-.discard-subhead {
+.discard-subhead-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   margin: 12px 0 4px;
+}
+.discard-subhead {
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -1608,6 +1617,14 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 .gm-removed-info { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .gm-removed-req-line { margin-top: 3px; color: var(--heading); }
 .gm-inspect-banner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.gm-archive-banner { border-left: 4px solid var(--accent2); }
+.gm-archive-box { margin-top: 12px; }
+.gm-archive-box > summary, .gm-denied-joins-box > summary { cursor: pointer; user-select: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gm-denied-joins-box { margin-top: 10px; }
+.vault-connect-stack { display: flex; flex-direction: column; gap: 6px; }
+.vault-join-note { width: 100%; font-size: 12.5px; padding: 6px 9px; }
+.pending-join-row { border-left: 3px solid var(--accent2); }
+.pending-join-row.is-denied { border-left-color: var(--warn); }
 
 /* ---------- Role Picker, Auth, Campaigns & Dev View ---------- */
 .role-gate { text-align: center; padding: 6px 4px 10px; }

@@ -149,6 +149,7 @@ let gmUi = {
   singleXpInputs: {},
   fateNotes: {},
   inspectSlotId: null,
+  inspectArchiveCharId: null,
   showSwitcher: false,
   showNewCampaign: false,
   newCmpName: "",
@@ -320,7 +321,13 @@ function handleJsonImportText(text) {
     renderModalIntoDom();
     return true;
   }
-  const out = rosterUpsertImported(res.state, { mode: "new", sourceId: res.sourceId });
+  let out;
+  try {
+    out = rosterUpsertImported(res.state, { mode: "new", sourceId: res.sourceId });
+  } catch (err) {
+    showToast(err.message || String(err), "error");
+    return false;
+  }
   S = out.state;
   undoStack.length = 0;
   step = "sheet";
@@ -1199,7 +1206,10 @@ function discardedGearPanel() {
             <b>${esc(e.name)}</b>${meta.length ? ` <span class="muted small">(${esc(meta.join(" · "))})</span>` : ""}
             <div class="small muted">${esc(gmWhy)} · Request: “${esc(req.reason || "")}”</div>
           </div>
-          <div class="discard-ctl">${btn("cancelDiscardedRestore", "Cancel", String(i), "sm")}</div>
+          <div class="discard-ctl">
+            ${btn("cancelDiscardedRestore", "Cancel", String(i), "sm")}
+            ${btn("deleteDiscardedPermanently", "Delete", String(i), "sm")}
+          </div>
         </li>`;
       }
       const isSel = isDiscardRestoreSelected(i, eligibleIdxs);
@@ -1216,14 +1226,18 @@ function discardedGearPanel() {
             ${deniedHtml}
           </div>
         </label>
+        <div class="discard-ctl">${btn("deleteDiscardedPermanently", "Delete", String(i), "sm")}</div>
       </li>`;
     }).join("");
     const batchBarHtml = eligibleIdxs.length ? `<div class="discard-batch-bar">
       <input type="text" data-discard-req="batch" value="${esc(shopFilter.restoreReason || "")}" placeholder="${selectedIdxs.length > 1 ? `Reason for restoring ${selectedIdxs.length} selected items…` : "Reason for GM approval (e.g. Recovered confiscated gear)…"}">
-      ${btn("requestDiscardedRestore", selectedIdxs.length > 0 ? `Request GM Restore (${selectedIdxs.length})` : "Request GM Restore", "", "sm primary")}
+      <div class="discard-batch-btns">
+        ${btn("requestDiscardedRestore", selectedIdxs.length > 0 ? `Request GM Restore (${selectedIdxs.length})` : "Request GM Restore", "", "sm primary")}
+        ${selectedIdxs.length > 0 ? btn("deleteSelectedDiscarded", `Delete (${selectedIdxs.length})`, "", "sm") : ""}
+      </div>
     </div>` : "";
     const cancelAllHtml = pendingIdxs.length >= 2 ? `<div class="discard-pending-foot">${btn("cancelAllDiscardedRestores", `Cancel all pending (${pendingIdxs.length})`, "", "sm")}</div>` : "";
-    gmSectionHtml = `<p class="small">Items removed by your <b>GM</b> require GM approval to restore. Tick one or more items and submit a single request.</p>
+    gmSectionHtml = `<p class="small">Items removed by your <b>GM</b> require GM approval to restore. Tick items to request restore, or click <b>Delete</b> to permanently remove them from this log.</p>
       ${quickBarHtml}
       <ul class="small discard-log">${gmRowsHtml}</ul>
       ${batchBarHtml}${cancelAllHtml}`;
@@ -1234,10 +1248,16 @@ function discardedGearPanel() {
       const meta = formatMeta(e);
       return `<li class="discard-row">
         <div class="discard-info"><b>${esc(e.name)}</b>${meta.length ? ` <span class="muted small">(${esc(meta.join(" · "))})</span>` : ""}</div>
-        <div class="discard-ctl">${btn("restoreDiscarded", "Restore", String(i), "sm")}</div>
+        <div class="discard-ctl">
+          ${btn("restoreDiscarded", "Restore", String(i), "sm")}
+          ${btn("deleteDiscardedPermanently", "Delete", String(i), "sm")}
+        </div>
       </li>`;
     }).join("");
-    playerSectionHtml = `${gmItems.length ? `<div class="discard-subhead small muted">Player-discarded — restore anytime</div>` : `<p class="small">Player-discarded items can be restored anytime.</p>`}
+    const clearAllBtn = playerItems.length >= 2 ? btn("clearPlayerDiscarded", `Clear all (${playerItems.length})`, "", "sm") : "";
+    playerSectionHtml = `${gmItems.length
+      ? `<div class="discard-subhead-row"><span class="discard-subhead small muted">Player-discarded — restore anytime</span>${clearAllBtn}</div>`
+      : `<div class="discard-subhead-row"><span class="small">Player-discarded items can be restored anytime or permanently deleted.</span>${clearAllBtn}</div>`}
       <ul class="small discard-log">${pRowsHtml}</ul>`;
   }
   return `${gmSectionHtml}${playerSectionHtml}`;
@@ -2729,12 +2749,99 @@ function renderGmInviteBanner() {
   const cmp = getActiveGmCampaign();
   if (!cmp) return "";
   return `<div class="box gm-add-vault-box">
-    <div class="gm-xp-award-head"><b>Campaign Invite Code</b> <span class="small muted">Share this code with your players. Once signed in, they enter it in their <b>☁ Account</b> drawer and choose which character joins <b>${esc(cmp.name)}</b>.</span></div>
+    <div class="gm-xp-award-head"><b>Campaign Invite Code</b> <span class="small muted">Share this code with your players. They enter it in their <b>☁ Account</b> drawer to send a join request for <b>${esc(cmp.name)}</b> — you approve every player before they join.</span></div>
     <div class="vault-code-row" style="margin-top:8px">
       <code class="vault-code-val invite-code-big">${esc(cmp.inviteCode || "—")}</code>
       ${btn("gmCopyInvite", "Copy Invite Code", "", "sm primary")}
       ${btn("gmRegenInvite", "↻ New Code", cmp.id, "sm")}
     </div>
+  </div>`;
+}
+function gmArchiveMeta(arc, cmp) {
+  const now = Date.now();
+  const isDeleted = arc.reason === "deleted";
+  const msLeft = isDeleted ? Math.max(0, (arc.restoreUntil || 0) - now) : 0;
+  const daysLeft = msLeft > 0 ? Math.ceil(msLeft / (24 * 60 * 60 * 1000)) : 0;
+  const ownerStillMember = !!(cmp && Array.isArray(cmp.memberUids) && cmp.memberUids.includes(arc.ownerUid));
+  const canRestore = isDeleted && msLeft > 0 && ownerStillMember;
+  let pillHtml = `<span class="tag gm-lock-pill locked">Left campaign</span>`;
+  let reasonText = "Left campaign";
+  if (arc.reason === "removed") {
+    pillHtml = `<span class="tag gm-lock-pill locked">Removed by GM</span>`;
+    reasonText = "Removed by GM";
+  } else if (isDeleted) {
+    reasonText = "Deleted by player";
+    if (canRestore) pillHtml = `<span class="tag gm-lock-pill req">Deleted · ${daysLeft}d left to restore</span>`;
+    else if (msLeft > 0) pillHtml = `<span class="tag gm-gear-rem-tag">Deleted (player left)</span>`;
+    else pillHtml = `<span class="tag gm-lock-pill locked">Deleted · Archive</span>`;
+  }
+  return { isDeleted, daysLeft, canRestore, pillHtml, reasonText };
+}
+function renderGmInspectArchiveSheet(arc, cmp) {
+  let st = newState();
+  try { st = migrateState(Object.assign(newState(), JSON.parse(arc.data || "{}"))); } catch { /* ignore */ }
+  const prevS = S;
+  let fullSheetHtml = "";
+  try {
+    S = st;
+    fullSheetHtml = viewSheet({ readonly: true });
+  } finally {
+    S = prevS;
+  }
+  const meta = gmArchiveMeta(arc, cmp);
+  const when = fmtShortTime(arc.archivedAt);
+  return `<div class="gm-inspect-wrap">
+    <div class="box gm-inspect-banner gm-archive-banner">
+      <div>
+        <span class="tag gm-lock-pill locked">Archived Snapshot</span>
+        <b>${esc(st.name || arc.name || "Unnamed")}</b>${arc.playerLabel ? ` <span class="tag">${esc(arc.playerLabel)}</span>` : ""}
+        <div class="small muted">${esc(meta.reasonText)}${when ? ` · ${esc(when)}` : ""} · Permanent read-only snapshot at time of departure</div>
+      </div>
+      <div class="row" style="gap:6px">
+        ${meta.canRestore ? btn("gmRestoreArchive", `↺ Restore to Player (${meta.daysLeft}d)`, arc.charId, "sm primary") : ""}
+        ${btn("gmExportArchiveJson", "Save JSON", arc.charId, "sm")}
+        ${btn("gmCloseInspect", "← Back to Campaign", "", "sm")}
+      </div>
+    </div>
+    ${fullSheetHtml}
+  </div>`;
+}
+function renderGmArchivesSection(archives, cmp, { collapsible = false } = {}) {
+  if (!archives || !archives.length) return "";
+  const restorableCount = archives.filter((a) => gmArchiveMeta(a, cmp).canRestore).length;
+  const rowsHtml = archives.map((arc) => {
+    let st = null;
+    try { st = migrateState(Object.assign(newState(), JSON.parse(arc.data || "{}"))); } catch { /* ignore */ }
+    const meta = gmArchiveMeta(arc, cmp);
+    const info = [arc.species, arc.career].filter(Boolean).join(" · ") || "Character";
+    const when = fmtShortTime(arc.archivedAt);
+    return `<div class="gm-vault-row gm-archive-row">
+      <div class="gm-vault-meta">
+        ${st ? renderPortraitThumb(st, "xs") : ""}
+        <b>${esc(arc.name || st?.name || "Unnamed")}</b>
+        ${arc.playerLabel ? `<span class="tag">${esc(arc.playerLabel)}</span>` : ""}
+        ${meta.pillHtml}
+        ${when ? `<span class="small muted">${esc(when)}</span>` : ""}
+      </div>
+      <div class="gm-vault-ctl">
+        <div class="grow small muted">${esc(info)}</div>
+        ${meta.canRestore ? btn("gmRestoreArchive", `↺ Restore (${meta.daysLeft}d)`, arc.charId, "sm primary") : ""}
+        ${btn("gmInspectArchive", "View Sheet", arc.charId, "sm")}
+        ${btn("gmExportArchiveJson", "JSON", arc.charId, "sm")}
+        ${btn("gmDeleteArchive", "Delete", arc.charId, "sm")}
+      </div>
+    </div>`;
+  }).join("");
+  if (collapsible) {
+    return `<details class="box gm-archive-box"${restorableCount ? " open" : ""}>
+      <summary class="small"><b>Archived &amp; Departed Characters (${archives.length})</b>${restorableCount ? ` <span class="tag gm-lock-pill req">${restorableCount} restorable</span>` : ""} <span class="muted">— Permanent snapshots for campaign planning</span></summary>
+      <div class="gm-vault-list" style="margin-top:10px">${rowsHtml}</div>
+    </details>`;
+  }
+  return `<div class="box gm-archive-box">
+    <h3 style="margin-top:0">Archived &amp; Departed Characters (${archives.length})</h3>
+    <p class="small muted">Permanent read-only snapshots of characters who left or were deleted. Deleted characters can be restored directly to their player's account for <b>14 days</b> (while the player remains in the campaign).</p>
+    <div class="gm-vault-list">${rowsHtml}</div>
   </div>`;
 }
 function renderGmInspectSheet(p) {
@@ -3516,6 +3623,20 @@ function renderGmVaultsManager(party) {
   const cmp = getActiveGmCampaign();
   const user = getAuthUser();
   const hasActiveChars = party.some((p) => p.st);
+  const allJoinReqs = Array.isArray(cmp?.joinRequests) ? cmp.joinRequests : [];
+  const deniedJoins = allJoinReqs.filter((r) => r.status === "denied");
+  const archives = Array.isArray(cmp?.archives) ? cmp.archives : [];
+  const deniedJoinsBox = deniedJoins.length ? `<details class="box gm-denied-joins-box">
+    <summary class="small muted"><b>Declined Join Requests (${deniedJoins.length})</b> — Blocked from re-requesting until cleared</summary>
+    <div class="gm-vault-list" style="margin-top:8px">
+      ${deniedJoins.map((r) => `<div class="gm-vault-row">
+        <div class="gm-vault-ctl">
+          <div class="grow small"><b>${esc(r.playerLabel || "Player")}</b> · ${esc(r.charName || "Unnamed")}${r.deniedReason ? ` <span class="muted">— “${esc(r.deniedReason)}”</span>` : ""}</div>
+          ${btn("gmClearJoinReq", "Allow Retry", r.uid, "sm")}
+        </div>
+      </div>`).join("")}
+    </div>
+  </details>` : "";
   return `${renderGmInviteBanner()}
     <div class="box">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -3525,6 +3646,8 @@ function renderGmVaultsManager(party) {
       <p class="small muted">Completed characters auto-lock setup on join. Use <b>↑</b> / <b>↓</b> to set display order across GM tabs.</p>
       <div class="gm-vault-list">${rows}</div>
     </div>
+    ${renderGmArchivesSection(archives, cmp)}
+    ${deniedJoinsBox}
     <div class="box">
       <h3>Campaign &amp; Account${cmp ? ` — ${esc(cmp.name)}` : ""}</h3>
       <p class="small muted">Private to <b>${esc(user?.email || user?.displayName || "your account")}</b>. Deleting a campaign never deletes players' own characters.</p>
@@ -3536,11 +3659,15 @@ function renderGmVaultsManager(party) {
     </div>`;
 }
 function viewGmApp() {
+  const cmp = getActiveGmCampaign();
   const party = gmPartyRows();
   const activeParty = party.filter((p) => p.st && p.D);
-  const hasCardGrid = ["overview", "xp", "combat", "corruption", "gear"].includes(gmUi.tab) && activeParty.length > 0 && !gmUi.inspectSlotId;
+  const inspecting = !!(gmUi.inspectSlotId || gmUi.inspectArchiveCharId);
+  const hasCardGrid = ["overview", "xp", "combat", "corruption", "gear"].includes(gmUi.tab) && activeParty.length > 0 && !inspecting;
   const allMin = hasCardGrid && activeParty.every((p) => !!gmUi.collapsedCards[`${gmUi.tab}:${p.slotId}`]);
   const pendingUnlocks = activeParty.filter((p) => p.slot?.unlockRequest?.status === "pending");
+  const pendingJoins = (cmp?.joinRequests || []).filter((r) => r.status === "pending");
+  const archives = Array.isArray(cmp?.archives) ? cmp.archives : [];
   const pendingRestoreReqs = [];
   activeParty.forEach((p) => {
     (p.st.discardedLog || []).forEach((e, idx) => {
@@ -3553,7 +3680,20 @@ function viewGmApp() {
     const r = getGmGearRecord(p.secretKey);
     return sum + r.adds.length + r.removals.length + r.coins.length;
   }, 0) + pendingRestoreReqs.length;
-  const unlockAlertBar = pendingUnlocks.length && !gmUi.inspectSlotId ? `<div class="box gm-unlock-alert">
+  const joinAlertBar = pendingJoins.length && !inspecting ? `<div class="box gm-unlock-alert">
+    <div class="gm-unlock-alert-head"><b>⏳ Campaign Join Requests (${pendingJoins.length})</b></div>
+    ${pendingJoins.map((r) => {
+      const cMeta = [r.charSpecies, r.charCareer].filter(Boolean).join(" ");
+      return `<div class="gm-unlock-alert-row">
+        <div class="grow small"><b>${esc(r.playerLabel || "Player")}</b> · <b>${esc(r.charName || "Unnamed")}</b>${cMeta ? ` <span class="muted">(${esc(cMeta)})</span>` : ""}${r.note ? ` — “${esc(r.note)}”` : ""}</div>
+        <div class="gm-unlock-req-ctl">
+          ${btn("gmApproveJoinReq", "✓ Approve", r.uid, "sm primary")}
+          ${btn("gmDenyJoinReq", "✕ Decline", r.uid, "sm")}
+        </div>
+      </div>`;
+    }).join("")}
+  </div>` : "";
+  const unlockAlertBar = pendingUnlocks.length && !inspecting ? `<div class="box gm-unlock-alert">
     <div class="gm-unlock-alert-head"><b>⏳ Setup Unlock Requests (${pendingUnlocks.length})</b></div>
     ${pendingUnlocks.map((p) => `<div class="gm-unlock-alert-row">
       <div class="grow small"><b>${esc(p.st.name || "Unnamed")}</b>${p.slot.playerLabel ? ` <span class="muted">(${esc(p.slot.playerLabel)})</span>` : ""}: “${esc(p.slot.unlockRequest.reason || "")}”</div>
@@ -3576,7 +3716,7 @@ function viewGmApp() {
     }
     grp.items.push({ idx, entry });
   });
-  const restoreAlertBar = pendingRestoreReqs.length && !gmUi.inspectSlotId ? `<div class="box gm-unlock-alert">
+  const restoreAlertBar = pendingRestoreReqs.length && !inspecting ? `<div class="box gm-unlock-alert">
     <div class="gm-unlock-alert-head"><b>⏳ Item Restore Requests (${pendingRestoreReqs.length})</b></div>
     ${restoreReqGroups.map((grp) => {
       const { p, reason, items } = grp;
@@ -3621,13 +3761,18 @@ function viewGmApp() {
       <button type="button" class="chip-btn${gmUi.tab === "combat" ? " active" : ""}" data-act="gmTab" data-arg="combat">${ico("combat")} Combat &amp; Secret HP</button>
       <button type="button" class="chip-btn${gmUi.tab === "corruption" ? " active" : ""}" data-act="gmTab" data-arg="corruption">${ico("corruption")} Corruption</button>
       <button type="button" class="chip-btn${gmUi.tab === "gear" ? " active" : ""}" data-act="gmTab" data-arg="gear">${ico("gear")} Gear${pendingSecretGearCount ? ` <span class="badge">${pendingSecretGearCount}</span>` : ""}</button>
-      <button type="button" class="chip-btn${gmUi.tab === "vaults" ? " active" : ""}" data-act="gmTab" data-arg="vaults">${ico("invite")} Players &amp; Invite (${party.length})</button>
+      <button type="button" class="chip-btn${gmUi.tab === "vaults" ? " active" : ""}" data-act="gmTab" data-arg="vaults">${ico("invite")} Players &amp; Invite (${party.length})${pendingJoins.length ? ` <span class="badge">${pendingJoins.length}</span>` : ""}</button>
     </div>
     <div class="gm-sync-row">
       ${hasCardGrid ? btn("gmToggleAllCards", allMin ? "▾ Expand All" : "▸ Minimize All", gmUi.tab, "sm") : ""}
       ${btn("gmSyncNow", "↻ Sync Party", "", "sm primary")}
     </div>
-  </div>${unlockAlertBar}${restoreAlertBar}`;
+  </div>${joinAlertBar}${unlockAlertBar}${restoreAlertBar}`;
+  if (gmUi.inspectArchiveCharId) {
+    const arc = archives.find((a) => a.charId === gmUi.inspectArchiveCharId);
+    if (arc) return `<h1>GM View — Archived Sheet</h1>${topBar}${renderGmInspectArchiveSheet(arc, cmp)}`;
+    gmUi.inspectArchiveCharId = null;
+  }
   if (gmUi.inspectSlotId) {
     const target = activeParty.find((p) => p.slotId === gmUi.inspectSlotId);
     if (target) return `<h1>GM View — Character Sheet</h1>${topBar}${renderGmInspectSheet(target)}`;
@@ -3637,7 +3782,7 @@ function viewGmApp() {
     return `<h1>GM View — Players &amp; Invite</h1>${topBar}${renderGmVaultsManager(party)}`;
   }
   if (!party.length) {
-    return `<h1>GM View</h1>${topBar}${renderGmInviteBanner()}`;
+    return `<h1>GM View</h1>${topBar}${renderGmInviteBanner()}${renderGmArchivesSection(archives, cmp, { collapsible: true })}`;
   }
   if (gmUi.tab === "party") {
     return `<h1>GM View — Party Overview</h1>${topBar}${renderGmPartyOverviewTab(activeParty)}`;
@@ -3687,7 +3832,8 @@ function viewGmApp() {
       ${activeParty.length ? `<div class="gm-grid">${activeParty.map(renderGmXpCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from joined players yet. Click <b>↻ Sync Party</b>.</p></div>`}`;
   }
   return `<h1>GM View — Characters</h1>${topBar}
-    <div class="gm-grid">${party.map(renderGmOverviewCard).join("")}</div>`;
+    <div class="gm-grid">${party.map(renderGmOverviewCard).join("")}</div>
+    ${renderGmArchivesSection(archives, cmp, { collapsible: true })}`;
 }
 
 /* ---------- render ---------- */
@@ -3721,9 +3867,11 @@ function vaultBadgeLabel() {
 function renderVaultDrawer() {
   if (!syncState.drawerOpen) return "";
   const list = rosterEntries();
+  const atLimit = list.length >= MAX_CHARS_PER_ACCOUNT;
   const activeId = rosterActiveId();
   const user = getAuthUser();
   const joined = user ? loadPlayerJoinedCampaigns() : [];
+  const pendingJoins = user ? loadPlayerPendingJoins() : [];
   const joinedByCmp = new Map(joined.map((j) => [j.campaignId, j]));
   const rowsHtml = list.map((c) => {
     const isCur = c.id === activeId;
@@ -3737,7 +3885,7 @@ function renderVaultDrawer() {
       </div>
       <div class="vault-char-ctl">
         ${isCur ? "" : btn("rosterOpen", "Open", c.id, "sm primary")}
-        ${btn("rosterDup", "Copy", c.id, "sm")}
+        ${btn("rosterDup", "Copy", c.id, "sm", atLimit)}
         ${btn("rosterDel", "Delete", c.id, "sm")}
       </div>
     </div>`;
@@ -3772,6 +3920,22 @@ function renderVaultDrawer() {
       </div>`;
     }).join("")
     : `<p class="small muted" style="margin:4px 0">Not in any GM campaigns yet. Enter an Invite Code from your GM below.</p>`;
+  const pendingJoinsHtml = pendingJoins.length ? `<div class="pending-joins-wrap">
+    <div class="gm-sec-lbl" style="margin-top:8px">Join Requests (${pendingJoins.length})</div>
+    ${pendingJoins.map((pj) => {
+      const denied = pj.status === "denied";
+      return `<div class="joined-cmp-row pending-join-row${denied ? " is-denied" : ""}">
+        <div class="joined-cmp-head">
+          <div>
+            <b>${esc(pj.campaignName || "Campaign")}</b>${pj.gmName ? ` <span class="small muted">GM: ${esc(pj.gmName)}</span>` : ""}
+            <span class="tag ${denied ? "gm-gear-rem-tag" : "slb-req-tag"}">${denied ? "Declined" : "⏳ Waiting for GM"}</span>
+          </div>
+          ${denied ? btn("playerDismissJoinReq", "Dismiss", pj.campaignId, "sm") : btn("playerCancelJoinReq", "Cancel", pj.campaignId, "sm")}
+        </div>
+        <div class="small muted">Character: <b>${esc(pj.charName || "Unnamed")}</b>${denied && pj.deniedReason ? ` · <span class="warn">“${esc(pj.deniedReason)}”</span>` : ""}</div>
+      </div>`;
+    }).join("")}
+  </div>` : "";
   const cloudHtml = user
     ? `<div class="vault-code-box">
         <div class="auth-signed-mini">
@@ -3785,9 +3949,13 @@ function renderVaultDrawer() {
       <div class="vault-code-box">
         <div class="gm-sec-lbl">GM Campaigns (${joined.length})</div>
         ${joinedHtml}
-        <div class="vault-connect-row" style="margin-top:8px">
-          <input type="text" class="vault-code-input" data-vault="invite" value="${esc(syncState.inviteInput)}" placeholder="Invite Code (e.g. WFRP-4K9M-2X7P)" autocomplete="off">
-          ${btn("playerJoinCmp", "Join", "", "sm primary", syncState.status === "syncing")}
+        ${pendingJoinsHtml}
+        <div class="vault-connect-stack" style="margin-top:8px">
+          <div class="vault-connect-row">
+            <input type="text" class="vault-code-input" data-vault="invite" value="${esc(syncState.inviteInput)}" placeholder="Invite Code (e.g. WFRP-4K9M-2X7P)" autocomplete="off">
+            ${btn("playerJoinCmp", "Request Join", "", "sm primary", syncState.status === "syncing")}
+          </div>
+          <input type="text" class="vault-join-note" data-vault="joinNote" value="${esc(syncState.joinNote || "")}" placeholder="Optional note to GM (e.g. Joining with my Soldier)…" autocomplete="off">
         </div>
       </div>
       <details class="legacy-import-box">
@@ -3804,7 +3972,8 @@ function renderVaultDrawer() {
       </div>
       <div class="vault-cols">
         <div class="vault-col">
-          <div class="vault-col-head"><span>Your Characters (${list.length})</span>${btn("rosterNew", "+ New Character", "", "sm primary")}</div>
+          <div class="vault-col-head"><span>Your Characters (${list.length} / ${MAX_CHARS_PER_ACCOUNT})</span>${btn("rosterNew", "+ New Character", "", "sm primary", atLimit)}</div>
+          ${atLimit ? `<div class="small muted" style="margin-bottom:6px">Maximum ${MAX_CHARS_PER_ACCOUNT} characters per account reached. Delete an unused character to create another.</div>` : ""}
           <div class="vault-char-list">${rowsHtml}</div>
         </div>
         <div class="vault-col vault-cloud-col">
@@ -4715,7 +4884,12 @@ const ACTIONS = {
     }
   },
   rosterNew: () => {
-    S = rosterCreateNew(newState());
+    try {
+      S = rosterCreateNew(newState());
+    } catch (err) {
+      showToast(err.message || String(err), "error");
+      return;
+    }
     undoStack.length = 0;
     step = "species";
     safeSessionSet(STEP_KEY, "species");
@@ -4724,7 +4898,13 @@ const ACTIONS = {
     syncState.drawerOpen = false;
   },
   rosterDup: (id) => {
-    const copy = rosterDuplicateById(id);
+    let copy;
+    try {
+      copy = rosterDuplicateById(id);
+    } catch (err) {
+      showToast(err.message || String(err), "error");
+      return;
+    }
     if (copy) { S = copy; undoStack.length = 0; }
   },
   rosterDel: (id) => {
@@ -4820,6 +5000,7 @@ const ACTIONS = {
     authSignOut();
     gmUi.showSwitcher = false;
     gmUi.inspectSlotId = null;
+    gmUi.inspectArchiveCharId = null;
     showToast("Signed out.", "info");
   },
   authDeleteAcct: () => {
@@ -4827,6 +5008,7 @@ const ACTIONS = {
     authDeleteAccount().then(() => {
       gmUi.showSwitcher = false;
       gmUi.inspectSlotId = null;
+      gmUi.inspectArchiveCharId = null;
       showToast("Account and cloud data deleted.", "info");
       render();
     }).catch((err) => {
@@ -4841,21 +5023,38 @@ const ACTIONS = {
     const code = (syncState.inviteInput || "").trim().toUpperCase();
     if (!code) { showToast("Enter a campaign Invite Code.", "error"); return; }
     const user = getAuthUser();
-    playerJoinCampaign(code, rosterActiveId(), user?.displayName || "").then((inv) => {
+    playerJoinCampaign(code, rosterActiveId(), user?.displayName || "", syncState.joinNote || "").then((inv) => {
       syncState.inviteInput = "";
-      showToast(`Joined "${inv.name}" with your active character!`, "ok");
+      syncState.joinNote = "";
+      const msg = inv.status === "pending"
+        ? `Join request sent to the GM of "${inv.name}". Waiting for approval.`
+        : `Joined "${inv.name}" with your active character!`;
+      showToast(msg, "ok");
       render();
     }).catch((err) => {
       showToast(err.message || String(err), "error");
       render();
     });
   },
+  playerCancelJoinReq: (campaignId) => {
+    playerCancelJoinRequest(campaignId).then(() => {
+      showToast("Join request cancelled.", "info");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
+  playerDismissJoinReq: (campaignId) => {
+    playerDismissPendingJoin(campaignId);
+    render();
+  },
   playerToggleCmpChar: (arg, el) => {
     const [campaignId, charId] = String(arg || "").split("|");
     if (!campaignId || !charId) return;
     const checked = !!el?.checked;
     playerToggleCampaignChar(campaignId, charId, checked).then(() => {
-      showToast(checked ? "Character added to campaign." : "Character removed from campaign.", "ok");
+      showToast(checked ? "Character added to campaign." : "Character left campaign — full editing restored & snapshot archived for GM.", "ok");
       render();
     }).catch((err) => {
       showToast(err.message || String(err), "error");
@@ -4863,9 +5062,9 @@ const ACTIONS = {
     });
   },
   playerLeaveCmp: (campaignId) => {
-    if (!confirm("Leave this GM campaign? Your characters will NOT be deleted, only unlinked from the GM.")) return;
+    if (!confirm("Leave this GM campaign? Your characters stay in your account with full editing freedom (and a read-only snapshot is archived for your GM).")) return;
     playerLeaveCampaign(campaignId).then(() => {
-      showToast("Left campaign.", "info");
+      showToast("Left campaign — your characters now have full editing freedom.", "info");
       render();
     }).catch((err) => {
       showToast(err.message || String(err), "error");
@@ -5006,7 +5205,13 @@ const ACTIONS = {
   sharedImportCopy: () => {
     const st = sharedView.record?.state;
     if (!st) return;
-    const out = rosterUpsertImported(st, { mode: "copy" });
+    let out;
+    try {
+      out = rosterUpsertImported(st, { mode: "copy" });
+    } catch (err) {
+      showToast(err.message || String(err), "error");
+      return;
+    }
     S = out.state;
     undoStack.length = 0;
     sharedView = { shareId: "", loading: false, error: "", record: null };
@@ -5191,6 +5396,56 @@ const ACTIONS = {
     }
     showToast(`Cancelled ${count} pending restore request${count === 1 ? "" : "s"}.`, "info");
   },
+  deleteDiscardedPermanently: (i) => {
+    const idx = +i;
+    const log = S.discardedLog || [];
+    const entry = log[idx];
+    if (!entry) return;
+    const msg = entry.removedByGm
+      ? `Permanently delete GM-removed item "${entry.name}" from your discarded log? You won't be able to request its restore afterwards.`
+      : `Permanently delete "${entry.name}" from your discarded log? This cannot be undone.`;
+    if (!confirm(msg)) return;
+    const name = entry.name || "item";
+    log.splice(idx, 1);
+    shopFilter.restoreSel = {};
+    save();
+    if (isSignedIn() && typeof pushSingleUserChar === "function") {
+      const cid = rosterActiveId();
+      if (cid) pushSingleUserChar(cid);
+    }
+    showToast(`Permanently deleted "${name}" from discarded log.`, "info");
+  },
+  deleteSelectedDiscarded: () => {
+    const targets = selectedDiscardRestoreIndices(S);
+    if (!targets.length) {
+      showToast("Tick at least one item first.", "error");
+      return;
+    }
+    if (!confirm(`Permanently delete ${targets.length} selected item${targets.length === 1 ? "" : "s"} from your discarded log? This cannot be undone.`)) return;
+    const log = S.discardedLog || [];
+    [...targets].sort((a, b) => b - a).forEach((idx) => { if (log[idx]) log.splice(idx, 1); });
+    shopFilter.restoreSel = {};
+    save();
+    if (isSignedIn() && typeof pushSingleUserChar === "function") {
+      const cid = rosterActiveId();
+      if (cid) pushSingleUserChar(cid);
+    }
+    showToast(`Permanently deleted ${targets.length} item${targets.length === 1 ? "" : "s"} from discarded log.`, "info");
+  },
+  clearPlayerDiscarded: () => {
+    const log = S.discardedLog || [];
+    const count = log.filter((e) => e && !e.removedByGm).length;
+    if (!count) return;
+    if (!confirm(`Permanently clear all ${count} player-discarded items from your log? This cannot be undone.`)) return;
+    S.discardedLog = log.filter((e) => e && e.removedByGm);
+    shopFilter.restoreSel = {};
+    save();
+    if (isSignedIn() && typeof pushSingleUserChar === "function") {
+      const cid = rosterActiveId();
+      if (cid) pushSingleUserChar(cid);
+    }
+    showToast(`Cleared ${count} player-discarded item${count === 1 ? "" : "s"}.`, "info");
+  },
   addCustomItem: () => {
     const name = (S._customName || "").trim();
     if (!name) { alert("Enter a name for the custom item."); return; }
@@ -5356,8 +5611,17 @@ const ACTIONS = {
     if (s) { S = Object.assign(newState(), JSON.parse(s)); migrateState(S); }
   },
   newChar: () => {
+    if (!canCreateAnotherChar()) {
+      showToast(rosterLimitError(), "error");
+      return;
+    }
     if (confirm("Start a new blank character? (Your current character stays saved in Characters.)")) {
-      S = rosterCreateNew(newState());
+      try {
+        S = rosterCreateNew(newState());
+      } catch (err) {
+        showToast(err.message || String(err), "error");
+        return;
+      }
       undoStack.length = 0;
       step = "species";
       navShowCompleted = false;
@@ -5398,8 +5662,15 @@ const ACTIONS = {
   importConfirmCopy: () => {
     if (!pendingImport) return;
     const { state } = pendingImport;
+    let out;
+    try {
+      out = rosterUpsertImported(state, { mode: "copy" });
+    } catch (err) {
+      pendingImport = null;
+      showToast(err.message || String(err), "error");
+      return;
+    }
     pendingImport = null;
-    const out = rosterUpsertImported(state, { mode: "copy" });
     S = out.state;
     undoStack.length = 0;
     step = "sheet";
@@ -5424,6 +5695,9 @@ const ACTIONS = {
     if (role === "gm" && isSignedIn()) {
       syncGmCampaignsFromCloud().then(() => { if (appRole === "gm") render(); });
     } else if (role === "player") {
+      // Always reload active character from local roster so GM changes made in the same session are immediately visible
+      const freshActive = rosterLoadStateById(rosterActiveId());
+      if (freshActive) S = freshActive;
       if (!safeSessionGet(STEP_KEY) || (step === "species" && isPastCreation(S))) {
         step = defaultStepForCharacter(S);
       }
@@ -5446,6 +5720,7 @@ const ACTIONS = {
     gmUi.showSwitcher = false;
     gmUi.newCmpError = "";
     gmUi.inspectSlotId = null;
+    gmUi.inspectArchiveCharId = null;
     authUi.error = "";
     devUi.lockError = "";
     devUi.lockPass = "";
@@ -5626,6 +5901,7 @@ const ACTIONS = {
   gmTab: (tab) => {
     gmUi.tab = ["overview", "party", "xp", "combat", "corruption", "gear", "vaults"].includes(tab) ? tab : "overview";
     gmUi.inspectSlotId = null;
+    gmUi.inspectArchiveCharId = null;
   },
   gmToggleAllCards: (tab) => {
     const active = gmPartyRows().filter((p) => p.st && p.D);
@@ -5699,7 +5975,87 @@ const ACTIONS = {
     });
   },
   gmInspectSlot: (slotId) => { gmUi.inspectSlotId = slotId; window.scrollTo(0, 0); },
-  gmCloseInspect: () => { gmUi.inspectSlotId = null; },
+  gmCloseInspect: () => { gmUi.inspectSlotId = null; gmUi.inspectArchiveCharId = null; },
+  gmInspectArchive: (charId) => {
+    gmUi.inspectSlotId = null;
+    gmUi.inspectArchiveCharId = charId || null;
+  },
+  gmExportArchiveJson: (charId) => {
+    const cmp = getActiveGmCampaign();
+    const arc = (cmp?.archives || []).find((a) => a.charId === charId);
+    if (!arc || !arc.data) return;
+    let obj = {};
+    try { obj = JSON.parse(arc.data); } catch { return; }
+    const json = JSON.stringify(Object.assign({ _charId: arc.charId }, obj), null, 1);
+    const filename = `${(arc.name || obj.name || "archived_character").replace(/[^\w-]+/g, "_")}.character.json`;
+    if (window.AndroidBridge?.saveFile) {
+      window.AndroidBridge.saveFile(filename, "application/json", bytesToBase64(new TextEncoder().encode(json)));
+      return;
+    }
+    const blob = new Blob([json], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  },
+  gmRestoreArchive: (charId) => {
+    const cmp = getActiveGmCampaign();
+    const arc = (cmp?.archives || []).find((a) => a.charId === charId);
+    if (!arc) return;
+    if (!confirm(`Restore "${arc.name || "character"}" back to ${arc.playerLabel || "the player"}'s account and campaign party?`)) return;
+    gmRestoreArchivedCharacter(charId).then(() => {
+      gmUi.inspectArchiveCharId = null;
+      showToast(`Restored "${arc.name || "character"}" to the party!`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
+  gmDeleteArchive: (charId) => {
+    const cmp = getActiveGmCampaign();
+    const arc = (cmp?.archives || []).find((a) => a.charId === charId);
+    if (!arc) return;
+    if (!confirm(`Permanently delete the archived snapshot of "${arc.name || "character"}"? This cannot be undone.`)) return;
+    gmDeleteCampaignArchive(charId).then(() => {
+      if (gmUi.inspectArchiveCharId === charId) gmUi.inspectArchiveCharId = null;
+      showToast(`Deleted archive for "${arc.name || "character"}".`, "info");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
+  gmApproveJoinReq: (uid) => {
+    gmApproveJoinRequest(uid).then((req) => {
+      showToast(`Approved ${req.playerLabel || "player"} (${req.charName || "character"}) to join the campaign!`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
+  gmDenyJoinReq: (uid) => {
+    const reason = prompt("Optional reason for declining this join request:", "");
+    if (reason === null) return;
+    gmDenyJoinRequest(uid, reason).then((req) => {
+      showToast(`Declined join request from ${req.playerLabel || "player"}.`, "info");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
+  gmClearJoinReq: (uid) => {
+    gmDeleteJoinRequest(uid).then(() => {
+      showToast("Cleared declined join request — player may request again.", "info");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
   gmAwardXp: () => {
     const slotIds = gmUi.xpTarget === "all" ? loadGmParty().map((s) => s.slotId) : [gmUi.xpTarget];
     const amt = gmUi.xpAmount;
@@ -6541,6 +6897,10 @@ document.addEventListener("input", (ev) => {
     syncState.inviteInput = el.value;
     return;
   }
+  if (el.dataset.vault === "joinNote") {
+    syncState.joinNote = el.value;
+    return;
+  }
   if (el.dataset.auth) {
     authUi[el.dataset.auth] = el.value;
     return;
@@ -6697,6 +7057,14 @@ if (typeof window !== "undefined" && window.addEventListener) {
   });
 }
 if (typeof window !== "undefined") {
+  window.__onLocalRosterActiveUpdated = (charId, rawData) => {
+    if (!charId || charId !== rosterActiveId() || !rawData) return;
+    try {
+      const fresh = migrateState(Object.assign(newState(), JSON.parse(rawData)));
+      S = fresh;
+      if (appRole === "player") render();
+    } catch { /* ignore malformed update */ }
+  };
   window.__onColdNativeOAuthDone = (sess, err, reopenDrawer) => {
     authUi.busy = false;
     if (err || !sess) {

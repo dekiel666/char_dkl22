@@ -21,12 +21,15 @@ rules_version = '2';
 // ---------------------------------------------------------------
 // Access Model:
 //   Non-anonymous Firebase Authentication (`isNonAnonymousUser()`) is
-//   required for all account, character, campaign, member, GM secret,
-//   invite, and share write operations. Anonymous Firebase Auth sessions
-//   are explicitly blocked here and may ONLY create `/feedback` reports.
+//   required for all account, character, campaign, member, join request,
+//   character archive, GM secret, invite, and share write operations.
+//   Anonymous Firebase Auth sessions are explicitly blocked here and may
+//   ONLY create `/feedback` reports.
 //   Strict PII separation on /users/{uid}; mutual-consent GM access
-//   to campaign-linked player characters; invite-code gated campaign
-//   membership; strictly GM-only secrets subcollection.
+//   to campaign-linked player characters; GM-approved campaign membership
+//   via invite-code gated join requests; permanent GM character archives
+//   with a 14-day deleted-character restore window; strictly GM-only
+//   secrets subcollection.
 //
 // 1. Collection: /users/{uid}
 //    Document ID: Firebase Auth UID
@@ -47,9 +50,15 @@ rules_version = '2';
 //      - data:       string (required, 2..100000 chars) - Serialized character JSON
 //    Access:
 //      - Non-anonymous owner: get, list (limit <= 50), create, update, delete.
-//      - Non-anonymous Campaign GM: get & update ONLY when character is linked
-//        to a valid campaignId where caller is in gmUids AND owner is in memberUids.
-//        GM cannot modify campaignId, list, create, or delete.
+//      - Non-anonymous Campaign GM:
+//        * get & update ONLY when character is linked to a valid campaignId
+//          where caller is in gmUids AND owner is in memberUids (campaignId immutable).
+//        * create ONLY for restoring a deleted campaign character when caller is
+//          a GM of `request.resource.data.campaignId`, target `uid` is in `memberUids`,
+//          and `/campaigns/{campaignId}/archives/{charId}` exists with
+//          `ownerUid == uid`, `charId == charId`, `reason == 'deleted'`, and
+//          `request.time.toMillis() <= restoreUntil`.
+//        * GM cannot list or delete player characters.
 //
 // 3. Collection: /campaigns/{campaignId}
 //    Document ID (`campaignId`): ^cmp_[a-z0-9]{8,20}$
@@ -68,8 +77,8 @@ rules_version = '2';
 //        (in memberUids). Supports ARRAY_CONTAINS queries on gmUids/memberUids.
 //      - create: Non-anonymous creator; gmUid == auth.uid, gmUids == [auth.uid],
 //        empty memberUids & order.
-//      - update: Full schema + immutable gmUid/createdAt + either GM update,
-//        verified player self-join (requires /members/{uid}), or player self-leave.
+//      - update: Full schema + immutable gmUid/createdAt + either GM update
+//        (including adding approved members) or player self-leave.
 //      - delete: Non-anonymous primary creator (auth.uid == resource.data.gmUid) only.
 //
 // 4. Subcollection: /campaigns/{campaignId}/members/{memberUid}
@@ -86,20 +95,69 @@ rules_version = '2';
 //    Access:
 //      - get: Non-anonymous member self or campaign GM.
 //      - list (limit <= 50): Non-anonymous campaign GM only.
-//      - create: Non-anonymous member self; inviteCode must match parent campaign's
-//        inviteCode; setupLocks must be absent or empty string ('').
+//      - create: STRICTLY non-anonymous campaign GM only (when approving a join
+//        request or adding themselves to their own campaign). Players cannot
+//        bypass GM approval by self-creating member slots.
 //      - update: Full schema + immutable uid/joinedAt; non-anonymous member self
 //        (inviteCode and setupLocks immutable) or campaign GM (may update setupLocks).
 //      - delete: Non-anonymous member self or campaign GM.
 //
-// 5. Subcollection: /campaigns/{campaignId}/gmSecrets/{docId}
+// 5. Subcollection: /campaigns/{campaignId}/joinRequests/{requesterUid}
+//    Document ID (`requesterUid`): Firebase Auth UID of applicant (max 1 per user per campaign)
+//    Fields (exact 12 required fields; no other fields allowed):
+//      - uid:          string (required, 1..128 chars, must equal requesterUid, immutable)
+//      - playerLabel:  string (required, 0..60 chars)
+//      - charId:       string (required, ^[a-zA-Z0-9_-]{8,40}$, immutable)
+//      - charName:     string (required, 0..120 chars)
+//      - charSpecies:  string (required, 0..40 chars)
+//      - charCareer:   string (required, 0..80 chars)
+//      - inviteCode:   string (required, ^[A-Z0-9-]{6,24}$, immutable)
+//      - note:         string (required, 0..200 chars)
+//      - status:       string (required, 'pending' | 'denied')
+//      - deniedReason: string (required, 0..200 chars)
+//      - createdAt:    int    (required, 1..9999999999999, immutable)
+//      - updatedAt:    int    (required, 1..9999999999999)
+//    Access:
+//      - get: Non-anonymous applicant self or campaign GM.
+//      - list (limit <= 50): Non-anonymous campaign GM only.
+//      - create: Non-anonymous applicant self (not already in campaign memberUids);
+//        status == 'pending', deniedReason == '', inviteCode matches parent campaign.
+//      - update: Non-anonymous campaign GM only; full schema + immutable uid, charId,
+//        inviteCode, createdAt (prevents denied applicants from re-spamming).
+//      - delete: Non-anonymous campaign GM anytime, or applicant self ONLY while
+//        status == 'pending' (applicants cannot delete denied requests).
+//
+// 6. Subcollection: /campaigns/{campaignId}/archives/{charId}
+//    Document ID (`charId`): ^[a-zA-Z0-9_-]{8,40}$
+//    Fields (exact 11 required fields; no other fields allowed):
+//      - ownerUid:     string (required, 1..128 chars, immutable)
+//      - charId:       string (required, ^[a-zA-Z0-9_-]{8,40}$, must equal doc ID, immutable)
+//      - playerLabel:  string (required, 0..60 chars)
+//      - name:         string (required, 0..120 chars)
+//      - species:      string (required, 0..40 chars)
+//      - career:       string (required, 0..80 chars)
+//      - reason:       string (required, 'left' | 'deleted' | 'removed')
+//      - archivedAt:   int    (required, 1..9999999999999)
+//      - restoreUntil: int    (required, 0..9999999999999; if reason == 'deleted',
+//                              archivedAt <= restoreUntil <= archivedAt + 1296000000 [15d max];
+//                              otherwise MUST be 0)
+//      - updatedAt:    int    (required, 1..9999999999999)
+//      - data:         string (required, 2..100000 chars) - Serialized character JSON
+//    Access:
+//      - get, list (limit <= 50), delete: STRICTLY non-anonymous campaign GM only.
+//      - create: Non-anonymous campaign GM, or current campaign member archiving
+//        their own character with reason in ['left', 'deleted'].
+//      - update: Full schema + immutable ownerUid & charId; campaign GM or owning
+//        current campaign member with reason in ['left', 'deleted'].
+//
+// 7. Subcollection: /campaigns/{campaignId}/gmSecrets/{docId}
 //    Document ID (`docId`): ^[a-zA-Z0-9_-]{1,40}$
 //    Fields (exact required set):
 //      - updatedAt: int    (required, 1..9999999999999)
 //      - data:      string (required, 2..100000 chars)
 //    Access: STRICTLY non-anonymous GM ONLY (get, list <= 20, create, update, delete).
 //
-// 6. Collection: /invites/{inviteCode}
+// 8. Collection: /invites/{inviteCode}
 //    Document ID (`inviteCode`): ^[A-Z0-9-]{6,24}$
 //    Fields (exact required set):
 //      - campaignId: string (required, ^cmp_[a-z0-9]{8,20}$, immutable)
@@ -115,7 +173,7 @@ rules_version = '2';
 // ---------------------------------------------------------------
 // IN-APP FEEDBACK TRACKER (Hardened — Developer Read/Triage Only)
 // ---------------------------------------------------------------
-// 7. Collection: /feedback/{reportId}
+// 9. Collection: /feedback/{reportId}
 //    Document ID (`reportId`): ^fb_[a-z0-9]{8,20}$
 //    Fields (exact required set; NO PII / NO email / NO uid fields allowed):
 //      - kind:        string (required, 'bug' | 'idea', immutable)
@@ -141,7 +199,7 @@ rules_version = '2';
 // ---------------------------------------------------------------
 // LIVE READ-ONLY CHARACTER VIEW SHARING (Option B)
 // ---------------------------------------------------------------
-// 8. Collection: /shares/{shareId}
+// 10. Collection: /shares/{shareId}
 //    Document ID (`shareId`): ^shr_[a-zA-Z0-9_-]{12,24}$
 //    Fields (exact required set; no PII / no email):
 //      - ownerUid:  string (required, 1..128 chars, immutable; must match creator UID)
@@ -276,6 +334,38 @@ service cloud.firestore {
              memberUid in get(cmpPath).data.memberUids;
     }
 
+    function isCampaignMember(campaignId) {
+      return isNonAnonymousUser() &&
+             campaignExists(campaignId) &&
+             request.auth.uid in get(/databases/$(database)/documents/campaigns/$(campaignId)).data.memberUids;
+    }
+
+    function isJoinRequestCampaignMatch(cmp, inviteCode) {
+      return !(request.auth.uid in cmp.memberUids) &&
+             inviteCode == cmp.inviteCode;
+    }
+
+    function canCreateJoinRequest(campaignId, inviteCode) {
+      let cmpPath = /databases/$(database)/documents/campaigns/$(campaignId);
+      return exists(cmpPath) &&
+             isJoinRequestCampaignMatch(get(cmpPath).data, inviteCode);
+    }
+
+    function isRestorableArchive(arc, ownerUid, charId) {
+      return arc.ownerUid == ownerUid &&
+             arc.charId == charId &&
+             arc.reason == 'deleted' &&
+             arc.restoreUntil is int &&
+             request.time.toMillis() <= arc.restoreUntil;
+    }
+
+    function canGmRestoreArchivedChar(campaignId, ownerUid, charId) {
+      let arcPath = /databases/$(database)/documents/campaigns/$(campaignId)/archives/$(charId);
+      return isCampaignGmForMember(campaignId, ownerUid) &&
+             exists(arcPath) &&
+             isRestorableArchive(get(arcPath).data, ownerUid, charId);
+    }
+
     // ===============================================================
     // Domain Validators (Called in BOTH create and update)
     // ===============================================================
@@ -335,6 +425,51 @@ service cloud.firestore {
              isValidOptionalString(data, 'unlockRequests', 4000);
     }
 
+    function isValidJoinRequest(data, requesterUid) {
+      return hasExactFields(data, [
+               'uid', 'playerLabel', 'charId', 'charName', 'charSpecies', 'charCareer',
+               'inviteCode', 'note', 'status', 'deniedReason', 'createdAt', 'updatedAt'
+             ]) &&
+             data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.uid == requesterUid &&
+             data.playerLabel is string && data.playerLabel.size() <= 60 &&
+             isValidDocCharId(data.charId) &&
+             data.charName is string && data.charName.size() <= 120 &&
+             data.charSpecies is string && data.charSpecies.size() <= 40 &&
+             data.charCareer is string && data.charCareer.size() <= 80 &&
+             isValidInviteCode(data.inviteCode) &&
+             data.note is string && data.note.size() <= 200 &&
+             data.status is string && data.status in ['pending', 'denied'] &&
+             data.deniedReason is string && data.deniedReason.size() <= 200 &&
+             isValidEpochInt(data.createdAt) &&
+             isValidEpochInt(data.updatedAt);
+    }
+
+    function isValidCampaignArchive(data, charId) {
+      return hasExactFields(data, [
+               'ownerUid', 'charId', 'playerLabel', 'name', 'species', 'career',
+               'reason', 'archivedAt', 'restoreUntil', 'updatedAt', 'data'
+             ]) &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             isValidDocCharId(data.charId) &&
+             data.charId == charId &&
+             data.playerLabel is string && data.playerLabel.size() <= 60 &&
+             data.name is string && data.name.size() <= 120 &&
+             data.species is string && data.species.size() <= 40 &&
+             data.career is string && data.career.size() <= 80 &&
+             data.reason is string && data.reason in ['left', 'deleted', 'removed'] &&
+             isValidEpochInt(data.archivedAt) &&
+             data.restoreUntil is int &&
+             data.restoreUntil >= 0 &&
+             data.restoreUntil <= 9999999999999 &&
+             (data.reason == 'deleted'
+               ? (data.restoreUntil >= data.archivedAt &&
+                  data.restoreUntil <= data.archivedAt + 1296000000)
+               : data.restoreUntil == 0) &&
+             isValidEpochInt(data.updatedAt) &&
+             data.data is string && data.data.size() >= 2 && data.data.size() <= 100000;
+    }
+
     function isValidGmSecret(data) {
       return hasExactFields(data, ['updatedAt', 'data']) &&
              isValidEpochInt(data.updatedAt) &&
@@ -380,28 +515,7 @@ service cloud.firestore {
              data.data is string && data.data.size() >= 2 && data.data.size() <= 100000;
     }
 
-    // Campaign membership transition helpers
-    function isPlayerSelfJoin(campaignId) {
-      let diffKeys = request.resource.data.diff(resource.data).affectedKeys();
-      let oldMembers = resource.data.memberUids;
-      let newMembers = request.resource.data.memberUids;
-      let oldOrder = resource.data.order;
-      let newOrder = request.resource.data.order;
-      return diffKeys.hasOnly(['memberUids', 'order', 'updatedAt']) &&
-             !(request.auth.uid in oldMembers) &&
-             (request.auth.uid in newMembers) &&
-             newMembers.size() == oldMembers.size() + 1 &&
-             newMembers.hasAll(oldMembers) &&
-             (request.auth.uid in newOrder) &&
-             newOrder.hasAll(oldOrder) &&
-             (request.auth.uid in oldOrder
-               ? newOrder.size() == oldOrder.size()
-               : newOrder.size() == oldOrder.size() + 1) &&
-             // Supports both sequential writes (member created first) and atomic batches
-             // while blocking simultaneous member deletion + self-join.
-             existsAfter(/databases/$(database)/documents/campaigns/$(campaignId)/members/$(request.auth.uid));
-    }
-
+    // Campaign membership transition helper (player self-join removed; GM approval required)
     function isPlayerSelfLeave() {
       let diffKeys = request.resource.data.diff(resource.data).affectedKeys();
       let oldMembers = resource.data.memberUids;
@@ -460,10 +574,17 @@ service cloud.firestore {
                         isValidCampaignId(resource.data.campaignId) &&
                         isCampaignGmForMember(resource.data.campaignId, uid)));
 
-        // Only owner can create characters.
+        // Owner can create characters; Campaign GM can restore a member's
+        // deleted campaign character within the 14-day archive restore window.
         allow create: if isValidDocCharId(charId) &&
-                         isOwner(uid) &&
-                         isValidUserCharacter(request.resource.data);
+                         isValidUserCharacter(request.resource.data) &&
+                         (isOwner(uid) ||
+                          (isNonAnonymousUser() &&
+                           request.auth.uid != uid &&
+                           request.resource.data.campaignId is string &&
+                           request.resource.data.campaignId.size() >= 8 &&
+                           isValidCampaignId(request.resource.data.campaignId) &&
+                           canGmRestoreArchivedChar(request.resource.data.campaignId, uid, charId)));
 
         // Owner can update with full schema validation; Campaign GM can update
         // linked member characters with full schema validation and immutable campaignId.
@@ -511,6 +632,8 @@ service cloud.firestore {
                        request.resource.data.order.size() == 0;
 
       // Full schema validation + immutable gmUid & createdAt on every update.
+      // Only GMs may update campaign fields (including adding approved members);
+      // members may only remove themselves via isPlayerSelfLeave().
       allow update: if isValidCampaignId(campaignId) &&
                        isNonAnonymousUser() &&
                        isValidCampaign(request.resource.data) &&
@@ -518,7 +641,6 @@ service cloud.firestore {
                        request.resource.data.createdAt == resource.data.createdAt &&
                        ((request.auth.uid in resource.data.gmUids &&
                          resource.data.gmUid in request.resource.data.gmUids) ||
-                        isPlayerSelfJoin(campaignId) ||
                         isPlayerSelfLeave());
 
       // Only the primary campaign creator can delete the campaign.
@@ -540,16 +662,12 @@ service cloud.firestore {
                        isCampaignGm(campaignId) &&
                        isValidQueryLimit(50);
 
-        // Player creates their own slot by proving knowledge of the real inviteCode.
-        // setupLocks must be absent or empty on create so players cannot pre-seed unlock overrides.
+        // Strictly Campaign GM only: GM creates the member slot when approving a
+        // join request (or adding themselves to their own campaign). Players cannot
+        // bypass GM approval by self-creating member slots.
         allow create: if isValidCampaignId(campaignId) &&
-                         isNonAnonymousUser() &&
-                         request.auth.uid == memberUid &&
-                         isValidCampaignMember(request.resource.data, memberUid) &&
-                         request.resource.data.get('setupLocks', '') == '' &&
-                         campaignExists(campaignId) &&
-                         request.resource.data.inviteCode ==
-                           get(/databases/$(database)/documents/campaigns/$(campaignId)).data.inviteCode;
+                         isCampaignGm(campaignId) &&
+                         isValidCampaignMember(request.resource.data, memberUid);
 
         // Player can update own slot (inviteCode and setupLocks immutable) or GM can update any slot.
         // uid and joinedAt are always immutable.
@@ -570,7 +688,97 @@ service cloud.firestore {
       }
 
       // =============================================================
-      // 5. /campaigns/{campaignId}/gmSecrets/{docId} — Strictly GM Only
+      // 5. /campaigns/{campaignId}/joinRequests/{requesterUid} — Join Approval Queue
+      // =============================================================
+
+      match /joinRequests/{requesterUid} {
+        // Applicant can check their own request status; Campaign GM can inspect any request.
+        allow get: if isValidCampaignId(campaignId) &&
+                      isNonAnonymousUser() &&
+                      (request.auth.uid == requesterUid || isCampaignGm(campaignId));
+
+        // Only Campaign GMs can list join requests (do not reference requesterUid in list).
+        allow list: if isValidCampaignId(campaignId) &&
+                       isCampaignGm(campaignId) &&
+                       isValidQueryLimit(50);
+
+        // Non-member applicant submits a pending join request using the real inviteCode.
+        // Doc ID == auth.uid prevents duplicate spam (max 1 request per user per campaign).
+        allow create: if isValidCampaignId(campaignId) &&
+                         isNonAnonymousUser() &&
+                         request.auth.uid == requesterUid &&
+                         isValidJoinRequest(request.resource.data, requesterUid) &&
+                         request.resource.data.status == 'pending' &&
+                         request.resource.data.deniedReason == '' &&
+                         canCreateJoinRequest(campaignId, request.resource.data.inviteCode);
+
+        // Only Campaign GM can update join requests (e.g., mark denied with reason).
+        // Prevents denied applicants from overwriting their request to re-spam.
+        allow update: if isValidCampaignId(campaignId) &&
+                         isCampaignGm(campaignId) &&
+                         isValidJoinRequest(request.resource.data, requesterUid) &&
+                         request.resource.data.uid == resource.data.uid &&
+                         request.resource.data.charId == resource.data.charId &&
+                         request.resource.data.inviteCode == resource.data.inviteCode &&
+                         request.resource.data.createdAt == resource.data.createdAt;
+
+        // Campaign GM can delete anytime (e.g., on approval/cleanup); applicant can
+        // cancel their own pending request, but CANNOT delete a denied request.
+        allow delete: if isValidCampaignId(campaignId) &&
+                         isNonAnonymousUser() &&
+                         (isCampaignGm(campaignId) ||
+                          (request.auth.uid == requesterUid &&
+                           resource != null &&
+                           resource.data.status == 'pending'));
+      }
+
+      // =============================================================
+      // 6. /campaigns/{campaignId}/archives/{charId} — Permanent GM Character Archives
+      // =============================================================
+
+      match /archives/{charId} {
+        // Strictly Campaign GM only for reads and listing.
+        allow get: if isValidCampaignId(campaignId) &&
+                      isValidDocCharId(charId) &&
+                      isCampaignGm(campaignId);
+
+        // Do not reference charId in list rules.
+        allow list: if isValidCampaignId(campaignId) &&
+                       isCampaignGm(campaignId) &&
+                       isValidQueryLimit(50);
+
+        // GM can archive any campaign character; current campaign member can archive
+        // their own character when leaving ('left') or deleting ('deleted').
+        allow create: if isValidCampaignId(campaignId) &&
+                         isValidDocCharId(charId) &&
+                         isValidCampaignArchive(request.resource.data, charId) &&
+                         (isCampaignGm(campaignId) ||
+                          (isNonAnonymousUser() &&
+                           request.resource.data.ownerUid == request.auth.uid &&
+                           request.resource.data.reason in ['left', 'deleted'] &&
+                           isCampaignMember(campaignId)));
+
+        // Full schema + immutable ownerUid & charId; GM or owning campaign member
+        // (for 'left' / 'deleted' re-archival).
+        allow update: if isValidCampaignId(campaignId) &&
+                         isValidDocCharId(charId) &&
+                         isValidCampaignArchive(request.resource.data, charId) &&
+                         request.resource.data.ownerUid == resource.data.ownerUid &&
+                         request.resource.data.charId == resource.data.charId &&
+                         (isCampaignGm(campaignId) ||
+                          (isNonAnonymousUser() &&
+                           resource.data.ownerUid == request.auth.uid &&
+                           request.resource.data.reason in ['left', 'deleted'] &&
+                           isCampaignMember(campaignId)));
+
+        // Strictly Campaign GM only (players cannot wipe permanent GM archives).
+        allow delete: if isValidCampaignId(campaignId) &&
+                         isValidDocCharId(charId) &&
+                         isCampaignGm(campaignId);
+      }
+
+      // =============================================================
+      // 7. /campaigns/{campaignId}/gmSecrets/{docId} — Strictly GM Only
       // =============================================================
 
       match /gmSecrets/{docId} {
@@ -599,7 +807,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 6. /invites/{inviteCode} — Invite Lookup (Non-Enumerable)
+    // 8. /invites/{inviteCode} — Invite Lookup (Non-Enumerable)
     // ===============================================================
 
     match /invites/{inviteCode} {
@@ -635,7 +843,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 7. /feedback/{reportId} — In-App Bug Reports & Ideas (Hardened)
+    // 9. /feedback/{reportId} — In-App Bug Reports & Ideas (Hardened)
     // ===============================================================
 
     match /feedback/{reportId} {
@@ -665,7 +873,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 8. /shares/{shareId} — Live Read-Only Character View Sharing
+    // 10. /shares/{shareId} — Live Read-Only Character View Sharing
     // ===============================================================
 
     match /shares/{shareId} {

@@ -1,4 +1,4 @@
-/* global S, newState, migrateState, SPECIES, render */
+/* global S, newState, migrateState, releaseCharacterFromCampaignConstraints, SPECIES, render */
 
 const NATIVE_OAUTH_HANDOFF = (() => {
   try {
@@ -34,7 +34,10 @@ const AUTH_KEY = "dkl-auth-v1";
 const OAUTH_PENDING_KEY = "dkl-oauth-pending-v1";
 const ROSTER_KEY = "dkl-roster-v1";
 const JOINED_CMPS_KEY = "dkl-joined-cmps-v1";
+const PENDING_JOINS_KEY = "dkl-pending-joins-v1";
 const ANON_FB_KEY = "dkl-anon-fb-v1";
+const MAX_CHARS_PER_ACCOUNT = 10;
+const ARCHIVE_RESTORE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const ROLE_KEY = "dkl-role-v1";
 const GM_CAMPAIGNS_KEY = "dkl-gm-campaigns-v2";
 const GM_ACTIVE_CMP_KEY = "dkl-gm-active-cmp-v2";
@@ -55,6 +58,7 @@ let syncState = {
   lastSync: null,
   drawerOpen: false,
   inviteInput: "",
+  joinNote: "",
 };
 let syncPushTimer = null;
 let nativeGooglePending = null;
@@ -548,6 +552,7 @@ function authSignOut() {
   saveAuthSession(null);
   safeLocalRemove(GM_CAMPAIGNS_KEY);
   safeLocalRemove(JOINED_CMPS_KEY);
+  safeLocalRemove(PENDING_JOINS_KEY);
   safeSessionRemove(GM_ACTIVE_CMP_KEY);
   syncState.status = "idle";
   syncState.message = "";
@@ -626,6 +631,14 @@ function rosterEntries() {
   return Object.values(roster.chars)
     .filter((c) => !c.deleted)
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+function canCreateAnotherChar() {
+  return rosterEntries().length < MAX_CHARS_PER_ACCOUNT;
+}
+
+function rosterLimitError() {
+  return `Character limit reached (max ${MAX_CHARS_PER_ACCOUNT} per account). Delete an unused character first.`;
 }
 
 function rosterActiveId() {
@@ -740,10 +753,11 @@ function rosterUpsertImported(stateObj, { mode = "new", targetId = null, sourceI
   if (mode === "overwrite" && targetId && roster.chars[targetId] && !roster.chars[targetId].deleted) {
     id = targetId;
     prevCampaignId = roster.chars[targetId].campaignId || "";
-  } else if (mode === "new" && sourceId && !roster.chars[sourceId]) {
-    id = sourceId;
   } else {
-    id = randomId("ch_", 12);
+    const activeCount = Object.values(roster.chars).filter((c) => !c.deleted).length;
+    if (activeCount >= MAX_CHARS_PER_ACCOUNT) throw new Error(rosterLimitError());
+    if (mode === "new" && sourceId && !roster.chars[sourceId]) id = sourceId;
+    else id = randomId("ch_", 12);
   }
   const st = Object.assign(newState(), JSON.parse(JSON.stringify(stateObj)));
   migrateState(st);
@@ -780,8 +794,12 @@ function rosterLoadStateById(id) {
   }
 }
 
-function rosterCreateNew(stateObj) {
+function rosterCreateNew(stateObj, { ignoreLimit = false } = {}) {
   const roster = loadRoster();
+  const activeCount = Object.values(roster.chars).filter((c) => !c.deleted).length;
+  if (!ignoreLimit && activeCount >= MAX_CHARS_PER_ACCOUNT) {
+    throw new Error(rosterLimitError());
+  }
   const id = randomId("ch_", 12);
   const st = stateObj || newState();
   const sum = charSummaryFromState(st);
@@ -798,12 +816,16 @@ function rosterDuplicateById(id) {
   const roster = loadRoster();
   const src = roster.chars[id];
   if (!src || src.deleted) return null;
+  const activeCount = Object.values(roster.chars).filter((c) => !c.deleted).length;
+  if (activeCount >= MAX_CHARS_PER_ACCOUNT) {
+    throw new Error(rosterLimitError());
+  }
   const st = Object.assign(newState(), JSON.parse(src.data));
   migrateState(st);
   st.shareId = "";
   st.shareOwnerUid = "";
   st.name = st.name ? `${st.name} (Copy)` : "Copy";
-  return rosterCreateNew(st);
+  return rosterCreateNew(st, { ignoreLimit: true });
 }
 
 function rosterDeleteById(id) {
@@ -889,6 +911,7 @@ function devCheckLocalStorageWritable() {
 /* ---------- Firestore Document Converters ---------- */
 function fsStr(v) { return { stringValue: String(v ?? "") }; }
 function fsInt(v) { return { integerValue: String(Math.max(1, Math.trunc(+v || Date.now()))) }; }
+function fsNonNegInt(v) { return { integerValue: String(Math.max(0, Math.trunc(+v || 0))) }; }
 function fsStrArr(arr) {
   return { arrayValue: { values: (Array.isArray(arr) ? arr : []).map((s) => ({ stringValue: String(s) })) } };
 }
@@ -1082,6 +1105,117 @@ function fromInviteDoc(doc) {
   };
 }
 
+function toJoinRequestDoc(req) {
+  const now = Date.now();
+  return {
+    fields: {
+      uid: fsStr(String(req.uid || "")),
+      playerLabel: fsStr(String(req.playerLabel || "").slice(0, 60)),
+      charId: fsStr(String(req.charId || "")),
+      charName: fsStr(String(req.charName || "").slice(0, 120)),
+      charSpecies: fsStr(String(req.charSpecies || "").slice(0, 40)),
+      charCareer: fsStr(String(req.charCareer || "").slice(0, 80)),
+      inviteCode: fsStr(String(req.inviteCode || "")),
+      note: fsStr(String(req.note || "").slice(0, 200)),
+      status: fsStr(req.status === "denied" ? "denied" : "pending"),
+      deniedReason: fsStr(String(req.deniedReason || "").slice(0, 200)),
+      createdAt: fsInt(req.createdAt || now),
+      updatedAt: fsInt(req.updatedAt || now),
+    },
+  };
+}
+
+function fromJoinRequestDoc(doc) {
+  const f = doc?.fields || {};
+  const uid = readFsStr(f, "uid") || String(doc?.name || "").split("/").pop();
+  if (!uid || !readFsStr(f, "charId")) return null;
+  return {
+    uid,
+    playerLabel: readFsStr(f, "playerLabel"),
+    charId: readFsStr(f, "charId"),
+    charName: readFsStr(f, "charName"),
+    charSpecies: readFsStr(f, "charSpecies"),
+    charCareer: readFsStr(f, "charCareer"),
+    inviteCode: readFsStr(f, "inviteCode"),
+    note: readFsStr(f, "note"),
+    status: readFsStr(f, "status") === "denied" ? "denied" : "pending",
+    deniedReason: readFsStr(f, "deniedReason"),
+    createdAt: readFsInt(f, "createdAt") || 1,
+    updatedAt: readFsInt(f, "updatedAt") || 1,
+  };
+}
+
+function toArchiveDoc(arc) {
+  const now = Date.now();
+  const reason = ["left", "deleted", "removed"].includes(arc.reason) ? arc.reason : "left";
+  const archivedAt = Math.max(1, Math.trunc(+arc.archivedAt || now));
+  const restoreUntil = reason === "deleted"
+    ? Math.min(archivedAt + ARCHIVE_RESTORE_WINDOW_MS, Math.max(archivedAt, Math.trunc(+arc.restoreUntil || (archivedAt + ARCHIVE_RESTORE_WINDOW_MS))))
+    : 0;
+  return {
+    fields: {
+      ownerUid: fsStr(String(arc.ownerUid || "")),
+      charId: fsStr(String(arc.charId || "")),
+      playerLabel: fsStr(String(arc.playerLabel || "").slice(0, 60)),
+      name: fsStr(String(arc.name || "").slice(0, 120)),
+      species: fsStr(String(arc.species || "").slice(0, 40)),
+      career: fsStr(String(arc.career || "").slice(0, 80)),
+      reason: fsStr(reason),
+      archivedAt: fsInt(archivedAt),
+      restoreUntil: fsNonNegInt(restoreUntil),
+      updatedAt: fsInt(arc.updatedAt || now),
+      data: fsStr(String(arc.data || "{}").slice(0, 100000)),
+    },
+  };
+}
+
+function fromArchiveDoc(doc) {
+  const f = doc?.fields || {};
+  const charId = readFsStr(f, "charId") || String(doc?.name || "").split("/").pop();
+  if (!charId || !f.data?.stringValue) return null;
+  return {
+    ownerUid: readFsStr(f, "ownerUid"),
+    charId,
+    playerLabel: readFsStr(f, "playerLabel"),
+    name: readFsStr(f, "name"),
+    species: readFsStr(f, "species"),
+    career: readFsStr(f, "career"),
+    reason: readFsStr(f, "reason") || "left",
+    archivedAt: readFsInt(f, "archivedAt") || 1,
+    restoreUntil: readFsInt(f, "restoreUntil") || 0,
+    updatedAt: readFsInt(f, "updatedAt") || 1,
+    data: f.data.stringValue,
+  };
+}
+
+async function writeCampaignArchiveSnapshot(campaignId, { ownerUid, charId, playerLabel = "", data, reason = "left", archivedAt = Date.now() }) {
+  if (!campaignId || !charId || !ownerUid || !data) return false;
+  if (!/^cmp_[a-z0-9]{8,20}$/.test(campaignId) || !/^[a-zA-Z0-9_-]{8,40}$/.test(charId)) return false;
+  let sum = { name: "", species: "", career: "" };
+  try {
+    const parsed = JSON.parse(data);
+    sum = charSummaryFromState(parsed);
+  } catch { /* fallback empty summary */ }
+  const doc = toArchiveDoc({
+    ownerUid,
+    charId,
+    playerLabel,
+    ...sum,
+    reason,
+    archivedAt,
+    restoreUntil: reason === "deleted" ? archivedAt + ARCHIVE_RESTORE_WINDOW_MS : 0,
+    updatedAt: Date.now(),
+    data,
+  });
+  const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/archives/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(doc),
+  });
+  return !!res.ok;
+}
+
 async function runCampaignsQuery(fieldPath, uid) {
   const url = `${FIRESTORE_ROOT}:runQuery?key=${FIREBASE_API_KEY}`;
   const res = await authFetch(url, {
@@ -1134,6 +1268,18 @@ async function pushSingleUserChar(charId) {
         const parsed = JSON.parse(entry.data || "{}");
         if (parsed.shareId && parsed.shareOwnerUid === user.uid) deletedShareId = parsed.shareId;
       } catch { /* ignore */ }
+      if (entry.campaignId && /^cmp_[a-z0-9]{8,20}$/.test(entry.campaignId)) {
+        const joinedEntry = loadPlayerJoinedCampaigns().find((j) => j.campaignId === entry.campaignId);
+        const label = joinedEntry?.playerLabel || user.displayName || user.email?.split("@")[0] || "Player";
+        await writeCampaignArchiveSnapshot(entry.campaignId, {
+          ownerUid: user.uid,
+          charId,
+          playerLabel: label,
+          data: entry.data,
+          reason: "deleted",
+        }).catch(() => {});
+        await removeCharFromMemberDoc(entry.campaignId, user.uid, charId).catch(() => {});
+      }
       const res = await authFetch(url, { method: "DELETE" });
       if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
       const latest = loadRoster();
@@ -1353,7 +1499,7 @@ async function syncLiveShareIfOwned(charId, rawDataJson) {
   await publishCharacterShare({ charId, stateObj: parsed, existingShareId: sid });
 }
 
-/* ---------- Player Joined Campaigns (Invite Code Flow) ---------- */
+/* ---------- Player Joined Campaigns & Pending Join Requests ---------- */
 function loadPlayerJoinedCampaigns() {
   try {
     const raw = JSON.parse(safeLocalGet(JOINED_CMPS_KEY) || "[]");
@@ -1362,6 +1508,44 @@ function loadPlayerJoinedCampaigns() {
 }
 function savePlayerJoinedCampaigns(list) {
   safeLocalSet(JOINED_CMPS_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+}
+function loadPlayerPendingJoins() {
+  try {
+    const raw = JSON.parse(safeLocalGet(PENDING_JOINS_KEY) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch { return []; }
+}
+function savePlayerPendingJoins(list) {
+  safeLocalSet(PENDING_JOINS_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+}
+
+function releaseLocalRosterCharFromCampaign(charId) {
+  const roster = loadRoster();
+  const entry = roster.chars[charId];
+  if (!entry || entry.deleted) return false;
+  let changed = false;
+  if (entry.campaignId) {
+    entry.campaignId = "";
+    changed = true;
+  }
+  try {
+    const st = migrateState(Object.assign(newState(), JSON.parse(entry.data || "{}")));
+    if (typeof releaseCharacterFromCampaignConstraints === "function" && releaseCharacterFromCampaignConstraints(st)) {
+      entry.data = JSON.stringify(st);
+      changed = true;
+    }
+  } catch { /* ignore malformed local data */ }
+  if (!changed) return false;
+  entry.updatedAt = Date.now();
+  entry.dirty = true;
+  saveRoster(roster);
+  if (roster.activeId === charId) {
+    safeLocalSet("dkl-character-v1", entry.data);
+    if (typeof window !== "undefined" && typeof window.__onLocalRosterActiveUpdated === "function") {
+      window.__onLocalRosterActiveUpdated(charId, entry.data);
+    }
+  }
+  return true;
 }
 
 async function syncPlayerCampaigns() {
@@ -1387,6 +1571,80 @@ async function syncPlayerCampaigns() {
     });
   }
   savePlayerJoinedCampaigns(out);
+
+  // Reconcile pending join requests (auto-link character if GM approved; surface declines)
+  const joinedMap = new Map(out.map((j) => [j.campaignId, j]));
+  const prevPending = loadPlayerPendingJoins();
+  const nextPending = [];
+  const toLinkAfterApproval = [];
+  for (const pj of prevPending) {
+    if (!pj || !pj.campaignId) continue;
+    const approvedCmp = joinedMap.get(pj.campaignId);
+    if (approvedCmp) {
+      if (pj.charId && approvedCmp.charIds.includes(pj.charId)) {
+        toLinkAfterApproval.push({ charId: pj.charId, campaignId: pj.campaignId });
+      }
+      continue;
+    }
+    try {
+      const rUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(pj.campaignId)}/joinRequests/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`;
+      const rRes = await authFetch(rUrl);
+      if (rRes.ok) {
+        const doc = fromJoinRequestDoc(await rRes.json());
+        if (doc) {
+          nextPending.push({
+            ...pj,
+            status: doc.status,
+            deniedReason: doc.deniedReason || "",
+            updatedAt: doc.updatedAt || Date.now(),
+          });
+        }
+      } else if (rRes.status !== 404) {
+        nextPending.push(pj);
+      }
+    } catch {
+      nextPending.push(pj);
+    }
+  }
+  savePlayerPendingJoins(nextPending);
+  for (const item of toLinkAfterApproval) {
+    await setSingleCharacterCampaignId(item.charId, item.campaignId).catch(() => {});
+  }
+
+  // Also ensure any approved member charIds are linked locally, and release any character removed/kicked from a campaign
+  const activeApprovedLinks = new Map();
+  out.forEach((j) => {
+    (j.charIds || []).forEach((cid) => activeApprovedLinks.set(cid, j.campaignId));
+  });
+  const pendingCharCmps = new Map();
+  nextPending.forEach((pj) => {
+    if (pj.status === "pending" && pj.charId) pendingCharCmps.set(pj.charId, pj.campaignId);
+  });
+  const roster = loadRoster();
+  const toPushReleased = [];
+  Object.values(roster.chars).forEach((entry) => {
+    if (!entry || entry.deleted) return;
+    const approvedCid = activeApprovedLinks.get(entry.id) || "";
+    if (approvedCid) {
+      if (entry.campaignId !== approvedCid) {
+        entry.campaignId = approvedCid;
+        entry.updatedAt = Date.now();
+        entry.dirty = true;
+        toPushReleased.push(entry.id);
+      }
+      return;
+    }
+    if (entry.campaignId && pendingCharCmps.get(entry.id) !== entry.campaignId) {
+      // Character is no longer in that campaign (kicked/unlinked/campaign deleted) -> release player constraints!
+      if (releaseLocalRosterCharFromCampaign(entry.id)) toPushReleased.push(entry.id);
+    }
+  });
+  if (toPushReleased.length) {
+    saveRoster(loadRoster());
+    for (const cid of [...new Set(toPushReleased)]) {
+      await pushSingleUserChar(cid).catch(() => {});
+    }
+  }
   return out;
 }
 
@@ -1401,7 +1659,7 @@ async function setSingleCharacterCampaignId(charId, campaignId) {
   await pushSingleUserChar(charId);
 }
 
-async function playerJoinCampaign(rawCode, charId, playerLabel = "") {
+async function playerJoinCampaign(rawCode, charId, playerLabel = "", note = "") {
   const user = getAuthUser();
   if (!user) throw new Error("Sign in first to join a campaign.");
   const code = String(rawCode || "").trim().toUpperCase();
@@ -1415,9 +1673,15 @@ async function playerJoinCampaign(rawCode, charId, playerLabel = "") {
   const cid = inv.campaignId;
   const label = String(playerLabel || user.displayName || user.email?.split("@")[0] || "Player").trim().slice(0, 60);
   const chosenCharId = charId || rosterActiveId() || "";
+  if (!chosenCharId) throw new Error("Create a character first before joining a campaign.");
   const now = Date.now();
+  const roster = loadRoster();
+  const charEntry = roster.chars[chosenCharId];
+  const charName = charEntry?.name || "Unnamed";
+  const charSpecies = charEntry?.species || "";
+  const charCareer = charEntry?.career || "";
 
-  // Check if already a member
+  // Check if user is already an approved member of this campaign
   const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cid)}/members/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`;
   let existingMember = null;
   try {
@@ -1425,67 +1689,133 @@ async function playerJoinCampaign(rawCode, charId, playerLabel = "") {
     if (checkRes.ok) existingMember = fromMemberDoc(await checkRes.json());
   } catch { /* not yet member */ }
 
-  // If chosen character was linked to a different campaign, cleanly remove it from that old campaign's member charIds
-  const roster = loadRoster();
-  const prevCmpId = chosenCharId ? (roster.chars[chosenCharId]?.campaignId || "") : "";
-  if (prevCmpId && prevCmpId !== cid) {
-    await removeCharFromMemberDoc(prevCmpId, user.uid, chosenCharId).catch(() => {});
+  const isSelfGm = inv.gmUid === user.uid;
+  if (existingMember || isSelfGm) {
+    // Already approved member (or GM adding own character to own campaign) -> link directly
+    const prevCmpId = chosenCharId ? (roster.chars[chosenCharId]?.campaignId || "") : "";
+    if (prevCmpId && prevCmpId !== cid) {
+      await archiveAndUnlinkCharFromPrevCampaign(prevCmpId, user.uid, chosenCharId, label).catch(() => {});
+    }
+    const nextCharIds = [...new Set([...(existingMember?.charIds || []), chosenCharId])].slice(0, 10);
+    const memberPayload = toMemberDoc({
+      uid: user.uid,
+      playerLabel: label,
+      charIds: nextCharIds,
+      inviteCode: existingMember ? existingMember.inviteCode : code,
+      joinedAt: existingMember ? existingMember.joinedAt : now,
+      updatedAt: now,
+      setupLocksRaw: existingMember ? existingMember.setupLocksRaw : "",
+      unlockRequestsRaw: existingMember ? existingMember.unlockRequestsRaw : "",
+    });
+    const mRes = await authFetch(memberUrl, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(memberPayload),
+    });
+    if (!mRes.ok) throw new Error(`Could not register membership (HTTP ${mRes.status})`);
+    if (isSelfGm) {
+      await patchCampaignWithConcurrency(
+        cid,
+        (fresh) => {
+          if (!(fresh.memberUids || []).includes(user.uid)) fresh.memberUids = [...(fresh.memberUids || []), user.uid];
+          const slotKey = `${user.uid}:${chosenCharId}`;
+          if (!(fresh.order || []).includes(slotKey) && !(fresh.order || []).includes(user.uid)) {
+            fresh.order = [...(fresh.order || []), slotKey];
+          }
+        },
+        { fieldPaths: ["memberUids", "order", "updatedAt"] }
+      );
+    }
+    await setSingleCharacterCampaignId(chosenCharId, cid);
+    await syncPlayerCampaigns();
+    return { ...inv, status: "joined" };
   }
 
-  const nextCharIds = [...new Set([...(existingMember?.charIds || []), ...(chosenCharId ? [chosenCharId] : [])])].slice(0, 10);
+  // Non-GM player joining a new campaign -> submit a validated Join Request for GM approval (anti-spam: 1 doc per uid)
+  const reqUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cid)}/joinRequests/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`;
+  try {
+    const existingReqRes = await authFetch(reqUrl);
+    if (existingReqRes.ok) {
+      const existingReq = fromJoinRequestDoc(await existingReqRes.json());
+      if (existingReq?.status === "pending") {
+        throw new Error(`You already have a pending join request for "${inv.name}". Wait for your GM to approve it.`);
+      }
+      if (existingReq?.status === "denied") {
+        throw new Error(`Your join request for "${inv.name}" was declined by the GM${existingReq.deniedReason ? `: "${existingReq.deniedReason}"` : ""}.`);
+      }
+    }
+  } catch (err) {
+    if (err && /already have a pending|was declined/.test(err.message)) throw err;
+  }
 
-  // 1. Create or update member slot (proves knowledge of inviteCode on create; preserves GM setupLocks on update)
-  const memberPayload = toMemberDoc({
+  const reqPayload = toJoinRequestDoc({
     uid: user.uid,
     playerLabel: label,
-    charIds: nextCharIds,
-    inviteCode: existingMember ? existingMember.inviteCode : code,
-    joinedAt: existingMember ? existingMember.joinedAt : now,
+    charId: chosenCharId,
+    charName,
+    charSpecies,
+    charCareer,
+    inviteCode: code,
+    note: String(note || "").trim().slice(0, 200),
+    status: "pending",
+    deniedReason: "",
+    createdAt: now,
     updatedAt: now,
-    setupLocksRaw: existingMember ? existingMember.setupLocksRaw : "",
-    unlockRequestsRaw: existingMember ? existingMember.unlockRequestsRaw : "",
   });
-  const mRes = await authFetch(memberUrl, {
+  const createRes = await authFetch(reqUrl, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(memberPayload),
+    body: JSON.stringify(reqPayload),
   });
-  if (!mRes.ok) throw new Error(`Could not register membership (HTTP ${mRes.status})`);
-
-  // 2. Append self to campaigns/{cid}.memberUids and .order via Firestore REST commit transform (if not already listed)
-  let alreadyInCampaign = false;
-  try {
-    const cmpRes = await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cid)}?key=${FIREBASE_API_KEY}`);
-    if (cmpRes.ok) {
-      const cmpObj = fromCampaignDoc(await cmpRes.json());
-      if (cmpObj && cmpObj.memberUids.includes(user.uid)) alreadyInCampaign = true;
-    }
-  } catch { /* not yet in memberUids */ }
-
-  if (!alreadyInCampaign) {
-    const commitUrl = `${FIRESTORE_ROOT}:commit?key=${FIREBASE_API_KEY}`;
-    const docPath = `projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/campaigns/${cid}`;
-    const cRes = await authFetch(commitUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        writes: [{
-          update: { name: docPath, fields: { updatedAt: fsInt(now) } },
-          updateMask: { fieldPaths: ["updatedAt"] },
-          updateTransforms: [
-            { fieldPath: "memberUids", appendMissingElements: { values: [{ stringValue: user.uid }] } },
-            { fieldPath: "order", appendMissingElements: { values: [{ stringValue: user.uid }] } },
-          ],
-        }],
-      }),
-    });
-    if (!cRes.ok) throw new Error(`Could not join campaign (HTTP ${cRes.status})`);
+  if (createRes.status === 403) {
+    throw new Error("Join request could not be submitted (invite code may have changed or you were previously declined).");
   }
+  if (!createRes.ok) throw new Error(`Could not submit join request (HTTP ${createRes.status})`);
 
-  // 3. Link chosen character so GM gets mutual-consent access to it (keeping any other already-linked chars!)
-  if (chosenCharId) await setSingleCharacterCampaignId(chosenCharId, cid);
-  await syncPlayerCampaigns();
-  return inv;
+  // Pre-mark local pending list so player sees waiting status immediately
+  const pendingList = loadPlayerPendingJoins().filter((p) => p.campaignId !== cid);
+  pendingList.unshift({
+    campaignId: cid,
+    campaignName: inv.name,
+    gmName: inv.gmName,
+    charId: chosenCharId,
+    charName,
+    inviteCode: code,
+    status: "pending",
+    deniedReason: "",
+    at: now,
+  });
+  savePlayerPendingJoins(pendingList);
+  return { ...inv, status: "pending" };
+}
+
+async function playerCancelJoinRequest(campaignId) {
+  const user = getAuthUser();
+  if (!user || !campaignId) return;
+  const reqUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/joinRequests/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(reqUrl, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw new Error(`Could not cancel join request (HTTP ${res.status})`);
+  savePlayerPendingJoins(loadPlayerPendingJoins().filter((p) => p.campaignId !== campaignId));
+}
+
+function playerDismissPendingJoin(campaignId) {
+  savePlayerPendingJoins(loadPlayerPendingJoins().filter((p) => p.campaignId !== campaignId));
+}
+
+async function archiveAndUnlinkCharFromPrevCampaign(campaignId, uid, charId, playerLabel = "") {
+  const roster = loadRoster();
+  const entry = roster.chars[charId];
+  if (entry?.data) {
+    await writeCampaignArchiveSnapshot(campaignId, {
+      ownerUid: uid,
+      charId,
+      playerLabel,
+      data: entry.data,
+      reason: "left",
+    }).catch(() => {});
+  }
+  await removeCharFromMemberDoc(campaignId, uid, charId).catch(() => {});
+  releaseLocalRosterCharFromCampaign(charId);
 }
 
 async function removeCharFromMemberDoc(campaignId, uid, charId) {
@@ -1516,6 +1846,7 @@ async function playerToggleCampaignChar(campaignId, charId, shouldLink) {
   const cur = fromMemberDoc(await getRes.json());
   if (!cur) throw new Error("Membership not found.");
 
+  const label = cur.playerLabel || user.displayName || user.email?.split("@")[0] || "Player";
   if (shouldLink) {
     if ((cur.charIds || []).length >= 10 && !cur.charIds.includes(charId)) {
       throw new Error("Maximum 10 characters per account in one campaign.");
@@ -1523,11 +1854,29 @@ async function playerToggleCampaignChar(campaignId, charId, shouldLink) {
     const roster = loadRoster();
     const prevCmpId = roster.chars[charId]?.campaignId || "";
     if (prevCmpId && prevCmpId !== campaignId) {
-      await removeCharFromMemberDoc(prevCmpId, user.uid, charId).catch(() => {});
+      await archiveAndUnlinkCharFromPrevCampaign(prevCmpId, user.uid, charId, label).catch(() => {});
     }
     cur.charIds = [...new Set([...(cur.charIds || []), charId])];
   } else {
+    // Archive snapshot permanently for GM BEFORE unlinking, then clear unlock request & release player constraints
+    const roster = loadRoster();
+    const entry = roster.chars[charId];
+    if (entry?.data) {
+      await writeCampaignArchiveSnapshot(campaignId, {
+        ownerUid: user.uid,
+        charId,
+        playerLabel: label,
+        data: entry.data,
+        reason: "left",
+      }).catch(() => {});
+    }
     cur.charIds = (cur.charIds || []).filter((id) => id !== charId);
+    if (cur.unlockRequests && cur.unlockRequests[charId]) {
+      const nextReqs = Object.assign({}, cur.unlockRequests);
+      delete nextReqs[charId];
+      cur.unlockRequests = nextReqs;
+      cur.unlockRequestsRaw = Object.keys(nextReqs).length ? JSON.stringify(nextReqs) : "";
+    }
   }
   cur.updatedAt = Date.now();
   const pRes = await authFetch(memberUrl, {
@@ -1536,7 +1885,12 @@ async function playerToggleCampaignChar(campaignId, charId, shouldLink) {
     body: JSON.stringify(toMemberDoc(cur)),
   });
   if (!pRes.ok) throw new Error(`Could not update campaign characters (HTTP ${pRes.status})`);
-  await setSingleCharacterCampaignId(charId, shouldLink ? campaignId : "");
+  if (shouldLink) {
+    await setSingleCharacterCampaignId(charId, campaignId);
+  } else {
+    releaseLocalRosterCharFromCampaign(charId);
+    await pushSingleUserChar(charId);
+  }
   await syncPlayerCampaigns();
 }
 
@@ -1620,21 +1974,37 @@ async function playerCancelSetupUnlockRequest(charId) {
 async function playerLeaveCampaign(campaignId) {
   const user = getAuthUser();
   if (!user || !campaignId) return;
-  // 1. Unlink all local characters attached to this campaign
   const roster = loadRoster();
-  const toUnlink = Object.values(roster.chars).filter((c) => !c.deleted && c.campaignId === campaignId).map((c) => c.id);
+  const joinedEntry = loadPlayerJoinedCampaigns().find((j) => j.campaignId === campaignId);
+  const label = joinedEntry?.playerLabel || user.displayName || user.email?.split("@")[0] || "Player";
+  const toUnlink = [...new Set([
+    ...Object.values(roster.chars).filter((c) => !c.deleted && c.campaignId === campaignId).map((c) => c.id),
+    ...(joinedEntry?.charIds || []).filter((cid) => roster.chars[cid] && !roster.chars[cid].deleted),
+  ])];
+
+  // 0. Write permanent archived snapshot(s) for GM BEFORE removing self from memberUids!
   for (const cid of toUnlink) {
-    roster.chars[cid].campaignId = "";
-    roster.chars[cid].updatedAt = Date.now();
-    roster.chars[cid].dirty = true;
+    const entry = roster.chars[cid];
+    if (entry?.data) {
+      await writeCampaignArchiveSnapshot(campaignId, {
+        ownerUid: user.uid,
+        charId: cid,
+        playerLabel: label,
+        data: entry.data,
+        reason: "left",
+      }).catch(() => {});
+    }
   }
-  saveRoster(roster);
+
+  // 1. Unlink all local characters attached to this campaign & release GM constraints (GM-removed flags, pending requests, setup lock)
+  for (const cid of toUnlink) {
+    releaseLocalRosterCharFromCampaign(cid);
+  }
   for (const cid of toUnlink) await pushSingleUserChar(cid);
 
   // 2. Remove self (uid + any uid:charId slot keys) from campaigns/{id}.memberUids and .order
   const orderRemovals = [{ stringValue: user.uid }];
   toUnlink.forEach((cid) => orderRemovals.push({ stringValue: `${user.uid}:${cid}` }));
-  const joinedEntry = loadPlayerJoinedCampaigns().find((j) => j.campaignId === campaignId);
   (joinedEntry?.charIds || []).forEach((cid) => {
     const k = `${user.uid}:${cid}`;
     if (!orderRemovals.some((v) => v.stringValue === k)) orderRemovals.push({ stringValue: k });
@@ -1771,7 +2141,37 @@ async function fetchGmSecrets(campaignId) {
   }
 }
 
-async function fetchCampaignMembersWithChars(cmp) {
+async function fetchCampaignJoinRequests(campaignId) {
+  try {
+    const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/joinRequests?pageSize=50&key=${FIREBASE_API_KEY}`;
+    const res = await authFetch(url);
+    if (!res.ok) return [];
+    const body = await res.json();
+    return (body.documents || [])
+      .map(fromJoinRequestDoc)
+      .filter(Boolean)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  } catch {
+    return [];
+  }
+}
+
+async function fetchCampaignArchives(campaignId) {
+  try {
+    const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/archives?pageSize=50&key=${FIREBASE_API_KEY}`;
+    const res = await authFetch(url);
+    if (!res.ok) return [];
+    const body = await res.json();
+    return (body.documents || [])
+      .map(fromArchiveDoc)
+      .filter(Boolean)
+      .sort((a, b) => (b.archivedAt || 0) - (a.archivedAt || 0));
+  } catch {
+    return [];
+  }
+}
+
+async function fetchCampaignMembersWithChars(cmp, { prevParty = null, existingArchives = null } = {}) {
   const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/members?pageSize=50&key=${FIREBASE_API_KEY}`;
   const res = await authFetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1810,6 +2210,9 @@ async function fetchCampaignMembersWithChars(cmp) {
     return 100000;
   };
   const ordered = expanded.map((s, idx) => ({ s, idx })).sort((a, b) => (rankOf(a.s) - rankOf(b.s)) || (a.idx - b.idx)).map((x) => x.s);
+  const prevBySlot = new Map((Array.isArray(prevParty) ? prevParty : []).map((s) => [s.slotId, s]));
+  const archivedCharIds = new Set((Array.isArray(existingArchives) ? existingArchives : []).map((a) => a.charId));
+  let autoArchivedAny = false;
 
   await Promise.all(ordered.map(async (slot) => {
     slot.chars = [];
@@ -1825,7 +2228,23 @@ async function fetchCampaignMembersWithChars(cmp) {
       if (cRes.status === 404 || cRes.status === 403) {
         slot.chars = [];
         slot.status = "error";
-        slot.error = cRes.status === 403 ? "Player unlinked this character" : "Character not found";
+        slot.error = cRes.status === 403 ? "Player unlinked this character" : "Character deleted or not found";
+        // Fallback auto-archive from GM's last known snapshot if player deleted/unlinked on an older app
+        const prevSlot = prevBySlot.get(slot.slotId);
+        const cachedData = prevSlot?.chars?.[0]?.data;
+        if (cachedData && !archivedCharIds.has(slot.charId)) {
+          const ok = await writeCampaignArchiveSnapshot(cmp.id, {
+            ownerUid: slot.uid,
+            charId: slot.charId,
+            playerLabel: slot.playerLabel || prevSlot.playerLabel || "",
+            data: cachedData,
+            reason: cRes.status === 404 ? "deleted" : "left",
+          }).catch(() => false);
+          if (ok) {
+            archivedCharIds.add(slot.charId);
+            autoArchivedAny = true;
+          }
+        }
         return;
       }
       if (!cRes.ok) throw new Error(`HTTP ${cRes.status}`);
@@ -1840,6 +2259,7 @@ async function fetchCampaignMembersWithChars(cmp) {
       slot.error = err.message || String(err);
     }
   }));
+  ordered._autoArchivedAny = autoArchivedAny;
   return ordered;
 }
 
@@ -1859,6 +2279,8 @@ async function syncGmCampaignsFromCloud() {
       const sec = await fetchGmSecrets(rem.id);
       nextList.push(Object.assign({}, rem, {
         party: prev?.party || [],
+        joinRequests: prev?.joinRequests || [],
+        archives: prev?.archives || [],
         secrets: sec.secrets,
         hiddenTalents: sec.hiddenTalents,
         corruptionData: sec.corruptionData,
@@ -1870,8 +2292,17 @@ async function syncGmCampaignsFromCloud() {
 
     const active = getActiveGmCampaign();
     if (active) {
-      const party = await fetchCampaignMembersWithChars(active);
-      updateActiveGmCampaign((c) => { c.party = party; }, { syncSecrets: false });
+      const [joinRequests, archivesInitial] = await Promise.all([
+        fetchCampaignJoinRequests(active.id),
+        fetchCampaignArchives(active.id),
+      ]);
+      const party = await fetchCampaignMembersWithChars(active, { prevParty: active.party, existingArchives: archivesInitial });
+      const archives = party._autoArchivedAny ? await fetchCampaignArchives(active.id) : archivesInitial;
+      updateActiveGmCampaign((c) => {
+        c.party = party;
+        c.joinRequests = joinRequests;
+        c.archives = archives;
+      }, { syncSecrets: false });
     }
     gmHubState.status = "synced";
     gmHubState.lastSync = Date.now();
@@ -1909,6 +2340,8 @@ async function createGmCampaign(name, gmName = "") {
     createdAt: now,
     updatedAt: now,
     party: [],
+    joinRequests: [],
+    archives: [],
     secrets: {},
     hiddenTalents: {},
     corruptionData: {},
@@ -2028,6 +2461,16 @@ async function deleteGmCampaign(campaignId) {
     }
     for (const mUid of (cmp.memberUids || [])) {
       await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/members/${encodeURIComponent(mUid)}?key=${FIREBASE_API_KEY}`, { method: "DELETE" }).catch(() => {});
+    }
+    const [reqs, arcs] = await Promise.all([
+      fetchCampaignJoinRequests(cmp.id),
+      fetchCampaignArchives(cmp.id),
+    ]);
+    for (const r of reqs) {
+      await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/joinRequests/${encodeURIComponent(r.uid)}?key=${FIREBASE_API_KEY}`, { method: "DELETE" }).catch(() => {});
+    }
+    for (const a of arcs) {
+      await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/archives/${encodeURIComponent(a.charId)}?key=${FIREBASE_API_KEY}`, { method: "DELETE" }).catch(() => {});
     }
     const res = await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}?key=${FIREBASE_API_KEY}`, { method: "DELETE" });
     if (!res.ok && res.status !== 404) throw new Error(`Failed to delete campaign (HTTP ${res.status})`);
@@ -2166,13 +2609,18 @@ async function gmSyncAllVaults() {
       }
     }
     const latestCmp = getActiveGmCampaign();
-    const [party, sec] = await Promise.all([
-      fetchCampaignMembersWithChars(latestCmp),
+    const [sec, joinRequests, archivesInitial] = await Promise.all([
       fetchGmSecrets(latestCmp.id),
+      fetchCampaignJoinRequests(latestCmp.id),
+      fetchCampaignArchives(latestCmp.id),
     ]);
-    const prevJson = JSON.stringify(latestCmp.party || []);
+    const party = await fetchCampaignMembersWithChars(latestCmp, { prevParty: latestCmp.party, existingArchives: archivesInitial });
+    const archives = party._autoArchivedAny ? await fetchCampaignArchives(latestCmp.id) : archivesInitial;
+    const prevSnap = JSON.stringify([latestCmp.party || [], latestCmp.joinRequests || [], latestCmp.archives || []]);
     updateActiveGmCampaign((c) => {
       c.party = party;
+      c.joinRequests = joinRequests;
+      c.archives = archives;
       c.secrets = sec.secrets;
       c.hiddenTalents = sec.hiddenTalents;
       c.corruptionData = sec.corruptionData;
@@ -2181,7 +2629,7 @@ async function gmSyncAllVaults() {
     gmHubState.status = "synced";
     gmHubState.lastSync = Date.now();
     gmHubState.error = "";
-    return prevJson !== JSON.stringify(party);
+    return prevSnap !== JSON.stringify([party, joinRequests, archives]);
   } catch (err) {
     gmHubState.status = navigator.onLine === false ? "offline" : "error";
     gmHubState.error = err.message || String(err);
@@ -2229,6 +2677,18 @@ async function gmRemovePlayerVault(slotId) {
   const remainingSameUid = nextParty.filter((s) => s.uid === uid && s.charId);
   const removeEntireMember = remainingSameUid.length === 0;
   const rotatedCode = removeEntireMember ? generateInviteCode() : null;
+
+  // 0. Archive permanent read-only snapshot of character before removing from party
+  const removedCharData = slot.chars?.[0]?.data;
+  if (slot.charId && removedCharData) {
+    await writeCampaignArchiveSnapshot(cmp.id, {
+      ownerUid: uid,
+      charId: slot.charId,
+      playerLabel: slot.playerLabel || "",
+      data: removedCharData,
+      reason: "removed",
+    }).catch(() => {});
+  }
 
   // 1. Update Firestore member slot FIRST (or remove charId) so errors abort before mutating local state
   if (removeEntireMember) {
@@ -2279,11 +2739,13 @@ async function gmRemovePlayerVault(slotId) {
   }
 
   // 4. Commit local state only after Firestore writes succeed
+  const freshArchives = (slot.charId && removedCharData) ? await fetchCampaignArchives(cmp.id).catch(() => cmp.archives || []) : (cmp.archives || []);
   updateActiveGmCampaign((c) => {
     c.memberUids = saved.memberUids;
     c.order = saved.order;
     c.inviteCode = saved.inviteCode;
     c.party = nextParty;
+    c.archives = freshArchives;
     c.updatedAt = saved.updatedAt;
     c._updateTime = saved._updateTime;
     if (c.secrets) delete c.secrets[slotId];
@@ -2292,6 +2754,187 @@ async function gmRemovePlayerVault(slotId) {
     if (c.gearData) delete c.gearData[slotId];
   });
   return { removedMember: removeEntireMember, newInviteCode: rotatedCode };
+}
+
+async function gmApproveJoinRequest(requesterUid) {
+  const cmp = getActiveGmCampaign();
+  if (!cmp || !isSignedIn()) throw new Error("No active campaign.");
+  const req = (cmp.joinRequests || []).find((r) => r.uid === requesterUid);
+  if (!req) throw new Error("Join request not found.");
+  const now = Date.now();
+  const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/members/${encodeURIComponent(requesterUid)}?key=${FIREBASE_API_KEY}`;
+  let existingMember = null;
+  try {
+    const checkRes = await authFetch(memberUrl);
+    if (checkRes.ok) existingMember = fromMemberDoc(await checkRes.json());
+  } catch { /* new member */ }
+  const nextCharIds = [...new Set([...(existingMember?.charIds || []), ...(req.charId ? [req.charId] : [])])].slice(0, 10);
+  const memberPayload = toMemberDoc({
+    uid: requesterUid,
+    playerLabel: req.playerLabel || "Player",
+    charIds: nextCharIds,
+    inviteCode: cmp.inviteCode,
+    joinedAt: existingMember ? existingMember.joinedAt : now,
+    updatedAt: now,
+    setupLocksRaw: existingMember ? existingMember.setupLocksRaw : "",
+    unlockRequestsRaw: existingMember ? existingMember.unlockRequestsRaw : "",
+  });
+  const mRes = await authFetch(memberUrl, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(memberPayload),
+  });
+  if (!mRes.ok) throw new Error(`Could not create campaign member (HTTP ${mRes.status})`);
+
+  const slotKey = req.charId ? `${requesterUid}:${req.charId}` : requesterUid;
+  const { saved } = await patchCampaignWithConcurrency(
+    cmp.id,
+    (fresh) => {
+      if (!(fresh.memberUids || []).includes(requesterUid)) {
+        fresh.memberUids = [...(fresh.memberUids || []), requesterUid];
+      }
+      if (!(fresh.order || []).includes(slotKey) && !(fresh.order || []).includes(requesterUid)) {
+        fresh.order = [...(fresh.order || []), slotKey];
+      }
+    },
+    { fieldPaths: ["memberUids", "order", "updatedAt"] }
+  );
+
+  // Remove the fulfilled join request
+  await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/joinRequests/${encodeURIComponent(requesterUid)}?key=${FIREBASE_API_KEY}`, {
+    method: "DELETE",
+  }).catch(() => {});
+
+  updateActiveGmCampaign((c) => {
+    c.memberUids = saved.memberUids;
+    c.order = saved.order;
+    c.updatedAt = saved.updatedAt;
+    c._updateTime = saved._updateTime;
+    c.joinRequests = (c.joinRequests || []).filter((r) => r.uid !== requesterUid);
+  }, { syncSecrets: false });
+
+  await gmSyncAllVaults().catch(() => {});
+  return req;
+}
+
+async function gmDenyJoinRequest(requesterUid, denyReason = "") {
+  const cmp = getActiveGmCampaign();
+  if (!cmp || !isSignedIn()) throw new Error("No active campaign.");
+  const req = (cmp.joinRequests || []).find((r) => r.uid === requesterUid);
+  if (!req) throw new Error("Join request not found.");
+  const updatedReq = {
+    ...req,
+    status: "denied",
+    deniedReason: String(denyReason || "").trim().slice(0, 200),
+    updatedAt: Date.now(),
+  };
+  const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/joinRequests/${encodeURIComponent(requesterUid)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toJoinRequestDoc(updatedReq)),
+  });
+  if (!res.ok) throw new Error(`Could not decline join request (HTTP ${res.status})`);
+  updateActiveGmCampaign((c) => {
+    c.joinRequests = (c.joinRequests || []).map((r) => (r.uid === requesterUid ? updatedReq : r));
+  }, { syncSecrets: false });
+  return updatedReq;
+}
+
+async function gmDeleteJoinRequest(requesterUid) {
+  const cmp = getActiveGmCampaign();
+  if (!cmp || !isSignedIn()) throw new Error("No active campaign.");
+  const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/joinRequests/${encodeURIComponent(requesterUid)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw new Error(`Could not clear join request (HTTP ${res.status})`);
+  updateActiveGmCampaign((c) => {
+    c.joinRequests = (c.joinRequests || []).filter((r) => r.uid !== requesterUid);
+  }, { syncSecrets: false });
+}
+
+async function gmRestoreArchivedCharacter(charId) {
+  const cmp = getActiveGmCampaign();
+  if (!cmp || !isSignedIn()) throw new Error("No active campaign.");
+  const arc = (cmp.archives || []).find((a) => a.charId === charId);
+  if (!arc) throw new Error("Archived character not found.");
+  if (arc.reason !== "deleted") {
+    throw new Error("Only deleted characters can be restored directly to a player's account. Use Save JSON or Copy to Roster for departed characters.");
+  }
+  if (!arc.restoreUntil || Date.now() > arc.restoreUntil) {
+    throw new Error("The 14-day restore window has expired. You can still View Sheet or export its JSON.");
+  }
+  if (!(cmp.memberUids || []).includes(arc.ownerUid)) {
+    throw new Error("This player is no longer a member of the campaign. Use Save JSON to share the snapshot back with them.");
+  }
+  const now = Date.now();
+  const charEntry = {
+    id: arc.charId,
+    name: arc.name || "",
+    species: arc.species || "",
+    career: arc.career || "",
+    campaignId: cmp.id,
+    updatedAt: now,
+    data: arc.data,
+    dirty: false,
+    deleted: false,
+  };
+  // 1. Recreate /users/{ownerUid}/characters/{charId} (permitted by Firestore Rules while archive exists & within 14d!)
+  const charUrl = `${userCharsBaseUrl(arc.ownerUid)}/${encodeURIComponent(arc.charId)}?key=${FIREBASE_API_KEY}`;
+  const cRes = await authFetch(charUrl, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toUserCharDoc(charEntry)),
+  });
+  if (!cRes.ok) throw new Error(`Could not restore character to player account (HTTP ${cRes.status})`);
+
+  // 2. Re-add charId to member doc so it appears in the active party again
+  const memberUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/members/${encodeURIComponent(arc.ownerUid)}?key=${FIREBASE_API_KEY}`;
+  const mGet = await authFetch(memberUrl);
+  if (mGet.ok) {
+    const cur = fromMemberDoc(await mGet.json());
+    if (cur && !(cur.charIds || []).includes(arc.charId)) {
+      cur.charIds = [...(cur.charIds || []), arc.charId].slice(0, 10);
+      cur.updatedAt = now;
+      await authFetch(memberUrl, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(toMemberDoc(cur)),
+      });
+    }
+  }
+
+  // 3. Remove the deleted archive entry now that the character is live again
+  await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/archives/${encodeURIComponent(arc.charId)}?key=${FIREBASE_API_KEY}`, {
+    method: "DELETE",
+  }).catch(() => {});
+
+  // 4. Mirror into local roster if GM is also the owner
+  const me = getAuthUser();
+  if (me && me.uid === arc.ownerUid) {
+    const roster = loadRoster();
+    roster.chars[arc.charId] = charEntry;
+    saveRoster(roster);
+    if (roster.activeId === arc.charId) {
+      safeLocalSet("dkl-character-v1", charEntry.data);
+      if (typeof window !== "undefined" && typeof window.__onLocalRosterActiveUpdated === "function") {
+        window.__onLocalRosterActiveUpdated(arc.charId, charEntry.data);
+      }
+    }
+  }
+
+  await gmSyncAllVaults().catch(() => {});
+  return arc;
+}
+
+async function gmDeleteCampaignArchive(charId) {
+  const cmp = getActiveGmCampaign();
+  if (!cmp || !isSignedIn()) throw new Error("No active campaign.");
+  const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/archives/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw new Error(`Could not delete archive (HTTP ${res.status})`);
+  updateActiveGmCampaign((c) => {
+    c.archives = (c.archives || []).filter((a) => a.charId !== charId);
+  }, { syncSecrets: false });
 }
 
 async function gmSaveSlotCharacter(slotId, charId, stateObj) {
@@ -2323,13 +2966,19 @@ async function gmSaveSlotCharacter(slotId, charId, stateObj) {
   slot.status = "synced";
   slot.error = "";
   updateActiveGmCampaign((c) => { c.party = party; }, { syncSecrets: false });
-  // Mirror into local roster if the GM happens to also be the owner of this character
+  // Mirror into local roster AND active in-memory character if GM is also the owner (same-session sync fix)
   const me = getAuthUser();
   if (me && me.uid === slot.uid) {
     const roster = loadRoster();
     if (roster.chars[charId]) {
       roster.chars[charId] = updated;
       saveRoster(roster);
+      if (roster.activeId === charId) {
+        safeLocalSet("dkl-character-v1", updated.data);
+        if (typeof window !== "undefined" && typeof window.__onLocalRosterActiveUpdated === "function") {
+          window.__onLocalRosterActiveUpdated(charId, updated.data);
+        }
+      }
     }
   }
   syncLiveShareIfOwned(charId, updated.data).catch(() => {});
