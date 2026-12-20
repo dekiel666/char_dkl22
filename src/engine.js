@@ -885,6 +885,35 @@ function migrateState(st) {
   if (!Array.isArray(st.removedGear)) st.removedGear = [];
   st.gearDiscardedSpend = Number.isFinite(+st.gearDiscardedSpend) ? Math.max(0, Math.trunc(+st.gearDiscardedSpend)) : 0;
   if (!Array.isArray(st.discardedLog)) st.discardedLog = [];
+  st.discardedLog = st.discardedLog.filter((e) => e && typeof e === "object").map((e) => {
+    const out = Object.assign({}, e, {
+      name: String(e.name || ""),
+      source: e.source ? String(e.source) : undefined,
+      note: e.note ? String(e.note) : undefined,
+      storageLoc: e.storageLoc ? String(e.storageLoc) : undefined,
+    });
+    if (e.removedByGm) {
+      out.removedByGm = true;
+      out.gmReason = String(e.gmReason || "");
+    } else {
+      delete out.removedByGm;
+      delete out.gmReason;
+    }
+    if (e.restoreRequest && typeof e.restoreRequest === "object" && (e.restoreRequest.status === "pending" || e.restoreRequest.status === "denied")) {
+      out.restoreRequest = {
+        status: e.restoreRequest.status,
+        reason: String(e.restoreRequest.reason || "").slice(0, 200),
+        at: Number.isFinite(+e.restoreRequest.at) ? Math.trunc(+e.restoreRequest.at) : 0,
+        ...(e.restoreRequest.status === "denied" ? {
+          deniedReason: String(e.restoreRequest.deniedReason || "").slice(0, 200),
+          deniedAt: Number.isFinite(+e.restoreRequest.deniedAt) ? Math.trunc(+e.restoreRequest.deniedAt) : 0,
+        } : {}),
+      };
+    } else {
+      delete out.restoreRequest;
+    }
+    return out;
+  });
   if (st.manualChars == null) st.manualChars = false;
   st.statusMod = Math.trunc(+st.statusMod || 0);
   if (st.curWounds != null) st.curWounds = Math.max(0, Math.trunc(+st.curWounds || 0));

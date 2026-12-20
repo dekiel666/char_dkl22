@@ -862,7 +862,47 @@ ul.req { list-style: none; padding-left: 4px; }
 .gear-cont-list li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .gear-cont-list li:last-child { border-bottom: 0; }
 .gear-discard-box { margin-top: 12px; }
-.gear-discard-box > summary { cursor: pointer; user-select: none; }
+.gear-discard-box > summary { cursor: pointer; user-select: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.discard-log { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.discard-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  background: var(--card-sub);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.discard-row.is-gm-removed {
+  flex-direction: column;
+  align-items: stretch;
+  border-color: rgba(180, 40, 40, 0.38);
+  border-left: 3px solid var(--warn);
+  background: var(--card);
+}
+.discard-info { min-width: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.discard-info > div { flex: 1 0 100%; }
+.discard-ctl { flex-shrink: 0; }
+.discard-req-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 6px; border-top: 1px solid var(--line); }
+.discard-req-form input[type="text"] { flex: 1 1 200px; min-width: 0; font-size: 13px; padding: 5px 9px; }
+.discard-req-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.discard-req-status .btn.sm { margin-left: auto; }
+.sheet-gm-rem-notice {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 11px;
+  background: var(--card-sub);
+  border: 1px solid rgba(180, 40, 40, 0.35);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-sm);
+}
+.sheet-gm-rem-info { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; min-width: 0; overflow-wrap: anywhere; flex: 1 1 220px; }
 
 .gear-purse-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
 .gear-cash-seg { display: inline-flex; gap: 6px; }
@@ -1397,6 +1437,31 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 .gm-bag-list { margin-top: 6px; }
 .gm-trap-row.is-secret-removed { background: var(--purple-soft); }
 .gm-trap-row.is-secret-removed .gm-gear-item-name { text-decoration: line-through; opacity: 0.7; }
+.gm-removed-log-box {
+  background: var(--card-sub);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 8px 11px;
+}
+.gm-removed-log-box > summary { cursor: pointer; user-select: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gm-removed-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.gm-removed-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.gm-removed-row.has-req {
+  background: var(--accent2-soft);
+  border-color: var(--accent2);
+}
+.gm-removed-info { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.gm-removed-req-line { margin-top: 3px; color: var(--heading); }
 .gm-inspect-banner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 
 /* ---------- Role Picker, Auth, Campaigns & Dev View ---------- */
