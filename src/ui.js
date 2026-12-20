@@ -5838,7 +5838,6 @@ const ACTIONS = {
     updateGmGearRecord(row.secretKey, (rec) => {
       rec.removals.push({ key: itemKey, name: item.name, reason, ts: Date.now() });
     });
-    gmUi.gearInputs[slotId] = Object.assign({}, inp, { removeReason: "" });
   },
   gmGearCoinSecret: (arg) => {
     const [slotId, mode] = String(arg || "").split("|");

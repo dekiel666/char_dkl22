@@ -330,6 +330,7 @@ if (!isMainThread) {
           const blockedWithoutReason = getGmGearRecord("p1:char_gear1234").removals.length === 0;
           gmUi.gearInputs["p1:char_gear1234"] = Object.assign(gmUi.gearInputs["p1:char_gear1234"], { removeReason: "Dropped in river" });
           ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:1"));
+          const removeReasonPreserved = gmUi.gearInputs["p1:char_gear1234"].removeReason === "Dropped in river";
           gmUi.gearInputs["p1:char_gear1234"] = Object.assign(gmUi.gearInputs["p1:char_gear1234"], { removeReason: "Pickpocketed" });
           ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:3"));
           render();
@@ -435,6 +436,7 @@ if (!isMainThread) {
           return {
             alignedContainerCards,
             blockedWithoutReason,
+            removeReasonPreserved,
             untouchedBeforeReveal: beforeSyncSt.inventory.length === 4 && (beforeSyncSt.customItems || []).length === 0 && (beforeSyncSt.moneyAdded || []).length === 0 && (beforeSyncSt.moneyLost || []).length === 0,
             pendingCountsOk: pendingRec.adds.length === 2 && pendingRec.removals.length === 2 && pendingRec.coins.length === 2,
             hasMailAndBackpack: !!savedCharState && savedCharState.inventory.some((x) => x.name === "Mail Shirt") && savedCharState.inventory.some((x) => x.name === "Backpack"),
