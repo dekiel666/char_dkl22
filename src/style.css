@@ -1498,31 +1498,6 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 .gm-cond-quick-bar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .gm-cond-chip { font-size: 11.5px !important; padding: 2px 8px !important; min-height: 26px !important; }
 .gm-cond-pill-on { border-color: var(--accent); background: var(--accent-soft); }
-
-/* Interactive Sheet d100 Rollable Cells & Banner (P3-14) */
-.is-rollable { cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease; }
-.sheet-ch.is-rollable:hover, .m-ch.is-rollable:hover { border-color: var(--accent); transform: translateY(-1px); box-shadow: var(--shadow-sm); }
-table.sk-compact tbody tr.is-rollable:hover td, .m-sk.is-rollable:hover { background: var(--accent-soft); }
-.roll-result-bar {
-  background: var(--card);
-  border: 1.5px solid var(--line-strong);
-  border-left: 4px solid var(--accent2);
-  border-radius: var(--radius-md);
-  padding: 9px 12px;
-  margin: 8px 0 12px;
-  box-shadow: var(--shadow-sm);
-}
-.roll-result-bar.is-ok { border-left-color: var(--ok); }
-.roll-result-bar.is-fail { border-left-color: var(--warn); }
-.roll-result-bar.is-crit { border-left-color: var(--accent2); background: var(--accent2-soft); }
-.roll-result-bar.is-fumble { border-left-color: var(--warn); background: var(--warn-soft); }
-.roll-res-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.roll-res-ico { color: var(--accent); display: inline-flex; flex-shrink: 0; }
-.roll-res-text { flex: 1 1 200px; min-width: 0; font-size: 14px; }
-.roll-num { font-size: 16px; color: var(--ink); }
-.roll-sl { font-size: 15px; color: var(--accent); }
-.roll-result-bar.is-ok .roll-sl, .roll-result-bar.is-crit .roll-sl { color: var(--ok); }
-.roll-prev-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .gm-init-val { color: var(--accent); font-size: 13.5px; }
 .gm-init-arrow { color: var(--muted); font-weight: 700; user-select: none; }
 .gm-tb-pill, .gm-init-pill { background: var(--card-sub); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 4px 9px; font-size: 13px; font-variant-numeric: tabular-nums; }

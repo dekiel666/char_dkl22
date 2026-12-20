@@ -1341,34 +1341,11 @@ if (!isMainThread) {
           if (!v) failures.push(`drop4: failed check ${k}`);
         });
 
-        // Drop 5 (P3-14, P3-15) & Final Regression Checklist
+        // Drop 5 (P3-15) & Final Regression Checklist
         const drop5Res = await probe.w.eval(`(async () => {
           const origFetch = window.fetch;
           const origConfirm = window.confirm;
           window.confirm = () => true;
-
-          // --- P3-14: Interactive sheet d100 roller & readonly guard ---
-          appRole = "player";
-          step = "sheet";
-          saveRoster({ activeId: null, chars: {} });
-          S = rosterCreateNew(migrateState(Object.assign(newState(), {
-            species: "human", career: "Soldier", name: "RollerHero", charMethod: "P",
-            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
-          })));
-          rollHistory.length = 0;
-          render();
-          const chTile = document.querySelector(".sheet .sheet-ch.is-rollable");
-          if (chTile) chTile.click();
-          const skRow = document.querySelector(".sheet table.sk-compact tr.is-rollable");
-          if (skRow) skRow.click();
-          const barAfterRoll = document.querySelector(".roll-result-bar");
-          const rolledTwo = rollHistory.length === 2 && !!barAfterRoll && barAfterRoll.textContent.includes("SL");
-          const clrBtn = document.querySelector('[data-act="clearRollLog"]');
-          if (clrBtn) clrBtn.click();
-          const clearedOk = rollHistory.length === 0 && !document.querySelector(".roll-result-bar");
-          const roHtml = viewSheet({ readonly: true });
-          const readonlyClean = !roHtml.includes('data-act="rollTest"') && !roHtml.includes("is-rollable");
-          const p314SheetRollerAndReadonly = !!chTile && !!skRow && rolledTwo && clearedOk && readonlyClean;
 
           // --- P3-15: GM Combat Round/Turn tracker, NPCs & Direct PC Condition Toggles ---
           let patchedChar = null;
@@ -1503,7 +1480,6 @@ if (!isMainThread) {
           window.confirm = origConfirm;
           window.fetch = origFetch;
           return {
-            p314SheetRollerAndReadonly,
             p315GmCombatTrackerAndConds,
             regPolishAndEmojiRoundTrip,
             regXssEscapingEverywhere,

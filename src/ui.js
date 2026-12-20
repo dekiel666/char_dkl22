@@ -9,7 +9,7 @@
    ownedStorageLocations, containerStorageLabel, migrateState, isSafePortraitDataUrl, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
-   spellsOfLore, findSpell, findMiracle, invalidMagicItems, pruneInvalidMagic, rollD100Test, skillMatchesEntry,
+   spellsOfLore, findSpell, findMiracle, invalidMagicItems, pruneInvalidMagic, skillMatchesEntry,
    syncState, ensureRosterInitialized, rosterEntries, rosterActiveId,
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
    rosterCreateNew, rosterDuplicateById, rosterDeleteById,
@@ -188,7 +188,6 @@ let gmUi = {
   moreOpen: false,
   npcDraft: { name: "", init: "30", wounds: "12", tb: "3", note: "" },
 };
-const rollHistory = [];
 const GM_QUICK_CONDS = ["Bleeding", "Prone", "Stunned", "Fatigued", "Poisoned", "Ablaze", "Blinded", "Entangled", "Surprised", "Unconscious"];
 let advEditXp = null;
 let setupLockUi = { reason: "", busy: false };
@@ -2011,36 +2010,10 @@ function armourSilhouette(locs, shieldAp) {
     </svg>
   </figure>`;
 }
-function renderRollResultBar() {
-  if (!rollHistory.length) return "";
-  const last = rollHistory[0];
-  const cls = last.crit ? "is-crit" : last.fumble ? "is-fumble" : last.success ? "is-ok" : "is-fail";
-  const prevHtml = rollHistory.length > 1
-    ? `<div class="roll-prev-list small muted">${rollHistory.slice(1).map((r) =>
-        `<span class="tag${r.success ? " gm-src-tag" : ""}">${esc(r.label)} ${r.roll}/${r.target} (${esc(r.slText)})</span>`
-      ).join(" ")}</div>`
-    : "";
-  return `<div class="roll-result-bar ${cls} no-print" role="status" aria-live="polite">
-    <div class="roll-res-main">
-      <span class="roll-res-ico" aria-hidden="true">${ico("dice")}</span>
-      <div class="roll-res-text">
-        <b>${esc(last.label)}</b> <span class="muted small">(${last.target}%)</span>:
-        rolled <b class="tabular-nums roll-num">${last.roll}</b>
-        → <b class="tabular-nums roll-sl">${esc(last.slText)}</b>
-        <span class="tag roll-verdict-tag">${esc(last.verdict)}</span>
-      </div>
-      <button type="button" class="btn sm" data-act="clearRollLog" aria-label="Clear roll log">×</button>
-    </div>
-    ${prevHtml}
-  </div>`;
-}
-function skillTableCompact(list, { readonly = false } = {}) {
+function skillTableCompact(list) {
   if (!list.length) return "";
-  return `<table class="grid sk sk-compact"><thead><tr><th>Skill</th><th>C</th><th>A</th><th class="sk-roll">#</th></tr></thead><tbody>${list.map((s) => {
-    const canRoll = !readonly && s.value != null;
-    const rollAttrs = canRoll ? ` data-act="rollTest" data-arg="${encodeURIComponent(s.name)}|${s.value}" role="button" tabindex="0" title="Click to roll ${esc(s.name)} (${s.value}%)"` : "";
-    return `<tr class="${s.career ? "career-sk" : ""}${canRoll ? " is-rollable" : ""}"${rollAttrs}><td>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}${s.career ? ` <span class="sk-star" title="Career skill">★</span>` : ""}</td><td>${s.char}</td><td>${s.adv || ""}</td><td class="sk-roll"><b>${s.value ?? ""}</b></td></tr>`;
-  }).join("")}</tbody></table>`;
+  return `<table class="grid sk sk-compact"><thead><tr><th>Skill</th><th>C</th><th>A</th><th class="sk-roll">#</th></tr></thead><tbody>${list.map((s) =>
+    `<tr class="${s.career ? "career-sk" : ""}"><td>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}${s.career ? ` <span class="sk-star" title="Career skill">★</span>` : ""}</td><td>${s.char}</td><td>${s.adv || ""}</td><td class="sk-roll"><b>${s.value ?? ""}</b></td></tr>`).join("")}</tbody></table>`;
 }
 function skillColumns(list, ncol) {
   if (!list.length) return [];
@@ -2102,11 +2075,9 @@ function sheetMobile(D, { readonly = false } = {}) {
     const x = D.chars[ch];
     const sch = c.advance_scheme[ch];
     const parts = [x.initial ?? "", x.adv ? `+${x.adv * 5}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
-    const canRoll = !readonly && x.current != null;
-    const rollAttrs = canRoll ? ` data-act="rollTest" data-arg="${encodeURIComponent(CHAR_NAMES[ch])}|${x.current}" role="button" tabindex="0"` : "";
-    return `<div class="m-ch${sch && sch <= S.careerLevel ? " car" : ""}${canRoll ? " is-rollable" : ""}"${rollAttrs} title="${esc(CHAR_NAMES[ch])}${canRoll ? ` — tap to roll d100 (${x.current}%)` : ""}"><span>${ch}</span><b>${x.current ?? "–"}</b><small>${parts}</small></div>`;
+    return `<div class="m-ch${sch && sch <= S.careerLevel ? " car" : ""}" title="${esc(CHAR_NAMES[ch])}"><span>${ch}</span><b>${x.current ?? "–"}</b><small>${parts}</small></div>`;
   }).join("")}</div>
-  <p class="m-legend small muted">Tap any Characteristic or Skill to roll d100. Gold border = career characteristic.</p>`;
+  <p class="m-legend small muted">Big number is current; small is initial + advances (+ other). Gold border = career characteristic at this level.</p>`;
   const { total, items, containers } = encTotals();
   const stats = `<div class="m-stats">
     <div><span class="lbl">Wounds</span><b>${D.wounds}</b></div>
@@ -2124,11 +2095,7 @@ function sheetMobile(D, { readonly = false } = {}) {
       return true;
     });
   };
-  const skRow = (s) => {
-    const canRoll = !readonly && s.value != null;
-    const rollAttrs = canRoll ? ` data-act="rollTest" data-arg="${encodeURIComponent(s.name)}|${s.value}" role="button" tabindex="0" title="Tap to roll ${esc(s.name)} (${s.value}%)"` : "";
-    return `<div class="m-sk${s.career ? " car" : ""}${canRoll ? " is-rollable" : ""}"${rollAttrs}><span>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</span><span class="n">${s.char}</span><span class="n">${s.adv || ""}</span><span class="t">${s.value ?? ""}</span></div>`;
-  };
+  const skRow = (s) => `<div class="m-sk${s.career ? " car" : ""}"><span>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</span><span class="n">${s.char}</span><span class="n">${s.adv || ""}</span><span class="t">${s.value ?? ""}</span></div>`;
   const basic = filterSkillsList(D.skills.filter((s) => !s.advanced));
   const advanced = filterSkillsList(D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career)));
   const skillFilterBar = `<div class="sheet-sk-filter">
@@ -2232,7 +2199,7 @@ function sheetMobile(D, { readonly = false } = {}) {
     return sec(id, title, body, count);
   };
   return `<div class="sheet-mobile">
-    ${head}${chars}${stats}${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}${readonly ? "" : renderRollResultBar()}
+    ${head}${chars}${stats}${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
     ${mTabBar}
     ${showSec("combat") ? `${mSecForce("weapons", "Weapons", weaponHtml, String(weapons.length))}${mSecForce("armour", "Armour", armourHtml)}${magic ? mSecForce("magic", "Spells & Prayers", magic) : ""}` : ""}
     ${showSec("skills") ? mSecForce("skills", "Skills", skills, "bold = career") : ""}
@@ -2271,9 +2238,7 @@ function viewSheet({ readonly = false } = {}) {
     const inScheme = sch && sch <= S.careerLevel;
     const parts = [x.initial ?? "", x.adv ? `+${x.adv * 5}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
     const schLbl = sch ? (sch === 1 ? "★" : `L${sch}`) : "";
-    const canRoll = !readonly && x.current != null;
-    const rollAttrs = canRoll ? ` data-act="rollTest" data-arg="${encodeURIComponent(CHAR_NAMES[ch])}|${x.current}" role="button" tabindex="0"` : "";
-    return `<div class="sheet-ch${inScheme ? " car" : ""}${canRoll ? " is-rollable" : ""}"${rollAttrs} title="${esc(CHAR_NAMES[ch])}${canRoll ? ` — click to roll d100 (${x.current}%)` : ""}">
+    return `<div class="sheet-ch${inScheme ? " car" : ""}" title="${esc(CHAR_NAMES[ch])}">
       <div class="sheet-ch-top"><span>${ch}</span>${schLbl ? `<em class="lv${sch}">${schLbl}</em>` : ""}</div>
       <b>${x.current ?? "–"}</b>
       <small>${parts || "—"}</small>
@@ -2322,18 +2287,17 @@ function viewSheet({ readonly = false } = {}) {
       <div><span class="lbl">XP</span><span class="xp-line"><span class="${S.xp.total - xpSpent(S) < 0 ? "xp-neg" : ""}">${S.xp.total - xpSpent(S)} avail</span> · ${xpSpent(S)} spent · ${S.xp.total} total</span></div>
     </div>
     ${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
-    ${readonly ? "" : renderRollResultBar()}
     <div class="sheet-sec-head">
-      <h3>Skills <span class="sheet-hint small muted">(★ bold = career${readonly ? "" : " · click any skill or characteristic to roll d100"})</span></h3>
+      <h3>Skills <span class="sheet-hint small muted">(★ bold = career)</span></h3>
       ${readonly ? "" : `<div class="sheet-sk-filter no-print">
         <input type="search" class="sheet-sk-in" data-sheet-sk="q" value="${esc(sheetUi.skillQ)}" placeholder="Filter skills…" aria-label="Filter skills">
         <button type="button" class="chip-btn${sheetUi.trainedOnly ? " active" : ""}" data-act="sheetSkillTrained">${sheetUi.trainedOnly ? "★ Trained / Career" : "All Skills"}</button>
       </div>`}
     </div>
     ${basicSkills.length ? `<h4 class="sheet-skills-sub">Basic</h4>
-    <div class="sheet-skills-cols sheet-skills-basic">${basicCols.map((col) => skillTableCompact(col, { readonly })).join("")}</div>` : (!advancedSkills.length ? `<p class="small muted">No skills match "${esc(sheetUi.skillQ)}".</p>` : "")}
+    <div class="sheet-skills-cols sheet-skills-basic">${basicCols.map(skillTableCompact).join("")}</div>` : (!advancedSkills.length ? `<p class="small muted">No skills match "${esc(sheetUi.skillQ)}".</p>` : "")}
     ${advancedSkills.length ? `<h4 class="sheet-skills-sub">Advanced</h4>
-    <div class="sheet-skills-cols sheet-skills-advanced">${advancedCols.map((col) => skillTableCompact(col, { readonly })).join("")}</div>` : ""}
+    <div class="sheet-skills-cols sheet-skills-advanced">${advancedCols.map(skillTableCompact).join("")}</div>` : ""}
     <h3>Talents</h3>
     ${talentsSheetBlock(D.talents)}
     </section>
@@ -6481,19 +6445,6 @@ const ACTIONS = {
   gmCloseMore: () => {
     gmUi.moreOpen = false;
   },
-  rollTest: (arg) => {
-    const [encLabel, targetStr] = String(arg || "").split("|");
-    const label = decodeURIComponent(encLabel || "Test");
-    const target = parseInt(targetStr, 10);
-    if (!Number.isFinite(target)) return;
-    const res = rollD100Test(label, target);
-    rollHistory.unshift(res);
-    if (rollHistory.length > 5) rollHistory.pop();
-    showToast(`${res.label} (${res.target}%): rolled ${res.roll} → ${res.slText} (${res.verdict})`, res.success ? "ok" : "error");
-  },
-  clearRollLog: () => {
-    rollHistory.length = 0;
-  },
   gmCombatTurn: (dirStr) => {
     const dir = parseInt(dirStr, 10) || 1;
     const total = gmCombatTurnOrder().length;
@@ -7871,12 +7822,6 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && ev.target?.dataset?.gmEnter) {
     const act = ev.target.dataset.gmEnter;
     if (ACTIONS[act]) { ACTIONS[act](); render(); }
-    return;
-  }
-  if ((ev.key === "Enter" || ev.key === " ") && ev.target?.dataset?.act === "rollTest") {
-    ev.preventDefault();
-    ACTIONS.rollTest(ev.target.dataset.arg);
-    render();
   }
 });
 document.getElementById("fileIn").addEventListener("change", (ev) => {
