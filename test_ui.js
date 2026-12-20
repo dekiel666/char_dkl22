@@ -43,7 +43,7 @@ function resetCtx(ctx) {
     step = "species";
     undoStack.length = 0;
     navShowCompleted = false;
-    shopFilter = { q: "", table: "", cat: "All", all: false, tab: "market", affordable: false, customOpen: false, cashMode: "add", noteKey: "", restoreReasons: {} };
+    shopFilter = { q: "", table: "", cat: "All", all: false, tab: "market", affordable: false, customOpen: false, cashMode: "add", noteKey: "", restoreSel: {}, restoreReason: "" };
     careerFilter = { cls: "All", q: "" };
     sheetUi = { mobileTab: "combat", skillQ: "", trainedOnly: false };
     lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
@@ -301,8 +301,9 @@ if (!isMainThread) {
               { name: "Lantern", price: 120, enc: 1, loot: false },
               { name: "Backpack", price: 0, enc: 2, loot: true },
               { name: "Healing Draught", price: 0, enc: 0, loot: true },
+              { name: "Rope, 10 yards", price: 120, enc: 1, loot: false },
             ],
-            itemLoc: { "buy:0": "Worn", "buy:2": "Worn", "buy:3": "Backpack" },
+            itemLoc: { "buy:0": "Worn", "buy:2": "Worn", "buy:3": "Backpack", "buy:4": "Backpack" },
           }));
           saveGmCampaigns([{
             id: "cmp_geartest01", name: "Gear Test", gmUid: "gm1", gmUids: ["gm1"], gmName: "GM",
@@ -328,11 +329,13 @@ if (!isMainThread) {
           gmUi.gearInputs["p1:char_gear1234"] = Object.assign(gmUi.gearInputs["p1:char_gear1234"], { removeReason: "" });
           ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:1"));
           const blockedWithoutReason = getGmGearRecord("p1:char_gear1234").removals.length === 0;
-          gmUi.gearInputs["p1:char_gear1234"] = Object.assign(gmUi.gearInputs["p1:char_gear1234"], { removeReason: "Dropped in river" });
+          gmUi.gearInputs["p1:char_gear1234"] = Object.assign(gmUi.gearInputs["p1:char_gear1234"], { removeReason: "Confiscated by watch" });
           ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:1"));
-          const removeReasonPreserved = gmUi.gearInputs["p1:char_gear1234"].removeReason === "Dropped in river";
-          gmUi.gearInputs["p1:char_gear1234"] = Object.assign(gmUi.gearInputs["p1:char_gear1234"], { removeReason: "Pickpocketed" });
+          const removeReasonPreserved = gmUi.gearInputs["p1:char_gear1234"].removeReason === "Confiscated by watch";
+          // Reuse persistent reason for second bulk removal!
           ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:3"));
+          gmUi.gearInputs["p1:char_gear1234"] = Object.assign(gmUi.gearInputs["p1:char_gear1234"], { removeReason: "Dropped in river" });
+          ACTIONS.gmGearToggleRemove("p1:char_gear1234|" + encodeURIComponent("buy:4"));
           render();
           const alignedContainerCards = !!document.querySelector(".gm-gear-card .trappings-hybrid")
             && !!document.querySelector(".gm-gear-card .loc-card.loc-worn")
@@ -357,47 +360,69 @@ if (!isMainThread) {
           const afterPending = getGmGearRecord("p1:char_gear1234");
           const lanternEntryIdx = (savedCharState?.discardedLog || []).findIndex((e) => e.name === "Lantern");
           const draughtEntryIdx = (savedCharState?.discardedLog || []).findIndex((e) => e.name === "Healing Draught");
+          const ropeEntryIdx = (savedCharState?.discardedLog || []).findIndex((e) => e.name === "Rope, 10 yards");
           const lanternEntry = savedCharState?.discardedLog?.[lanternEntryIdx];
           const draughtEntry = savedCharState?.discardedLog?.[draughtEntryIdx];
+          const ropeEntry = savedCharState?.discardedLog?.[ropeEntryIdx];
 
-          // Player-side checks: cannot directly restore GM-removed item, can request GM approval, sheet shows notice
+          // Player-side checks: direct restore blocked, reason-group quick select + bulk request works
           appRole = "player";
           S = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(savedCharState))));
           step = "sheet";
           render();
           const sheetShowsGmRemovedNotice = !!document.querySelector(".sheet-gm-rem-notice")
-            && document.querySelector(".sheet-gm-rem-notice").textContent.includes("Dropped in river");
+            && document.querySelector(".sheet-gm-rem-notice").textContent.includes("Confiscated by watch");
           step = "gear";
           shopFilter.tab = "owned";
-          shopFilter.restoreReasons = {};
+          shopFilter.restoreSel = {};
+          shopFilter.restoreReason = "";
           render();
           const discardAutoOpened = !!document.querySelector("details.gear-discard-box[open]");
+          const hasGroupSelectChip = [...document.querySelectorAll(".discard-grp-chip")].some((el) => el.textContent.includes("Confiscated by watch (2)"));
           // Direct restore must be blocked
           ACTIONS.restoreDiscarded(String(lanternEntryIdx));
           const playerDirectRestoreBlocked = !S.inventory.some((x) => x.name === "Lantern")
             && (S.discardedLog || []).some((e) => e.name === "Lantern" && e.removedByGm);
+          // Group select selects Lantern + Healing Draught only (not Rope)
+          ACTIONS.selectDiscardRestoreGroup("Confiscated by watch");
+          const groupSelNow = selectedDiscardRestoreIndices(S);
+          const groupSelectExact = groupSelNow.length === 2
+            && groupSelNow.includes(lanternEntryIdx)
+            && groupSelNow.includes(draughtEntryIdx)
+            && !groupSelNow.includes(ropeEntryIdx);
           // Empty reason must be blocked
-          ACTIONS.requestDiscardedRestore(String(lanternEntryIdx));
+          ACTIONS.requestDiscardedRestore();
           const playerEmptyReqBlocked = !S.discardedLog[lanternEntryIdx].restoreRequest;
-          // Valid player restore requests for both items
-          shopFilter.restoreReasons[lanternEntryIdx] = "Recovered from riverbank";
-          ACTIONS.requestDiscardedRestore(String(lanternEntryIdx));
-          shopFilter.restoreReasons[draughtEntryIdx] = "Caught the thief";
-          ACTIONS.requestDiscardedRestore(String(draughtEntryIdx));
-          const playerRestoreRequested = S.discardedLog[lanternEntryIdx].restoreRequest?.status === "pending"
-            && S.discardedLog[lanternEntryIdx].restoreRequest?.reason === "Recovered from riverbank"
-            && S.discardedLog[draughtEntryIdx].restoreRequest?.status === "pending";
+          // Bulk request submits both selected items in one call
+          shopFilter.restoreReason = "Recovered bundle from watchhouse";
+          ACTIONS.requestDiscardedRestore();
+          const playerBulkRestoreRequested = S.discardedLog[lanternEntryIdx].restoreRequest?.status === "pending"
+            && S.discardedLog[lanternEntryIdx].restoreRequest?.reason === "Recovered bundle from watchhouse"
+            && S.discardedLog[draughtEntryIdx].restoreRequest?.status === "pending"
+            && S.discardedLog[draughtEntryIdx].restoreRequest?.reason === "Recovered bundle from watchhouse"
+            && !S.discardedLog[ropeEntryIdx].restoreRequest;
 
-          // GM-side checks: sees pending restore banner & card section, approves Lantern, denies Healing Draught
+          // GM-side checks: sees grouped batch alert card with 2 pills, tests partial approval + batch deny + direct multi-restore
           const playerWithReqs = JSON.parse(JSON.stringify(S));
           const cmpNow = getActiveGmCampaign();
           cmpNow.party[0].chars[0].data = JSON.stringify(playerWithReqs);
           saveGmCampaigns([cmpNow]);
           appRole = "gm";
           gmUi.tab = "gear";
+          gmUi.gmRestoreExclude = {};
+          gmUi.gmCardRestoreSel = {};
           render();
-          const gmSeesRestoreBanner = document.body.textContent.includes("Item Restore Requests (2)")
+          const gmSeesGroupedBatchBanner = document.body.textContent.includes("Item Restore Requests (2)")
+            && !!document.querySelector(".gm-unlock-alert-row.is-batch")
+            && document.querySelectorAll(".gm-restore-pill.on").length === 2
             && !!document.querySelector(".gm-removed-log-box[open]");
+          // Untick Healing Draught -> partial approval restores Lantern only
+          ACTIONS.gmToggleRestoreReqItem("p1:char_gear1234|" + draughtEntryIdx);
+          render();
+          const partialApproveBtn = document.querySelector('[data-act="gmApproveRestoreBatch"]');
+          const partialSelectionWorks = !!partialApproveBtn
+            && partialApproveBtn.textContent.includes("(1)")
+            && partialApproveBtn.dataset.arg === ("p1:char_gear1234|" + lanternEntryIdx);
           let restoredCharState = null;
           window.fetch = async (url, opts) => {
             if (opts && opts.method === "PATCH" && String(url).includes("/characters/char_gear1234")) {
@@ -407,16 +432,16 @@ if (!isMainThread) {
             }
             return { ok: false, status: 500, json: async () => ({}) };
           };
-          ACTIONS.gmApproveRestoreGear("p1:char_gear1234|" + lanternEntryIdx);
+          ACTIONS.gmApproveRestoreBatch(partialApproveBtn.dataset.arg);
           await new Promise((r) => setTimeout(r, 30));
           const restoredLanternIdx = (restoredCharState?.inventory || []).findIndex((x) => x.name === "Lantern");
           const gmApprovedRestoreClean = restoredLanternIdx >= 0
             && !(restoredCharState.discardedLog || []).some((e) => e.name === "Lantern")
             && !(restoredCharState.itemNotes || {})["buy:" + restoredLanternIdx];
-          // Now deny the remaining Healing Draught request (index shifted if lantern was before it)
+          // Deny the remaining Healing Draught request
           const remainingDraughtIdx = (restoredCharState?.discardedLog || []).findIndex((e) => e.name === "Healing Draught");
           const origPrompt = window.prompt;
-          window.prompt = () => "Thief drank it";
+          window.prompt = () => "Watch sergeant kept it";
           let deniedCharState = null;
           window.fetch = async (url, opts) => {
             if (opts && opts.method === "PATCH" && String(url).includes("/characters/char_gear1234")) {
@@ -429,31 +454,54 @@ if (!isMainThread) {
           ACTIONS.gmDenyRestoreGear("p1:char_gear1234|" + remainingDraughtIdx);
           await new Promise((r) => setTimeout(r, 30));
           window.prompt = origPrompt;
-          window.fetch = origFetch;
           const gmDeniedRestoreSaved = deniedCharState?.discardedLog?.[remainingDraughtIdx]?.restoreRequest?.status === "denied"
-            && deniedCharState?.discardedLog?.[remainingDraughtIdx]?.restoreRequest?.deniedReason === "Thief drank it";
+            && deniedCharState?.discardedLog?.[remainingDraughtIdx]?.restoreRequest?.deniedReason === "Watch sergeant kept it";
+          // Now test GM direct multi-restore (both remaining items in one batch, verifying reverse-index safety!)
+          ACTIONS.gmSelectAllCardRestore("p1:char_gear1234");
+          render();
+          const cardBatchBtn = document.querySelector('.gm-removed-batch-bar [data-act="gmApproveRestoreBatch"]');
+          let multiRestoredState = null;
+          window.fetch = async (url, opts) => {
+            if (opts && opts.method === "PATCH" && String(url).includes("/characters/char_gear1234")) {
+              const b = JSON.parse(opts.body);
+              multiRestoredState = JSON.parse(b.fields.data.stringValue);
+              return { ok: true, status: 200, json: async () => ({}) };
+            }
+            return { ok: false, status: 500, json: async () => ({}) };
+          };
+          ACTIONS.gmApproveRestoreBatch(cardBatchBtn.dataset.arg);
+          await new Promise((r) => setTimeout(r, 30));
+          window.fetch = origFetch;
+          const gmMultiRestoreSafe = !!multiRestoredState
+            && multiRestoredState.inventory.some((x) => x.name === "Healing Draught")
+            && multiRestoredState.inventory.some((x) => x.name === "Rope, 10 yards")
+            && (multiRestoredState.discardedLog || []).length === 0;
 
           return {
             alignedContainerCards,
             blockedWithoutReason,
             removeReasonPreserved,
-            untouchedBeforeReveal: beforeSyncSt.inventory.length === 4 && (beforeSyncSt.customItems || []).length === 0 && (beforeSyncSt.moneyAdded || []).length === 0 && (beforeSyncSt.moneyLost || []).length === 0,
-            pendingCountsOk: pendingRec.adds.length === 2 && pendingRec.removals.length === 2 && pendingRec.coins.length === 2,
+            untouchedBeforeReveal: beforeSyncSt.inventory.length === 5 && (beforeSyncSt.customItems || []).length === 0 && (beforeSyncSt.moneyAdded || []).length === 0 && (beforeSyncSt.moneyLost || []).length === 0,
+            pendingCountsOk: pendingRec.adds.length === 2 && pendingRec.removals.length === 3 && pendingRec.coins.length === 2,
             hasMailAndBackpack: !!savedCharState && savedCharState.inventory.some((x) => x.name === "Mail Shirt") && savedCharState.inventory.some((x) => x.name === "Backpack"),
-            removedLanternAndDraught: !!savedCharState && !savedCharState.inventory.some((x) => x.name === "Lantern") && !savedCharState.inventory.some((x) => x.name === "Healing Draught"),
-            removalReasonsVisibleInDiscardLog: !!lanternEntry && lanternEntry.removedByGm === true && lanternEntry.gmReason === "Dropped in river" && !lanternEntry.note && !!draughtEntry && draughtEntry.removedByGm === true && draughtEntry.gmReason === "Pickpocketed" && !draughtEntry.note,
+            removedLanternAndDraught: !!savedCharState && !savedCharState.inventory.some((x) => x.name === "Lantern") && !savedCharState.inventory.some((x) => x.name === "Healing Draught") && !savedCharState.inventory.some((x) => x.name === "Rope, 10 yards"),
+            removalReasonsVisibleInDiscardLog: !!lanternEntry && lanternEntry.removedByGm === true && lanternEntry.gmReason === "Confiscated by watch" && !lanternEntry.note && !!draughtEntry && draughtEntry.removedByGm === true && draughtEntry.gmReason === "Confiscated by watch" && !draughtEntry.note && !!ropeEntry && ropeEntry.gmReason === "Dropped in river",
             addedCatalogAndCustom: !!savedCharState && savedCharState.inventory.some((x) => x.name === "Dagger" && x.loot) && savedCharState.customItems.some((x) => x.name === "Cursed Sigil"),
             customInBackpack: !!savedCharState && savedCharState.itemLoc["custom:0"] === "Backpack" && savedCharState.itemNotes["custom:0"] === "Planted by cultist",
             coinsSynced: !!savedCharState && savedCharState.moneyAdded.some((m) => m.pennies === 540 && m.note.includes("Bounty bonus")) && savedCharState.moneyLost.some((m) => m.pennies === 246 && m.note.includes("Pickpocketed")),
             pendingCleared: afterPending.adds.length === 0 && afterPending.removals.length === 0 && afterPending.coins.length === 0,
             sheetShowsGmRemovedNotice,
             discardAutoOpened,
+            hasGroupSelectChip,
             playerDirectRestoreBlocked,
+            groupSelectExact,
             playerEmptyReqBlocked,
-            playerRestoreRequested,
-            gmSeesRestoreBanner,
+            playerBulkRestoreRequested,
+            gmSeesGroupedBatchBanner,
+            partialSelectionWorks,
             gmApprovedRestoreClean,
             gmDeniedRestoreSaved,
+            gmMultiRestoreSafe,
           };
         })()`);
         Object.entries(gearRes).forEach(([k, v]) => {

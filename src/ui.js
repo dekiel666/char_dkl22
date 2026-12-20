@@ -122,7 +122,7 @@ const legacyKey = (b64) => { try { return atob(b64); } catch { return ""; } };
 let S = load() || newState();
 let step = safeSessionGet(STEP_KEY) || safeSessionGet(legacyKey("d2ZycDZlLXN0ZXA=")) || "";
 const undoStack = [];
-let shopFilter = { q: "", table: "", cat: "All", all: false, tab: "market", affordable: false, customOpen: false, cashMode: "add", noteKey: "", restoreReasons: {} };
+let shopFilter = { q: "", table: "", cat: "All", all: false, tab: "market", affordable: false, customOpen: false, cashMode: "add", noteKey: "", restoreSel: {}, restoreReason: "" };
 let careerFilter = { cls: "All", q: "" };
 let lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
 let sheetUi = { mobileTab: "combat", skillQ: "", trainedOnly: false };
@@ -156,6 +156,8 @@ let gmUi = {
   newCmpError: "",
   editXp: null,
   collapsedCards: {},
+  gmRestoreExclude: {},
+  gmCardRestoreSel: {},
 };
 let advEditXp = null;
 let setupLockUi = { reason: "", busy: false };
@@ -1126,47 +1128,119 @@ function gearItemActions(it) {
   parts.push(btn("discardGear", "Discard", it.key, "sm"));
   return parts.join(" ");
 }
+function eligibleGmDiscardIndices(st = S) {
+  const out = [];
+  (st.discardedLog || []).forEach((e, i) => {
+    if (e && e.removedByGm && e.restoreRequest?.status !== "pending") out.push(i);
+  });
+  return out;
+}
+function isDiscardRestoreSelected(idx, eligibleIdxs) {
+  if (eligibleIdxs.length === 1) return shopFilter.restoreSel?.[idx] !== false;
+  return !!shopFilter.restoreSel?.[idx];
+}
+function selectedDiscardRestoreIndices(st = S) {
+  const eligible = eligibleGmDiscardIndices(st);
+  return eligible.filter((idx) => isDiscardRestoreSelected(idx, eligible));
+}
+function clearGmRestoreSelectionForSlot(slotId) {
+  const pref = `${slotId}|`;
+  [gmUi.gmRestoreExclude, gmUi.gmCardRestoreSel].forEach((map) => {
+    if (!map) return;
+    Object.keys(map).forEach((k) => { if (k.startsWith(pref)) delete map[k]; });
+  });
+}
 function discardedGearPanel() {
   const log = S.discardedLog || [];
   if (!log.length) return "";
-  const rows = log.map((e, i) => {
-    const meta = [e.source, e.kind === "buy" && e.price ? `paid ${fmtMoney(e.price)}` : null, e.storageLoc, e.note ? `note: ${e.note}` : null].filter(Boolean);
-    if (!e.removedByGm) {
+  const gmItems = [];
+  const playerItems = [];
+  log.forEach((e, i) => {
+    if (!e) return;
+    if (e.removedByGm) gmItems.push({ e, i });
+    else playerItems.push({ e, i });
+  });
+  const formatMeta = (e) => [e.source, e.kind === "buy" && e.price ? `paid ${fmtMoney(e.price)}` : null, e.storageLoc, e.note ? `note: ${e.note}` : null].filter(Boolean);
+  let gmSectionHtml = "";
+  if (gmItems.length) {
+    const eligibleIdxs = eligibleGmDiscardIndices(S);
+    const selectedIdxs = selectedDiscardRestoreIndices(S);
+    const pendingIdxs = gmItems.filter(({ e }) => e.restoreRequest?.status === "pending").map(({ i }) => i);
+    let quickBarHtml = "";
+    if (eligibleIdxs.length >= 2) {
+      const allSel = selectedIdxs.length === eligibleIdxs.length;
+      const reasonMap = new Map();
+      eligibleIdxs.forEach((idx) => {
+        const r = String(log[idx]?.gmReason || "").trim();
+        if (!r) return;
+        if (!reasonMap.has(r)) reasonMap.set(r, []);
+        reasonMap.get(r).push(idx);
+      });
+      const grpChips = [...reasonMap.entries()]
+        .filter(([, idxs]) => idxs.length >= 2)
+        .map(([reason, idxs]) => {
+          const on = idxs.every((idx) => isDiscardRestoreSelected(idx, eligibleIdxs));
+          return `<button type="button" class="chip-btn sm discard-grp-chip${on ? " active" : ""}" data-act="selectDiscardRestoreGroup" data-arg="${esc(reason)}" title="${esc(reason)}">${on ? "✓ " : ""}${esc(reason)} (${idxs.length})</button>`;
+        }).join("");
+      quickBarHtml = `<div class="discard-quick-bar">
+        <span class="small muted">Quick select:</span>
+        <button type="button" class="chip-btn sm${allSel ? " active" : ""}" data-act="selectAllDiscardRestore">${allSel ? `✓ All selected (${eligibleIdxs.length})` : `Select all (${eligibleIdxs.length})`}</button>
+        ${grpChips}
+      </div>`;
+    }
+    const gmRowsHtml = gmItems.map(({ e, i }) => {
+      const meta = formatMeta(e);
+      const req = e.restoreRequest;
+      const gmWhy = e.gmReason ? `GM: ${e.gmReason}` : "Removed by GM";
+      if (req && req.status === "pending") {
+        return `<li class="discard-row is-gm-removed is-pending">
+          <div class="discard-info">
+            <span class="tag slb-req-tag">⏳ Requested</span>
+            <b>${esc(e.name)}</b>${meta.length ? ` <span class="muted small">(${esc(meta.join(" · "))})</span>` : ""}
+            <div class="small muted">${esc(gmWhy)} · Request: “${esc(req.reason || "")}”</div>
+          </div>
+          <div class="discard-ctl">${btn("cancelDiscardedRestore", "Cancel", String(i), "sm")}</div>
+        </li>`;
+      }
+      const isSel = isDiscardRestoreSelected(i, eligibleIdxs);
+      const deniedHtml = req && req.status === "denied"
+        ? `<div class="small warn discard-denied-note">Declined by GM${req.deniedReason ? `: “${esc(req.deniedReason)}”` : ""}.</div>`
+        : "";
+      return `<li class="discard-row is-gm-removed${isSel ? " is-selected" : ""}">
+        <label class="discard-check-row">
+          <input type="checkbox" data-act="toggleDiscardRestoreSel" data-arg="${i}"${isSel ? " checked" : ""}>
+          <div class="discard-info">
+            <span class="tag gm-gear-rem-tag">GM Removed</span>
+            <b>${esc(e.name)}</b>${meta.length ? ` <span class="muted small">(${esc(meta.join(" · "))})</span>` : ""}
+            <div class="small muted">${esc(gmWhy)}</div>
+            ${deniedHtml}
+          </div>
+        </label>
+      </li>`;
+    }).join("");
+    const batchBarHtml = eligibleIdxs.length ? `<div class="discard-batch-bar">
+      <input type="text" data-discard-req="batch" value="${esc(shopFilter.restoreReason || "")}" placeholder="${selectedIdxs.length > 1 ? `Reason for restoring ${selectedIdxs.length} selected items…` : "Reason for GM approval (e.g. Recovered confiscated gear)…"}">
+      ${btn("requestDiscardedRestore", selectedIdxs.length > 0 ? `Request GM Restore (${selectedIdxs.length})` : "Request GM Restore", "", "sm primary")}
+    </div>` : "";
+    const cancelAllHtml = pendingIdxs.length >= 2 ? `<div class="discard-pending-foot">${btn("cancelAllDiscardedRestores", `Cancel all pending (${pendingIdxs.length})`, "", "sm")}</div>` : "";
+    gmSectionHtml = `<p class="small">Items removed by your <b>GM</b> require GM approval to restore. Tick one or more items and submit a single request.</p>
+      ${quickBarHtml}
+      <ul class="small discard-log">${gmRowsHtml}</ul>
+      ${batchBarHtml}${cancelAllHtml}`;
+  }
+  let playerSectionHtml = "";
+  if (playerItems.length) {
+    const pRowsHtml = playerItems.map(({ e, i }) => {
+      const meta = formatMeta(e);
       return `<li class="discard-row">
         <div class="discard-info"><b>${esc(e.name)}</b>${meta.length ? ` <span class="muted small">(${esc(meta.join(" · "))})</span>` : ""}</div>
         <div class="discard-ctl">${btn("restoreDiscarded", "Restore", String(i), "sm")}</div>
       </li>`;
-    }
-    const req = e.restoreRequest;
-    const gmWhy = e.gmReason ? `GM: ${e.gmReason}` : "Removed by GM";
-    let ctlHtml = "";
-    if (req && req.status === "pending") {
-      ctlHtml = `<div class="discard-req-status">
-        <span class="tag slb-req-tag">⏳ Restore Requested</span>
-        <span class="small muted">“${esc(req.reason || "")}”</span>
-        ${btn("cancelDiscardedRestore", "Cancel", String(i), "sm")}
-      </div>`;
-    } else {
-      const deniedHtml = req && req.status === "denied"
-        ? `<div class="small warn">Restore declined by GM${req.deniedReason ? `: “${esc(req.deniedReason)}”` : ""}.</div>`
-        : "";
-      const draft = (shopFilter.restoreReasons && shopFilter.restoreReasons[i]) || "";
-      ctlHtml = `${deniedHtml}<div class="discard-req-form">
-        <input type="text" data-discard-req="${i}" value="${esc(draft)}" placeholder="Reason for GM approval (e.g. Found item)…">
-        ${btn("requestDiscardedRestore", "Request GM Restore", String(i), "sm primary")}
-      </div>`;
-    }
-    return `<li class="discard-row is-gm-removed">
-      <div class="discard-info">
-        <span class="tag gm-gear-rem-tag">GM Removed</span>
-        <b>${esc(e.name)}</b>${meta.length ? ` <span class="muted small">(${esc(meta.join(" · "))})</span>` : ""}
-        <div class="small muted">${esc(gmWhy)}</div>
-      </div>
-      ${ctlHtml}
-    </li>`;
-  }).join("");
-  return `<p class="small">Player-discarded items can be restored anytime. Items removed by your <b>GM</b> require GM approval to restore.</p>
-    <ul class="small discard-log">${rows}</ul>`;
+    }).join("");
+    playerSectionHtml = `${gmItems.length ? `<div class="discard-subhead small muted">Player-discarded — restore anytime</div>` : `<p class="small">Player-discarded items can be restored anytime.</p>`}
+      <ul class="small discard-log">${pRowsHtml}</ul>`;
+  }
+  return `${gmSectionHtml}${playerSectionHtml}`;
 }
 function viewGear() {
   if (!S.career) return `<h1>Gear Shop</h1><p class="warn">Choose a Career first.</p>`;
@@ -3306,18 +3380,33 @@ function renderGmGearCard(p) {
     .map((e, idx) => ({ e, idx }))
     .filter(({ e }) => e && e.removedByGm);
   const hasPendingRestore = gmRemovedEntries.some(({ e }) => e.restoreRequest?.status === "pending");
+  const showCardMulti = gmRemovedEntries.length >= 2;
+  const cardSelEntries = showCardMulti ? gmRemovedEntries.filter(({ idx }) => !!gmUi.gmCardRestoreSel?.[`${slotId}|${idx}`]) : [];
+  const cardSelIdxs = cardSelEntries.map(({ idx }) => idx);
+  const cardSelPendingIdxs = cardSelEntries.filter(({ e }) => e.restoreRequest?.status === "pending").map(({ idx }) => idx);
+  const cardAllSel = showCardMulti && cardSelIdxs.length === gmRemovedEntries.length;
+  const gmRemovedBatchBar = showCardMulti ? `<div class="gm-removed-batch-bar">
+    <button type="button" class="chip-btn sm${cardAllSel ? " active" : ""}" data-act="gmSelectAllCardRestore" data-arg="${esc(slotId)}">${cardAllSel ? `✓ All selected (${gmRemovedEntries.length})` : `Select all (${gmRemovedEntries.length})`}</button>
+    ${cardSelIdxs.length ? `<div class="gm-unlock-req-ctl">
+      ${btn("gmApproveRestoreBatch", `↺ Restore Selected (${cardSelIdxs.length})`, `${slotId}|${cardSelIdxs.join(",")}`, "sm primary")}
+      ${cardSelPendingIdxs.length ? btn("gmDenyRestoreBatch", `✕ Deny Selected (${cardSelPendingIdxs.length})`, `${slotId}|${cardSelPendingIdxs.join(",")}`, "sm") : ""}
+    </div>` : ""}
+  </div>` : "";
   const gmRemovedHtml = gmRemovedEntries.length ? `<details class="gm-removed-log-box"${hasPendingRestore ? " open" : ""}>
     <summary class="small"><b>GM-Removed Items (${gmRemovedEntries.length})</b>${hasPendingRestore ? ` <span class="tag slb-req-tag">⏳ Restore Requested</span>` : ""}</summary>
+    ${gmRemovedBatchBar}
     <div class="gm-removed-list">${gmRemovedEntries.map(({ e, idx }) => {
       const req = e.restoreRequest;
       const isPending = req?.status === "pending";
       const arg = `${slotId}|${idx}`;
-      return `<div class="gm-removed-row${isPending ? " has-req" : ""}">
-        <div class="gm-removed-info small">
+      const isChecked = showCardMulti && !!gmUi.gmCardRestoreSel?.[arg];
+      const infoInner = `<div class="gm-removed-info small">
           <b>${esc(e.name)}</b>${e.storageLoc ? ` <span class="muted">(${esc(e.storageLoc)})</span>` : ""}
           ${e.gmReason ? `<div class="muted">Removed: ${esc(e.gmReason)}</div>` : ""}
           ${isPending ? `<div class="gm-removed-req-line"><b>⏳ Player requested restore:</b> “${esc(req.reason || "")}”</div>` : ""}
-        </div>
+        </div>`;
+      return `<div class="gm-removed-row${isPending ? " has-req" : ""}${isChecked ? " is-selected" : ""}">
+        ${showCardMulti ? `<label class="gm-removed-check"><input type="checkbox" data-act="gmToggleCardRestoreItem" data-arg="${esc(arg)}"${isChecked ? " checked" : ""}>${infoInner}</label>` : infoInner}
         <div class="gm-unlock-req-ctl">
           ${btn("gmApproveRestoreGear", isPending ? "✓ Approve & Restore" : "↺ Restore", arg, isPending ? "sm primary" : "sm")}
           ${isPending ? btn("gmDenyRestoreGear", "✕ Deny", arg, "sm") : ""}
@@ -3474,15 +3563,55 @@ function viewGmApp() {
       </div>
     </div>`).join("")}
   </div>` : "";
+  const restoreReqGroups = [];
+  const restoreReqGroupMap = new Map();
+  pendingRestoreReqs.forEach(({ p, idx, entry }) => {
+    const reason = String(entry.restoreRequest?.reason || "").trim();
+    const gKey = `${p.slotId}||${reason}`;
+    let grp = restoreReqGroupMap.get(gKey);
+    if (!grp) {
+      grp = { key: gKey, p, reason, items: [] };
+      restoreReqGroupMap.set(gKey, grp);
+      restoreReqGroups.push(grp);
+    }
+    grp.items.push({ idx, entry });
+  });
   const restoreAlertBar = pendingRestoreReqs.length && !gmUi.inspectSlotId ? `<div class="box gm-unlock-alert">
     <div class="gm-unlock-alert-head"><b>⏳ Item Restore Requests (${pendingRestoreReqs.length})</b></div>
-    ${pendingRestoreReqs.map(({ p, idx, entry }) => `<div class="gm-unlock-alert-row">
-      <div class="grow small"><b>${esc(p.st.name || "Unnamed")}</b>${p.slot.playerLabel ? ` <span class="muted">(${esc(p.slot.playerLabel)})</span>` : ""} · <b>${esc(entry.name)}</b>: “${esc(entry.restoreRequest.reason || "")}”</div>
-      <div class="gm-unlock-req-ctl">
-        ${btn("gmApproveRestoreGear", "✓ Approve & Restore", `${p.slotId}|${idx}`, "sm primary")}
-        ${btn("gmDenyRestoreGear", "✕ Deny", `${p.slotId}|${idx}`, "sm")}
-      </div>
-    </div>`).join("")}
+    ${restoreReqGroups.map((grp) => {
+      const { p, reason, items } = grp;
+      if (items.length === 1) {
+        const { idx, entry } = items[0];
+        return `<div class="gm-unlock-alert-row">
+          <div class="grow small"><b>${esc(p.st.name || "Unnamed")}</b>${p.slot.playerLabel ? ` <span class="muted">(${esc(p.slot.playerLabel)})</span>` : ""} · <b>${esc(entry.name)}</b>: “${esc(reason)}”</div>
+          <div class="gm-unlock-req-ctl">
+            ${btn("gmApproveRestoreGear", "✓ Approve & Restore", `${p.slotId}|${idx}`, "sm primary")}
+            ${btn("gmDenyRestoreGear", "✕ Deny", `${p.slotId}|${idx}`, "sm")}
+          </div>
+        </div>`;
+      }
+      const selIdxs = items.filter(({ idx }) => !gmUi.gmRestoreExclude?.[`${p.slotId}|${idx}`]).map(({ idx }) => idx);
+      const batchArg = `${p.slotId}|${selIdxs.join(",")}`;
+      const pillsHtml = items.map(({ idx, entry }) => {
+        const k = `${p.slotId}|${idx}`;
+        const on = !gmUi.gmRestoreExclude?.[k];
+        const tip = entry.gmReason ? `Removed: ${entry.gmReason}` : entry.name;
+        return `<label class="gm-restore-pill${on ? " on" : ""}" title="${esc(tip)}">
+          <input type="checkbox" data-act="gmToggleRestoreReqItem" data-arg="${esc(k)}"${on ? " checked" : ""}>
+          <span>${esc(entry.name)}</span>
+        </label>`;
+      }).join("");
+      return `<div class="gm-unlock-alert-row is-batch">
+        <div class="gm-restore-batch-head small"><b>${esc(p.st.name || "Unnamed")}</b>${p.slot.playerLabel ? ` <span class="muted">(${esc(p.slot.playerLabel)})</span>` : ""} · “${esc(reason)}”</div>
+        <div class="gm-restore-batch-body">
+          <div class="gm-restore-pills">${pillsHtml}</div>
+          <div class="gm-unlock-req-ctl">
+            ${btn("gmApproveRestoreBatch", `✓ Approve Selected (${selIdxs.length})`, batchArg, "sm primary", selIdxs.length === 0)}
+            ${btn("gmDenyRestoreBatch", "✕ Deny Selected", batchArg, "sm", selIdxs.length === 0)}
+          </div>
+        </div>
+      </div>`;
+    }).join("")}
   </div>` : "";
   const topBar = `<div class="gm-topbar box">
     <div class="gm-subtabs">
@@ -4974,28 +5103,65 @@ const ACTIONS = {
       return;
     }
     restoreDiscardedGear(S, +i);
+    shopFilter.restoreSel = {};
   },
-  requestDiscardedRestore: (i) => {
+  toggleDiscardRestoreSel: (i) => {
     const idx = +i;
-    const entry = (S.discardedLog || [])[idx];
-    if (!entry || !entry.removedByGm) return;
-    const reason = String((shopFilter.restoreReasons && shopFilter.restoreReasons[idx]) || "").trim().slice(0, 200);
+    const eligible = eligibleGmDiscardIndices(S);
+    if (!eligible.includes(idx)) return;
+    shopFilter.restoreSel = shopFilter.restoreSel || {};
+    shopFilter.restoreSel[idx] = !isDiscardRestoreSelected(idx, eligible);
+  },
+  selectAllDiscardRestore: () => {
+    const eligible = eligibleGmDiscardIndices(S);
+    if (!eligible.length) return;
+    const allSel = eligible.every((idx) => isDiscardRestoreSelected(idx, eligible));
+    shopFilter.restoreSel = {};
+    eligible.forEach((idx) => { shopFilter.restoreSel[idx] = !allSel; });
+  },
+  selectDiscardRestoreGroup: (reason) => {
+    const target = String(reason || "").trim();
+    const eligible = eligibleGmDiscardIndices(S);
+    const grp = eligible.filter((idx) => String(S.discardedLog?.[idx]?.gmReason || "").trim() === target);
+    if (!grp.length) return;
+    shopFilter.restoreSel = shopFilter.restoreSel || {};
+    const allGrpSel = grp.every((idx) => isDiscardRestoreSelected(idx, eligible));
+    grp.forEach((idx) => { shopFilter.restoreSel[idx] = !allGrpSel; });
+  },
+  requestDiscardedRestore: (optIdx) => {
+    const log = S.discardedLog || [];
+    const hasSingleArg = optIdx !== undefined && optIdx !== "" && Number.isFinite(+optIdx);
+    const targets = hasSingleArg
+      ? [+optIdx].filter((idx) => log[idx] && log[idx].removedByGm && log[idx].restoreRequest?.status !== "pending")
+      : selectedDiscardRestoreIndices(S);
+    if (!targets.length) {
+      showToast("Tick at least one GM-removed item first.", "error");
+      return;
+    }
+    const reason = String(shopFilter.restoreReason || "").trim().slice(0, 200);
     if (!reason) {
       showToast("Enter a short reason for your GM before requesting restore.", "error");
       setTimeout(() => {
-        const el = document.querySelector(`[data-discard-req="${idx}"]`);
+        const el = document.querySelector(`[data-discard-req="batch"]`);
         if (el && el.focus) el.focus();
       }, 10);
       return;
     }
-    entry.restoreRequest = { status: "pending", reason, at: Date.now() };
-    if (shopFilter.restoreReasons) delete shopFilter.restoreReasons[idx];
+    const now = Date.now();
+    targets.forEach((idx) => {
+      log[idx].restoreRequest = { status: "pending", reason, at: now };
+    });
+    shopFilter.restoreSel = {};
+    shopFilter.restoreReason = "";
     save();
     if (isSignedIn() && typeof pushSingleUserChar === "function") {
       const cid = rosterActiveId();
       if (cid) pushSingleUserChar(cid);
     }
-    showToast(`Restore request sent to your GM for "${entry.name}".`, "ok");
+    const msg = targets.length === 1
+      ? `Restore request sent to your GM for "${log[targets[0]].name}".`
+      : `Restore request sent to your GM for ${targets.length} items.`;
+    showToast(msg, "ok");
   },
   cancelDiscardedRestore: (i) => {
     const idx = +i;
@@ -5008,6 +5174,22 @@ const ACTIONS = {
       if (cid) pushSingleUserChar(cid);
     }
     showToast("Restore request cancelled.", "info");
+  },
+  cancelAllDiscardedRestores: () => {
+    let count = 0;
+    (S.discardedLog || []).forEach((e) => {
+      if (e && e.removedByGm && e.restoreRequest?.status === "pending") {
+        delete e.restoreRequest;
+        count += 1;
+      }
+    });
+    if (!count) return;
+    save();
+    if (isSignedIn() && typeof pushSingleUserChar === "function") {
+      const cid = rosterActiveId();
+      if (cid) pushSingleUserChar(cid);
+    }
+    showToast(`Cancelled ${count} pending restore request${count === 1 ? "" : "s"}.`, "info");
   },
   addCustomItem: () => {
     const name = (S._customName || "").trim();
@@ -5964,51 +6146,101 @@ const ACTIONS = {
       render();
     });
   },
-  gmApproveRestoreGear: (arg) => {
-    const [slotId, idxStr] = String(arg || "").split("|");
-    const idx = +idxStr;
+  gmToggleRestoreReqItem: (k) => {
+    if (!k) return;
+    gmUi.gmRestoreExclude = gmUi.gmRestoreExclude || {};
+    if (gmUi.gmRestoreExclude[k]) delete gmUi.gmRestoreExclude[k];
+    else gmUi.gmRestoreExclude[k] = true;
+  },
+  gmToggleCardRestoreItem: (k) => {
+    if (!k) return;
+    gmUi.gmCardRestoreSel = gmUi.gmCardRestoreSel || {};
+    if (gmUi.gmCardRestoreSel[k]) delete gmUi.gmCardRestoreSel[k];
+    else gmUi.gmCardRestoreSel[k] = true;
+  },
+  gmSelectAllCardRestore: (slotId) => {
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st) return;
+    const idxs = [];
+    (row.st.discardedLog || []).forEach((e, idx) => { if (e && e.removedByGm) idxs.push(idx); });
+    if (!idxs.length) return;
+    gmUi.gmCardRestoreSel = gmUi.gmCardRestoreSel || {};
+    const allSel = idxs.every((idx) => !!gmUi.gmCardRestoreSel[`${slotId}|${idx}`]);
+    idxs.forEach((idx) => {
+      const k = `${slotId}|${idx}`;
+      if (allSel) delete gmUi.gmCardRestoreSel[k];
+      else gmUi.gmCardRestoreSel[k] = true;
+    });
+  },
+  gmApproveRestoreBatch: (arg) => {
+    const [slotId, idxListStr] = String(arg || "").split("|");
     const row = gmPartyRows().find((r) => r.slotId === slotId);
     if (!row || !row.st || !row.charId) return;
+    const rawIdxs = String(idxListStr || "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => +s).filter((n) => Number.isInteger(n) && n >= 0);
+    const uniqueDesc = [...new Set(rawIdxs)].sort((a, b) => b - a);
+    if (!uniqueDesc.length) return;
     const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
-    const entry = (st.discardedLog || [])[idx];
-    if (!entry) return;
-    const itemName = entry.name || "item";
-    restoreDiscardedGear(st, idx);
+    const restoredNames = [];
+    uniqueDesc.forEach((idx) => {
+      const entry = (st.discardedLog || [])[idx];
+      if (!entry) return;
+      restoredNames.push(entry.name || "item");
+      restoreDiscardedGear(st, idx);
+    });
+    if (!restoredNames.length) return;
     migrateState(st);
     gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
-      showToast(`Restored "${itemName}" to ${st.name || "Character"}.`, "ok");
+      clearGmRestoreSelectionForSlot(slotId);
+      const label = restoredNames.length === 1 ? `"${restoredNames[0]}"` : `${restoredNames.length} items`;
+      showToast(`Restored ${label} to ${st.name || "Character"}.`, "ok");
       render();
     }).catch((err) => {
-      showToast(`Failed to restore item: ${err.message || err}`, "error");
+      showToast(`Failed to restore items: ${err.message || err}`, "error");
       render();
     });
   },
-  gmDenyRestoreGear: (arg) => {
-    const [slotId, idxStr] = String(arg || "").split("|");
-    const idx = +idxStr;
+  gmDenyRestoreBatch: (arg) => {
+    const [slotId, idxListStr] = String(arg || "").split("|");
     const row = gmPartyRows().find((r) => r.slotId === slotId);
     if (!row || !row.st || !row.charId) return;
-    const denyReason = prompt("Optional reason for declining this restore request:", "");
+    const rawIdxs = String(idxListStr || "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => +s).filter((n) => Number.isInteger(n) && n >= 0);
+    const uniqueIdxs = [...new Set(rawIdxs)];
+    if (!uniqueIdxs.length) return;
+    const msg = uniqueIdxs.length === 1
+      ? "Optional reason for declining this restore request:"
+      : `Optional reason for declining ${uniqueIdxs.length} restore requests:`;
+    const denyReason = prompt(msg, "");
     if (denyReason === null) return;
     const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
-    const entry = (st.discardedLog || [])[idx];
-    if (!entry) return;
-    const prev = entry.restoreRequest || {};
-    entry.restoreRequest = {
-      status: "denied",
-      reason: prev.reason || "",
-      at: prev.at || Date.now(),
-      deniedReason: String(denyReason || "").trim().slice(0, 200),
-      deniedAt: Date.now(),
-    };
+    const cleanDeny = String(denyReason || "").trim().slice(0, 200);
+    const now = Date.now();
+    const deniedNames = [];
+    uniqueIdxs.forEach((idx) => {
+      const entry = (st.discardedLog || [])[idx];
+      if (!entry) return;
+      const prev = entry.restoreRequest || {};
+      entry.restoreRequest = {
+        status: "denied",
+        reason: prev.reason || "",
+        at: prev.at || now,
+        deniedReason: cleanDeny,
+        deniedAt: now,
+      };
+      deniedNames.push(entry.name || "item");
+    });
+    if (!deniedNames.length) return;
     gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
-      showToast(`Declined restore request for "${entry.name}".`, "info");
+      clearGmRestoreSelectionForSlot(slotId);
+      const label = deniedNames.length === 1 ? `"${deniedNames[0]}"` : `${deniedNames.length} items`;
+      showToast(`Declined restore request for ${label}.`, "info");
       render();
     }).catch((err) => {
       showToast(`Failed to decline restore: ${err.message || err}`, "error");
       render();
     });
   },
+  gmApproveRestoreGear: (arg) => { ACTIONS.gmApproveRestoreBatch(arg); },
+  gmDenyRestoreGear: (arg) => { ACTIONS.gmDenyRestoreBatch(arg); },
   playerRequestUnlock: () => {
     const reason = (setupLockUi.reason || "").trim();
     if (!reason) { showToast("Enter a short reason for your GM first.", "error"); return; }
@@ -6294,8 +6526,7 @@ document.addEventListener("toggle", (ev) => {
 document.addEventListener("input", (ev) => {
   const el = ev.target;
   if (el.dataset.discardReq !== undefined) {
-    shopFilter.restoreReasons = shopFilter.restoreReasons || {};
-    shopFilter.restoreReasons[el.dataset.discardReq] = el.value;
+    shopFilter.restoreReason = el.value;
     return;
   }
   if (el.dataset.itemNote !== undefined) {
