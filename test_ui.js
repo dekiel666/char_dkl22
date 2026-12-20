@@ -939,6 +939,180 @@ if (!isMainThread) {
         Object.entries(drop1Res).forEach(([k, v]) => {
           if (!v) failures.push(`drop1-p0: failed check ${k}`);
         });
+
+        // Drop 2 (P1-1..P1-4, P3-4, P3-5) E2E regression tests
+        const drop2Res = await w.eval(`(() => {
+          // --- P1-1: Duplicate talents grouped with ×2 on desktop and mobile sheet ---
+          appRole = "player";
+          S = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Gunther", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            careerTalent: "Strong Back", careerTalentEntry: "Strong Back",
+            boughtTalents: ["Strong Back"],
+          }));
+          step = "sheet";
+          sheetUi.mobileTab = "all";
+          render();
+          const deskCards = [...document.querySelectorAll(".sheet .talent-card")].filter((el) => el.textContent.includes("Strong Back"));
+          const mobCards = [...document.querySelectorAll(".sheet-mobile .m-tal")].filter((el) => el.textContent.includes("Strong Back"));
+          const p11DesktopMobileGroupedTalents = deskCards.length === 1 && deskCards[0].textContent.includes("×2")
+            && mobCards.length === 1 && mobCards[0].textContent.includes("×2");
+
+          // --- P1-2: Armour career/bonus trappings keep Armour category & Enc while Carried, and show in Armour table when Worn ---
+          S = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", careerMode: "first", name: "Otto", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            l2Trappings: ["Breastplate", "Helmet"],
+            trappingChoice: { 2: "Hand Weapon" },
+          }));
+          const invBefore = inventoryItems(S);
+          const lbIt = invBefore.find((x) => x.name === "Leather Breastplate");
+          const bpIt = invBefore.find((x) => x.name === "Breastplate");
+          const hmIt = invBefore.find((x) => x.name === "Helmet");
+          const carriedAreArmour = !!lbIt && !!bpIt && !!hmIt
+            && trappingCategory(S, lbIt) === "Armour" && itemEnc(lbIt) === 1
+            && trappingCategory(S, bpIt) === "Armour" && itemEnc(bpIt) === 3
+            && trappingCategory(S, hmIt) === "Armour" && itemEnc(hmIt) === 2;
+          S.itemLoc = { [lbIt.key]: "Worn", [bpIt.key]: "Worn", [hmIt.key]: "Worn" };
+          const armRows = armourByLocation(S).rows;
+          const wornInArmourTable = armRows.some((r) => r.name === "Leather Breastplate" && parseInt(r.ap, 10) === 1)
+            && armRows.some((r) => r.name === "Breastplate" && parseInt(r.ap, 10) === 2)
+            && armRows.some((r) => r.name === "Helmet" && parseInt(r.ap, 10) === 2);
+          const p12ArmourBonusTrapping = carriedAreArmour && wornInArmourTable;
+
+          // --- P1-3: Soldier Melee (Any One) excludes already-listed Melee (Basic) and blocks duplicate entry ---
+          step = "skills";
+          render();
+          const rcSol = resolvedCareerSkills(S);
+          const anyMelee = rcSol.find((r) => r.entry.includes("Melee (Any"));
+          const meleeInput = anyMelee && document.querySelector('input[data-bind="careerSkillChoice.' + anyMelee.index + '"]');
+          const dlId = meleeInput?.getAttribute("list");
+          const dlOpts = dlId ? [...document.querySelectorAll("#" + dlId + " option")].map((o) => o.value) : [];
+          const datalistExcludesBasic = !!meleeInput && dlOpts.length > 0 && !dlOpts.includes("Basic");
+          if (meleeInput) {
+            meleeInput.value = "Basic";
+            applyBind(meleeInput);
+          }
+          const manualDuplicateBlocked = !!anyMelee && !S.careerSkillChoice[anyMelee.index];
+          const p13NoDuplicateCareerSkill = datalistExcludesBasic && manualDuplicateBlocked;
+
+          // --- P1-4: Starting Human Wizard with Petty Magic sees Second Sight as muted hint, not error ---
+          S = migrateState(Object.assign(newState(), {
+            species: "human", career: "Wizard", name: "Alaric", charMethod: "P",
+            points: { WS: 10, BS: 10, S: 10, T: 10, I: 10, Ag: 10, Dex: 10, Int: 10, WP: 10, Fel: 10 },
+            careerTalent: "Petty Magic", careerTalentEntry: "Petty Magic",
+            careerAdv: { "Language (Magick)": 1, "Channelling (Aqshy)": 1 },
+            careerSkillChoice: { 0: "Channelling (Aqshy)" },
+          }));
+          step = "magic";
+          render();
+          const magicIssues = issues(S, "magic");
+          const ssLi = [...document.querySelectorAll(".req li")].find((li) => li.textContent.includes("Second Sight"));
+          const p14SecondSightHintAtCreation = !magicIssues.some((m) => m.includes("Second Sight"))
+            && !!ssLi && ssLi.classList.contains("muted") && !ssLi.classList.contains("warn");
+
+          // --- P3-4: Setup lock deferred until Step 7 (background / ambition) ---
+          S = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Hans", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            speciesSkills: [
+              { opt: "Cool", name: "Cool" }, { opt: "Evaluate", name: "Evaluate" },
+              { opt: "Gossip", name: "Gossip" }, { opt: "Leadership", name: "Leadership" },
+              { opt: "Melee (Basic)", name: "Melee (Basic)" },
+            ],
+            speciesTalentChoice: {},
+            randomTalents: [
+              { roll: 1, name: "Acute Sense (Sight)", base: "Acute Sense (Sight)" },
+              { roll: 2, name: "Coolheaded", base: "Coolheaded" },
+              { roll: 3, name: "Marksman", base: "Marksman" },
+              { roll: 4, name: "Sharp", base: "Sharp" },
+            ],
+            dooming: { roll: 1, text: "Doom of the North" },
+            careerSkillChoice: { 7: "Melee (Cavalry)", 9: "Ranged (Bow)" },
+            careerAdv: { "Melee (Basic)": 2, Dodge: 2, Endurance: 2, Perception: 2 },
+            careerTalent: "Strong Back", careerTalentEntry: "Strong Back",
+            trappingChoice: { 2: "Hand Weapon" },
+            wealth: { pennies: 480, text: "2 GC" },
+            ambition: "",
+          }));
+          const unlockedBeforeStep7 = !isCharSetupComplete(S);
+          S.ambition = "Become Captain";
+          const lockedAfterStep7 = isCharSetupComplete(S);
+          const p34LockDeferredUntilStep7 = unlockedBeforeStep7 && lockedAfterStep7;
+
+          // --- P3-5: All 8 copy & label fixes ---
+          // (a) No "GM GM:" in XP audit log
+          S.xp = { total: 100, log: [{ label: "GM: Survived ambush", award: 100, cost: 0, source: "gm", ts: Date.now() }] };
+          step = "advance";
+          render();
+          const noDoubleGmPlayer = !document.getElementById("main").textContent.includes("GM: Survived ambush")
+            && document.getElementById("main").textContent.includes("Survived ambush");
+          // (b) Player drawer says "Joined Campaigns"
+          syncState.drawerOpen = true;
+          renderVaultDrawerIntoDom();
+          const drawerSaysJoined = document.getElementById("vaultDrawer").textContent.includes("Joined Campaigns (")
+            && !document.getElementById("vaultDrawer").textContent.includes("GM Campaigns (");
+          syncState.drawerOpen = false;
+          // (e) Step 4 says "D · 100-point buy"
+          step = "chars";
+          S.rollsA = [10, 10, 10, 10, 10, 10, 10, 10, 10, 10];
+          render();
+          const step4SaysD = document.getElementById("main").textContent.includes("D · 100-point buy")
+            && !document.getElementById("main").textContent.includes("C · 100-point buy");
+          // (f) Magic optional says "continue to Personality"
+          step = "magic";
+          render();
+          const magicSaysPersonality = document.getElementById("main").textContent.includes("continue to Personality");
+          // (g) Step 6 Rat Catcher heading includes Career + Level 1 title
+          S.career = "Rat Catcher";
+          step = "talents";
+          render();
+          const ratCatcherHeadingOk = document.getElementById("main").textContent.includes("Rat Catcher — Rat Hunter (Level 1)");
+          // (c) & (d) GM Overview uses Mute/Unmute, GM XP has no "GM GM:", GM Campaigns has no "syncing…."
+          saveAuthSession({ uid: "gm1", email: "gm@test.com", displayName: "GM", idToken: "tok", refreshToken: "ref", expiresAt: Date.now() + 3600000 });
+          saveGmCampaigns([{
+            id: "cmp_copy0001", name: "Copy Test", gmUid: "gm1", gmUids: ["gm1"], gmName: "GM",
+            inviteCode: "WFRP-COPY-1111", memberUids: ["p1"], order: ["p1:char_copy1234"],
+            createdAt: 1000, updatedAt: Date.now(),
+            party: [{ slotId: "p1:char_copy1234", uid: "p1", memberUid: "p1", playerLabel: "P1", charId: "char_copy1234", selectedCharId: "char_copy1234", status: "synced", chars: [{ id: "char_copy1234", name: "Hans", data: JSON.stringify(S) }] }],
+            secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_copy0001");
+          appRole = "gm";
+          gmHubState.verified = true;
+          gmHubState.status = "syncing";
+          gmUi.showSwitcher = true;
+          render();
+          const noSyncingPeriod = document.getElementById("main").textContent.includes("syncing…")
+            && !document.getElementById("main").textContent.includes("syncing….");
+          gmHubState.status = "synced";
+          gmUi.showSwitcher = false;
+          gmUi.tab = "overview";
+          render();
+          const muteBtnOk = [...document.querySelectorAll(".gm-tal-hide-btn")].some((b) => b.textContent === "Mute")
+            && ![...document.querySelectorAll(".gm-tal-hide-btn")].some((b) => b.textContent === "Hide");
+          gmUi.tab = "xp";
+          render();
+          const noDoubleGmInGmXp = !document.getElementById("main").textContent.includes("GM GM:");
+          // (h) Second Sight spelling
+          const secondSightFixed = !/percieve/i.test(findTalent("Second Sight")?.desc || "");
+
+          const p35CopyAndLabels = noDoubleGmPlayer && drawerSaysJoined && step4SaysD
+            && magicSaysPersonality && ratCatcherHeadingOk && noSyncingPeriod
+            && muteBtnOk && noDoubleGmInGmXp && secondSightFixed;
+
+          return {
+            p11DesktopMobileGroupedTalents,
+            p12ArmourBonusTrapping,
+            p13NoDuplicateCareerSkill,
+            p14SecondSightHintAtCreation,
+            p34LockDeferredUntilStep7,
+            p35CopyAndLabels,
+          };
+        })()`);
+        Object.entries(drop2Res).forEach(([k, v]) => {
+          if (!v) failures.push(`drop2: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

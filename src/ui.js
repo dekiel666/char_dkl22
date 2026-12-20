@@ -2,7 +2,7 @@
    PETTY_XP, TALENT_XP, ADVANCE_CAREER_XP, CHANGE_CAREER_XP, DEITIES, BLESSINGS_BY_CULT, COLOUR_LORES, OTHER_LORES,
    CHAOS_LORES, BACKGROUND_QUESTIONS, CONDITIONS, CRIT_LOCATIONS, newState, rnd, rollDice, d100, bonus, skillBase, skillSpec, findSkill, findTalent,
    findCareer, speciesCareers, parseChoice, isResolved, speciesFromRoll, careerFromRoll, rollUniqueCareer, randomTalentFromRoll, doomingFromRoll, baseChars,
-   charBonusLimit, manualCharRollsValid, characteristicRollPool, creationTalents, allTalents, talentCount, hasTalent, talentStackLimit, canAddCreationTalent, creationTalentDuplicateIssues,
+   charBonusLimit, manualCharRollsValid, characteristicRollPool, creationTalents, allTalents, groupTalentsByName, talentCount, hasTalent, talentStackLimit, canAddCreationTalent, creationTalentDuplicateIssues,
    resolvedCareerSkills, creationSkillAdv,
    isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parseAmount, parseCoinsInput, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
@@ -371,7 +371,7 @@ const CREATION_STEPS = new Set(["species", "appearance", "career", "chars", "ski
 const LOCKABLE_SETUP_STEPS = new Set(["species", "appearance", "career", "chars", "skills", "talents", "magic"]);
 function isCharSetupComplete(st) {
   if (!st) return false;
-  return ["species", "appearance", "career", "chars", "skills", "talents", "magic"].every((k) => issues(st, k).length === 0);
+  return ["species", "appearance", "career", "chars", "skills", "talents", "magic", "background"].every((k) => issues(st, k).length === 0);
 }
 function effectiveSetupLock(st, campaignInfo) {
   if (!campaignInfo || !campaignInfo.campaignId) {
@@ -536,22 +536,30 @@ function talentLabel(name) {
 function choiceWidget(entry, path, opts = {}) {
   const ch = parseChoice(entry);
   const val = getPath(S, path);
+  const exclude = opts.exclude instanceof Set ? opts.exclude : null;
   if (ch.fixed) return esc(ch.fixed);
   if (ch.options) {
-    const inner = ch.options.map((o) => {
-      const sub = parseChoice(o);
-      return opt(o, sub.any ? `${o} …` : o, val === o || (sub.any && val && skillBase(val) === sub.any));
-    }).join("");
+    const inner = ch.options
+      .filter((o) => !exclude || !exclude.has(o) || val === o)
+      .map((o) => {
+        const sub = parseChoice(o);
+        return opt(o, sub.any ? `${o} …` : o, val === o || (sub.any && val && skillBase(val) === sub.any));
+      }).join("");
     const sel = `<select data-bind="${path}" data-rerender ${opts.disabled ? "disabled" : ""}>${opt("", `Choose: ${entry}`, !val)}${inner}</select>`;
     const chosenSub = val && parseChoice(val).any ? parseChoice(val) : null;
-    return chosenSub ? sel + " " + anyInput(chosenSub, path, null) : sel;
+    return chosenSub ? sel + " " + anyInput(chosenSub, path, null, opts) : sel;
   }
-  return anyInput(ch, path, val);
+  return anyInput(ch, path, val, opts);
 }
-function anyInput(ch, path, val) {
-  const id = `dl-${ch.any.replace(/\W/g, "")}`;
+function anyInput(ch, path, val, opts = {}) {
+  const exclude = opts.exclude instanceof Set ? opts.exclude : null;
   const cur = val && skillBase(val) === ch.any && isResolved(val) ? skillSpec(val) || "" : "";
-  const list = ch.specs.length ? `<datalist id="${id}">${ch.specs.map((s) => opt(s)).join("")}</datalist>` : "";
+  const specs = exclude
+    ? ch.specs.filter((s) => s === cur || !exclude.has(`${ch.any} (${s})`))
+    : ch.specs;
+  const suffix = exclude && exclude.size ? `-${String(path || "").replace(/\W/g, "")}` : "";
+  const id = `dl-${ch.any.replace(/\W/g, "")}${suffix}`;
+  const list = specs.length ? `<datalist id="${id}">${specs.map((s) => opt(s)).join("")}</datalist>` : "";
   return `<span class="any">${esc(ch.any)} (<input class="spec" list="${id}" placeholder="choose…" value="${esc(cur)}"
     data-bind="${path}" data-wrap="${esc(ch.any)}" data-rerender>)${list}</span>`;
 }
@@ -608,7 +616,10 @@ function issues(st, key) {
   if (key === "magic") {
     const M = magicProfile(st, D);
     if (!M.isCaster && !M.isPriest) return out;
-    if (M.isCaster) M.casterReq.forEach(([l, ok]) => !ok && out.push(`Spellcaster missing: ${l}.`));
+    const creationSecondSightHint = hasTalent(st, "Petty Magic") && (st.xp?.total || 0) === 0 && !(st.boughtTalents || []).length;
+    if (M.isCaster) M.casterReq.forEach(([l, ok]) => {
+      if (!ok && !(creationSecondSightHint && l === "Second Sight talent")) out.push(`Spellcaster missing: ${l}.`);
+    });
     if (M.isPriest) M.priestReq.forEach(([l, ok]) => !ok && out.push(`Priest missing: ${l}.`));
     if ((M.hasBless || M.hasInvoke) && !M.deity) out.push("Choose your deity.");
   }
@@ -794,13 +805,13 @@ function viewChars() {
       ${btn("confirmManualChars", "Use these values", "", "primary")}</div>` : "";
     return `<h1>4. Characteristics ${pg(38)}</h1><div class="box">
       <p>Roll 2d10 for each Characteristic in order. You can then keep them (A, +6 Career points, counts for Fickle Fate),
-      rearrange them (B, +3 Career points), or roll a new set / use 100-point buy (C, no bonus).</p>
+      rearrange them (B, +3 Career points), roll a new set (C), or use 100-point buy (D, no bonus).</p>
       ${btn("rollChars", "Roll 2d10 × 10", "", "primary")} ${manualToggle}
       ${manualBlock}</div>`;
   }
   const m = S.charMethod;
   const methods = [
-    ["A", "A · Keep in order (+6)"], ["B", "B · Rearrange (+3)"], ["C", "C · Roll new set & assign"], ["P", "C · 100-point buy"],
+    ["A", "A · Keep in order (+6)"], ["B", "B · Rearrange (+3)"], ["C", "C · Roll new set & assign"], ["P", "D · 100-point buy"],
   ].map(([k, l]) => btn("charMethod", l, k, m === k ? "primary" : "")).join(" ");
   const methodsBar = `<div class="methods">${methods}</div>`;
   const rolls = m === "C" ? S.rollsC : S.rollsA;
@@ -923,23 +934,36 @@ function viewSkills() {
     const picked = S.speciesSkills.find((s) => s.opt === opt0);
     const idx = S.speciesSkills.indexOf(picked);
     const ch = parseChoice(opt0);
-    const control = picked && !ch.fixed ? choiceWidget(opt0, `speciesSkills.${idx}.name`) : esc(opt0);
+    const otherSpSkills = new Set(S.speciesSkills.filter((s, j) => j !== idx && s?.name).map((s) => s.name));
+    const control = picked && !ch.fixed ? choiceWidget(opt0, `speciesSkills.${idx}.name`, { exclude: otherSpSkills }) : esc(opt0);
     return `<tr><td><input type="checkbox" data-act="toggleSpeciesSkill" data-arg="${i}" ${picked ? "checked" : ""}
       ${!picked && S.speciesSkills.length >= 5 ? "disabled" : ""}></td><td>${control}</td><td>${picked && picked.name ? val(picked.name) ?? "" : ""}</td></tr>`;
   }).join("");
   const rc = resolvedCareerSkills(S);
   const used = Object.values(S.careerAdv).reduce((a, b) => a + b, 0);
   const speciesAdv = (n) => S.speciesSkills.filter((s) => s.name === n).length;
-  const careerRows = rc.map((s) => {
+  const seenCareerNames = new Set();
+  const careerRows = rc.filter((s) => {
+    if (!s.name || !parseChoice(s.entry).fixed) return true;
+    if (seenCareerNames.has(s.name)) return false;
+    seenCareerNames.add(s.name);
+    return true;
+  }).filter((s) => {
+    if (!s.name || parseChoice(s.entry).fixed) return true;
+    if (seenCareerNames.has(s.name)) return false;
+    seenCareerNames.add(s.name);
+    return true;
+  }).map((s) => {
     const n = s.name;
     const a = n ? S.careerAdv[n] || 0 : 0;
     const cap = n ? 3 - speciesAdv(n) : 0;
     const info = n ? findSkill(n) : null;
+    const otherCareerNames = new Set(rc.filter((o) => o.index !== s.index && o.name).map((o) => o.name));
     const pips = [1, 2, 3].map((pip) => {
       const canSet = n && isResolved(n) && pip <= cap && (pip <= a || used + (pip - a) <= 8);
       return `<button type="button" class="sk-pip${a >= pip ? " on" : ""}" data-act="setCareerAdv" data-arg="${esc(n || "")}|${pip}"${canSet ? "" : " disabled"} aria-label="${esc(n || "Skill")} ${pip} advances"></button>`;
     }).join("");
-    return `<tr><td>${choiceWidget(s.entry, `careerSkillChoice.${s.index}`)}</td>
+    return `<tr><td>${choiceWidget(s.entry, `careerSkillChoice.${s.index}`, { exclude: otherCareerNames })}</td>
       <td>${info ? info.char : ""}${info && info.advanced ? " <span class='tag'>adv</span>" : ""}</td>
       <td><div class="sk-adv-ctl"><span class="sk-pips">${pips}</span><span class="pm-ctl">${btn("careerAdv", "−", `${n}|-1`, "sm", !n || a <= 0)}<b class="pm-val tabular-nums">${a}</b>${btn("careerAdv", "+", `${n}|1`, "sm", !n || !isResolved(n) || a >= cap || used >= 8)}</span></div></td>
       <td class="sk-roll">${n && isResolved(n) ? `<b>${val(n) ?? ""}</b>` : ""}</td></tr>`;
@@ -1017,10 +1041,11 @@ function viewTalents() {
   }).join("");
   const D = derive(S);
   const lvl = c.levels[0];
+  const careerTalentHeading = lvl.title && lvl.title !== c.name ? `${c.name} — ${lvl.title} (Level 1)` : `${c.name} (Level 1)`;
   return `<h1>6. Talents, Trappings, and Final Details ${pg(39)}</h1>
     <div class="cols">
       ${section("talents.talents", "Talents", `<h3>Species Talents</h3><ul class="tal-card-list">${spTal}</ul>${rnd}${doom}
-        <h3>Career Talent — choose 1 from ${esc(lvl.title)}</h3><ul class="tal-card-list">${careerTal}</ul>`)}
+        <h3>Career Talent — choose 1 from ${esc(careerTalentHeading)}</h3><ul class="tal-card-list">${careerTal}</ul>`)}
       ${section("talents.trappings", "Trappings, Wealth &amp; Final details", `<h3>Starting Trappings</h3>
         ${trap ? `<ul>${trap}</ul>` : ""}
         <ul class="small">${startingTrappings(S).map((t) => `<li>${esc(t.name)} <span class="muted">— ${esc(t.source)}</span></li>`).join("")}</ul>
@@ -1039,15 +1064,22 @@ function viewTalents() {
 function viewMagic() {
   const D = derive(S);
   const M = magicProfile(S, D);
-  const req = (list) => `<ul class="req">${list.map(([l, ok]) => `<li class="${ok ? "ok" : "warn"}">${ok ? "✔" : "✘"} ${esc(l)}</li>`).join("")}</ul>`;
+  const creationSecondSightHint = hasTalent(S, "Petty Magic") && (S.xp?.total || 0) === 0 && !(S.boughtTalents || []).length;
+  const casterReqDisplay = M.casterReq.map(([l, ok]) => {
+    if (!ok && creationSecondSightHint && l === "Second Sight talent") {
+      return ["Second Sight talent — typically bought with XP on Advancement (you only pick 1 Career Talent at creation)", false, true];
+    }
+    return [l, ok, false];
+  });
+  const req = (list) => `<ul class="req">${list.map(([l, ok, hint]) => `<li class="${ok ? "ok" : (hint ? "muted" : "warn")}">${ok ? "✔" : (hint ? "ⓘ" : "✘")} ${esc(l)}</li>`).join("")}</ul>`;
   if (!M.isCaster && !M.isPriest) {
     return `<h1>Magic & Prayers ${pg(40)} <span class="tag">optional</span></h1>
-      <div class="box"><p>Your Character has no magical or divine Talents yet. You can <b>skip this step</b> and continue to Gear Shop.</p>
+      <div class="box"><p>Your Character has no magical or divine Talents yet. You can <b>skip this step</b> and continue to Personality.</p>
       <p class="small muted">If you pursue magic later, a starting spellcaster typically needs Second Sight, Language (Magick), Channelling, and Petty Magic.
       A priest needs Bless (Deity) and the Pray Skill — often bought on the Advancement tab.</p>
       <details class="optional-checklists">
         <summary>Reference checklists (optional)</summary>
-        <h3>Spellcaster checklist</h3>${req(M.casterReq)}
+        <h3>Spellcaster checklist</h3>${req(casterReqDisplay)}
         <h3>Priest checklist</h3>${req(M.priestReq)}
       </details></div>`;
   }
@@ -1066,8 +1098,8 @@ function viewMagic() {
         <div class="magic-meta-pills">${pills}</div>
         ${sp.desc ? `<div class="small muted spell-desc">${esc(sp.desc)}</div>` : ""}</label>`;
     }).join("")}</div>`;
-    const casterOk = M.casterReq.every(([, ok]) => ok);
-    html += section("magic.caster", "Spellcaster checklist", req(M.casterReq), { count: casterOk ? "✔" : "", mobileOpen: !casterOk });
+    const casterOk = casterReqDisplay.every(([, ok, hint]) => ok || hint);
+    html += section("magic.caster", "Spellcaster checklist", req(casterReqDisplay), { count: casterOk ? "✔" : "", mobileOpen: !casterOk });
     if (hasTalent(S, "Petty Magic")) html += section("magic.petty", `Petty Spells — choose ${wpb} (Willpower Bonus) ${pg(240)}`, spellList("Petty", wpb, petty.length), { count: `${petty.length}/${wpb}` });
     if (loreSlots) {
       const lores = M.arcane && skillBase(M.arcane.name) === "Chaos Magic" ? CHAOS_LORES : Object.keys(COLOUR_LORES).concat(OTHER_LORES);
@@ -1892,7 +1924,9 @@ function armourByLocation(st = S) {
     if (!ap && it.kind !== "custom") return;
     if (!armourVisibleOnSheet(st, it, g)) return;
     const note = itemNoteOf(st, it.key).trim();
-    rows.push(note ? { ...g, note } : g);
+    const row = Object.assign({}, g, { name: it.name || g.name });
+    if (note) row.note = note;
+    rows.push(row);
     if (isShieldGear(g)) shieldAp = Math.max(shieldAp, ap);
     else if (ap) (g.locations || "").split(/,\s*/).forEach((l) => { if (locs[l] != null) locs[l] += ap; });
   });
@@ -1935,11 +1969,13 @@ function skillColumns(list, ncol) {
   return Array.from({ length: ncol }, (_, i) => list.slice(i * per, (i + 1) * per)).filter((col) => col.length);
 }
 function talentsSheetBlock(talents) {
-  if (!talents.length) return `<p class="small muted">—</p>`;
-  return `<div class="sheet-talents-desc">${talents.map((t) => {
+  const grouped = groupTalentsByName(talents);
+  if (!grouped.length) return `<p class="small muted">—</p>`;
+  return `<div class="sheet-talents-desc">${grouped.map((t) => {
     const info = findTalent(t.name);
     const desc = talentDisplayDesc(t.name, S);
-    return `<div class="talent-card"><div class="talent-head"><b>${esc(t.name)}</b>${info?.page ? `<span class="talent-pg">${info.page}</span>` : ""}</div>
+    const rank = t.count > 1 ? ` <span class="tag tal-rank-tag">×${t.count}</span>` : "";
+    return `<div class="talent-card"><div class="talent-head"><b>${esc(t.name)}</b>${rank}${info?.page ? `<span class="talent-pg">${info.page}</span>` : ""}</div>
       ${desc ? `<p class="talent-desc small">${esc(desc)}</p>` : ""}</div>`;
   }).join("")}</div>`;
 }
@@ -2016,10 +2052,12 @@ function sheetMobile(D, { readonly = false } = {}) {
   </div>`;
   const skills = `${skillFilterBar}<div class="m-sk m-sk-head"><span>Skill</span><span class="n">Char</span><span class="n">Adv</span><span class="t">Total</span></div>
     ${basic.map(skRow).join("")}${advanced.length ? `<div class="m-sub">Advanced</div>${advanced.map(skRow).join("")}` : ""}${!basic.length && !advanced.length ? `<p class="small muted" style="padding:8px 4px;margin:0">No skills match "${esc(sheetUi.skillQ)}".</p>` : ""}`;
-  const talents = D.talents.length ? D.talents.map((t) => {
+  const groupedTalents = groupTalentsByName(D.talents);
+  const talents = groupedTalents.length ? groupedTalents.map((t) => {
     const info = findTalent(t.name);
     const desc = talentDisplayDesc(t.name, S);
-    return `<details class="m-tal"><summary><b>${esc(t.name)}</b>${pg(info?.page)}</summary>${desc ? `<p class="small">${esc(desc)}</p>` : ""}</details>`;
+    const rank = t.count > 1 ? ` <span class="tag tal-rank-tag">×${t.count}</span>` : "";
+    return `<details class="m-tal"><summary><b>${esc(t.name)}</b>${rank}${pg(info?.page)}</summary>${desc ? `<p class="small">${esc(desc)}</p>` : ""}</details>`;
   }).join("") : `<p class="small muted">No talents yet.</p>`;
   const weapons = sheetWeapons(D);
   const weaponHtml = weapons.length ? weapons.map(({ g, total: t, skill, quals, note }) => `<div class="m-card"><div class="m-card-top"><b>${esc(g.name)}</b><span class="m-dmg">${g.damage ? `${esc(g.damage)} · ${esc(t)}` : "—"}</span></div>
@@ -2113,7 +2151,7 @@ function sheetMobile(D, { readonly = false } = {}) {
     ${mTabBar}
     ${showSec("combat") ? `${mSecForce("weapons", "Weapons", weaponHtml, String(weapons.length))}${mSecForce("armour", "Armour", armourHtml)}${magic ? mSecForce("magic", "Spells & Prayers", magic) : ""}` : ""}
     ${showSec("skills") ? mSecForce("skills", "Skills", skills, "bold = career") : ""}
-    ${showSec("talents") ? mSecForce("talents", "Talents", talents, String(D.talents.length)) : ""}
+    ${showSec("talents") ? mSecForce("talents", "Talents", talents, String(groupedTalents.length)) : ""}
     ${showSec("gear") ? mSecForce("trappings", "Trappings & Encumbrance", trappings, `${total}/${D.enc} Enc`) : ""}
     ${showSec("story") ? `${mSecForce("ambitions", "Ambitions", amb)}${mSecForce("career", "Career Path", path)}${bg ? mSecForce("background", "Background", bg) : ""}${S.characterNotes ? mSecForce("notes", "Character Notes", `<p class="small sheet-notes">${esc(S.characterNotes)}</p>`) : ""}${S.notes ? mSecForce("bgnotes", "Background Notes", `<p class="small">${esc(S.notes)}</p>`) : ""}` : ""}
   </div>`;
@@ -2372,10 +2410,11 @@ function xpLogTables() {
         </div></td></tr>`;
       }
       const isGm = e.source === "gm";
+      const dispLabel = isGm ? String(e.label || "").replace(/^GM:\s*/i, "") : (e.label || "");
       const ctl = isGm
         ? `<span class="tag gm-src-tag">GM</span>`
         : `<span class="xp-row-ctl">${btn("editPlayerXpStart", "✎", String(idx), "sm")} ${btn("deletePlayerXpAward", "×", String(idx), "sm")}</span>`;
-      return row(`<td>${esc(e.label)}</td><td class="xp-gain tabular-nums">+${esc(Math.trunc(+e.award || 0))}</td><td class="xp-act-cell">${ctl}</td>`);
+      return row(`<td>${esc(dispLabel)}</td><td class="xp-gain tabular-nums">+${esc(Math.trunc(+e.award || 0))}</td><td class="xp-act-cell">${ctl}</td>`);
     }).join("")
     : empty3;
   const usedRows = used.length
@@ -2673,7 +2712,7 @@ function viewGmLock() {
     <div class="gm-lock-card gm-cmp-gate">
       <div class="role-sigil">${ico("shield", "xl")}</div>
       <h1>Your GM Campaigns</h1>
-      <p class="small muted">Signed in as <b>${esc(user.displayName || user.email)}</b> · ${gmHubState.status === "syncing" ? "syncing…" : gmHubState.status === "error" ? `error: ${esc(gmHubState.error)}` : gmHubState.lastSync ? `synced ${esc(fmtShortTime(gmHubState.lastSync))}` : "private to your account"}.</p>
+      <p class="small muted">Signed in as <b>${esc(user.displayName || user.email)}</b> · ${gmHubState.status === "syncing" ? "syncing…" : gmHubState.status === "error" ? `error: ${esc(gmHubState.error)}` : gmHubState.lastSync ? `synced ${esc(fmtShortTime(gmHubState.lastSync))}` : "private to your account"}</p>
       <div class="gm-lock-actions" style="margin-bottom:10px">
         ${btn("gmRefreshCampaigns", "↻ Refresh", "", "sm")}
         ${btn("authSignOut", "Sign Out", "", "sm")}
@@ -2730,7 +2769,7 @@ async function awardXpToGmSlots(slotIds, amount, note) {
   const amt = parsed.value;
   if (amt > 1000 && !confirm(`Award +${amt} XP? That is a large amount — continue?`)) return 0;
   const cleanNote = String(note || "").trim();
-  const label = cleanNote ? `GM: ${cleanNote}` : "GM Award";
+  const label = cleanNote || "GM Award";
   const ts = Date.now();
   const rows = gmPartyRows().filter((r) => slotIds.includes(r.slotId) && r.st && r.charId);
   let updated = 0;
@@ -2932,7 +2971,7 @@ function renderGmOverviewCard(p) {
     const desc = talentDisplayDesc(t.name, st);
     const rank = t.count > 1 ? ` <b>×${t.count}</b>` : "";
     const arg = `${encodeURIComponent(secretKey)}|${encodeURIComponent(t.name)}`;
-    const togBtn = `<button type="button" class="btn sm gm-tal-hide-btn" data-act="gmToggleHideTalent" data-arg="${arg}" title="${isHidden ? "Show in main Talents list" : "Hide from main Talents list"}">${isHidden ? "Show" : "Hide"}</button>`;
+    const togBtn = `<button type="button" class="btn sm gm-tal-hide-btn" data-act="gmToggleHideTalent" data-arg="${arg}" title="${isHidden ? "Restore to GM summary list" : "Mute from GM summary list"}">${isHidden ? "Unmute" : "Mute"}</button>`;
     if (!desc) return `<div class="gm-tal-item gm-tal-plain"><span class="gm-tal-name">${esc(t.name)}${rank}</span>${togBtn}</div>`;
     return `<details class="gm-tal-item">
       <summary><span class="gm-tal-name">${esc(t.name)}${rank}</span>${info?.page ? `<span class="gm-tal-pg">p.${info.page}</span>` : ""}${togBtn}</summary>
@@ -2941,12 +2980,12 @@ function renderGmOverviewCard(p) {
   };
   const talItems = visibleTals.map((t) => renderTalItem(t, false)).join("");
   const talentsHtml = !visibleTals.length
-    ? `<span class="small muted">${talents.length ? "All talents are hidden below." : "No talents yet."}</span>`
+    ? `<span class="small muted">${talents.length ? "All talents are muted below." : "No talents yet."}</span>`
     : visibleTals.length > 6
       ? `<details class="gm-tal-details"><summary class="small">Show all ${visibleTals.length} talents</summary><div class="gm-tal-list">${talItems}</div></details>`
       : `<div class="gm-tal-list">${talItems}</div>`;
   const hiddenTalentsHtml = hiddenTals.length
-    ? `<details class="gm-tal-hidden-box"><summary class="small">Talents (Hidden) (${hiddenTals.length})</summary><div class="gm-tal-list">${hiddenTals.map((t) => renderTalItem(t, true)).join("")}</div></details>`
+    ? `<details class="gm-tal-hidden-box"><summary class="small">Talents (Muted) (${hiddenTals.length})</summary><div class="gm-tal-list">${hiddenTals.map((t) => renderTalItem(t, true)).join("")}</div></details>`
     : "";
   const multiCharPick = (slot.chars || []).length > 1
     ? `<div class="gm-vault-pick small"><span class="muted">Vault char:</span> <select data-act-change="gmPickVaultChar" data-arg="${esc(slotId)}">${slot.chars.map((c) => opt(c.id, `${c.name || "(Unnamed)"}${c.career ? ` — ${c.career}` : ""}`, c.id === p.charId)).join("")}</select></div>`
@@ -3127,13 +3166,14 @@ function renderGmXpCard(p) {
         </div></td></tr>`;
       }
       const srcTag = e.source === "gm" ? `<span class="tag gm-src-tag">GM</span> ` : "";
+      const dispLabel = e.source === "gm" ? String(e.label || "").replace(/^GM:\s*/i, "") : (e.label || "");
       const when = e.ts ? ` <span class="muted">${esc(fmtShortTime(e.ts))}</span>` : "";
       const act = isAward
         ? `<span class="xp-row-ctl">${btn("gmEditXpStart", "✎", `${slotId}|${idx}`, "sm")} ${btn("gmDeleteXpAward", "×", `${slotId}|${idx}`, "sm")}</span>`
         : "";
       const valCls = e.type === "setup" ? "muted" : (isAward ? "xp-gain" : "xp-spend");
       const valTxt = e.type === "setup" ? "🔒" : (isAward ? `+${esc(awardNum)}` : `−${esc(costNum)}`);
-      return `<tr><td>${srcTag}${esc(e.label || "")}${when}</td><td class="${valCls} tabular-nums">${valTxt}</td><td class="xp-act-cell">${act}</td></tr>`;
+      return `<tr><td>${srcTag}${esc(dispLabel)}${when}</td><td class="${valCls} tabular-nums">${valTxt}</td><td class="xp-act-cell">${act}</td></tr>`;
     }).join("")
     : `<tr><td colspan="3" class="muted">No XP activity yet.</td></tr>`;
   const single = gmUi.singleXpInputs[slotId] || { amt: "", note: "" };
@@ -3957,7 +3997,7 @@ function renderVaultDrawer() {
         </div>
       </div>
       <div class="vault-code-box">
-        <div class="gm-sec-lbl">GM Campaigns (${joined.length})</div>
+        <div class="gm-sec-lbl">Joined Campaigns (${joined.length})</div>
         ${joinedHtml}
         ${pendingJoinsHtml}
         <div class="vault-connect-stack" style="margin-top:8px">
@@ -7013,6 +7053,24 @@ function applyBind(el) {
   if (bind === "careerTalent" || /^randomTalents\.\d+\.name$/.test(bind)) {
     if (v && !canAddCreationTalent(S, v, bind === "careerTalent" ? { skipCareer: true } : { skipRandomIndex: +bind.split(".")[1] })) {
       alert(`You cannot take ${skillBase(v)} again — only stackable Talents (e.g. Strong Back) may be taken twice at creation.`);
+      render();
+      return;
+    }
+  }
+  if (/^careerSkillChoice\.(\d+)$/.test(bind) && v) {
+    const idx = +bind.split(".")[1];
+    const dup = resolvedCareerSkills(S).some((s) => s.index !== idx && s.name === v);
+    if (dup) {
+      showToast(`"${v}" is already listed in your Career Skills — choose a different specialisation.`, "error");
+      render();
+      return;
+    }
+  }
+  if (/^speciesSkills\.(\d+)\.name$/.test(bind) && v) {
+    const idx = +bind.split(".")[1];
+    const dup = (S.speciesSkills || []).some((s, j) => j !== idx && s?.name === v);
+    if (dup) {
+      showToast(`"${v}" is already selected in your Species Skills — choose a different specialisation.`, "error");
       render();
       return;
     }

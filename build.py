@@ -35,7 +35,7 @@ EXCELJS = ROOT / "node_modules" / "exceljs" / "dist" / "exceljs.min.js"
 
 
 def fix_known_data_issues(data):
-    """Repair known extraction / brand-scrub artifacts in DATA."""
+    """Repair known extraction / brand-scrub artifacts and typos in DATA."""
     for t in data.get("gear", []):
         col0 = (t.get("cols") or [""])[0]
         for r in t.get("rows", []):
@@ -43,6 +43,9 @@ def fix_known_data_issues(data):
             cleaned = re.sub(r"^\(2H\)\s*", "", raw).rstrip("*").strip()
             if not cleaned and r.get("group") == "TWO-HANDED" and r.get("Price") == "4 GC":
                 r[col0] = "(2H)War Hammer"
+    for t in data.get("talents", []):
+        if isinstance(t.get("desc"), str) and "percieve" in t["desc"]:
+            t["desc"] = t["desc"].replace("percieve", "perceive")
     return data
 
 

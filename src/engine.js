@@ -194,6 +194,20 @@ function creationTalents(st) {
 function allTalents(st) {
   return creationTalents(st).concat(st.boughtTalents.map((name) => ({ name, source: "XP" })));
 }
+function groupTalentsByName(talents) {
+  const map = new Map();
+  (talents || []).forEach((t) => {
+    if (!t || !t.name) return;
+    const prev = map.get(t.name);
+    if (prev) {
+      prev.count += 1;
+      if (t.source && !prev.sources.includes(t.source)) prev.sources.push(t.source);
+    } else {
+      map.set(t.name, { name: t.name, count: 1, sources: t.source ? [t.source] : [] });
+    }
+  });
+  return [...map.values()];
+}
 const talentCount = (st, base) => allTalents(st).filter((t) => skillBase(t.name) === base).length;
 const hasTalent = (st, base) => talentCount(st, base) > 0;
 
@@ -411,16 +425,36 @@ function gearIndex() {
   }
   return GEAR_INDEX;
 }
+const GEAR_ALIASES = {
+  "leather breastplate": "Leather Jerkin",
+  helmet: "Helm",
+  "leather skullcap": "Leather Coif",
+  "sleeved mail shirt": "Mail Coat",
+  "plate armour": "Breastplate",
+  "2 sets of clothing": "Clothing",
+  "sturdy boots and cloak": "Cloak",
+  "tattered robes": "Robes",
+  "hooded cloak": "Cloak",
+  "warm coat": "Coat",
+  "feinkopf lantern": "Feinkopf Lamp",
+};
 function findGear(name, tableTitle) {
-  const n = name.toLowerCase().replace(/\s*\(.*\)$/, "").trim();
+  const raw = String(name || "").trim();
+  if (!raw) return undefined;
+  const n = raw.toLowerCase().replace(/\s*\(.*\)$/, "").trim();
   const idx = tableTitle ? gearIndex().filter((g) => g.table === tableTitle) : gearIndex();
-  const inner = (name.match(/\(([^)]+)\)\s*$/) || [])[1];
+  const alias = GEAR_ALIASES[raw.toLowerCase()] || GEAR_ALIASES[n];
+  if (alias) {
+    const aliasHit = idx.find((g) => g.name.toLowerCase() === alias.toLowerCase());
+    if (aliasHit) return aliasHit;
+  }
+  const inner = (raw.match(/\(([^)]+)\)\s*$/) || [])[1];
   const lower = (g) => g.name.toLowerCase();
   const comma = inner ? `${n}, ${inner.toLowerCase()}` : null;
   const stripped = n.replace(/^(\d+d?\d*|a|an|\d+ sets of)\s+/, "").replace(/s$/, "");
   const prefix = idx.filter((g) => n.startsWith(lower(g)) && /^[\s,]|^$/.test(n.slice(lower(g).length)))
     .sort((a, b) => b.name.length - a.name.length)[0];
-  return idx.find((g) => lower(g) === name.toLowerCase())
+  return idx.find((g) => lower(g) === raw.toLowerCase())
     || idx.find((g) => lower(g) === n)
     || (comma && idx.find((g) => lower(g) === comma))
     || idx.find((g) => lower(g).replace(/\s*\(.*\)$/, "") === n)

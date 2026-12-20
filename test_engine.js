@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "ut
 const dataJson = html.match(/const DATA = (.*?);<\/script>/s)[1];
 const ctx = { console, Math, JSON };
 vm.createContext(ctx);
-vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent};`, ctx);
+vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, groupTalentsByName, trappingCategory, gearForArmourSheet, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent};`, ctx);
 const A = ctx.api;
 let fails = 0;
 const check = (cond, msg) => { if (!cond) { fails++; console.log("FAIL", msg); } };
@@ -112,6 +112,24 @@ const invMag = A.invalidMagicItems(wizSt);
 check(invMag.spells.length === 3, `expected 3 invalid petty spells after leaving Wizard, got ${invMag.spells.length}`);
 A.pruneInvalidMagic(wizSt);
 check(wizSt.spells.length === 0, "pruneInvalidMagic removes all invalid petty spells");
+
+// P1-1: groupTalentsByName
+const groupedT = A.groupTalentsByName([
+  { name: "Strong Back", source: "Career" },
+  { name: "Hardy", source: "Species" },
+  { name: "Strong Back", source: "XP" },
+]);
+check(groupedT.length === 2 && groupedT[0].name === "Strong Back" && groupedT[0].count === 2 && groupedT[1].count === 1, "groupTalentsByName merges duplicate talents with rank count");
+
+// P1-2: Armour bonus/career trapping aliases resolve to ARMOUR
+for (const armName of ["Breastplate", "Leather Breastplate", "Helmet", "Leather Skullcap", "Sleeved Mail Shirt", "Plate Armour"]) {
+  const g = A.findGear(armName);
+  check(g && g.table === "ARMOUR" && parseInt(g.ap, 10) > 0, `expected '${armName}' -> ARMOUR with AP, got ${g ? g.name + "[" + g.table + "]" : "null"}`);
+}
+
+// P3-5h: Second Sight spelling fix
+const ssTal = A.findTalent("Second Sight");
+check(ssTal && !/percieve/i.test(ssTal.desc) && /perceive/i.test(ssTal.desc), "Second Sight desc typo fixed");
 
 // Security & state migration checks
 check(!A.isSafePortraitDataUrl('data:image/png;base64," onerror="alert(1)'), "rejects attribute-injection portrait");
