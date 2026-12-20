@@ -1127,3 +1127,30 @@ function pruneInvalidMagic(st) {
   if (inv.clearDeity) st.deity = null;
   return inv;
 }
+
+/** Roll a WFRP 5e d100 test against `target` and return SL, success, crit, and fumble info. */
+function rollD100Test(label, target, forcedRoll = null) {
+  const t = Math.trunc(+target || 0);
+  const roll = forcedRoll != null ? Math.max(1, Math.min(100, Math.trunc(+forcedRoll || 1))) : d100();
+  const sl = Math.floor(t / 10) - Math.floor(roll / 10);
+  const autoPass = roll <= 5;
+  const autoFail = roll >= 96;
+  const success = autoPass || (!autoFail && roll <= t);
+  const isDouble = roll === 100 || (roll >= 11 && roll <= 99 && roll % 11 === 0);
+  const crit = success && isDouble;
+  const fumble = !success && isDouble;
+  const slText = sl >= 0 ? `+${sl} SL` : `${sl} SL`;
+  const verdict = crit ? "Critical!" : fumble ? "Fumble!" : success ? "Success" : "Failure";
+  return {
+    label: String(label || "Test"),
+    target: t,
+    roll,
+    sl,
+    slText,
+    success,
+    crit,
+    fumble,
+    verdict,
+    ts: Date.now(),
+  };
+}

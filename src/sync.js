@@ -2244,6 +2244,7 @@ async function pushGmSecretsToCloud(cmp) {
       hiddenTalents: cmp.hiddenTalents || {},
       corruptionData: cmp.corruptionData || {},
       gearData: cmp.gearData || {},
+      combatTracker: cmp.combatTracker || { round: 1, turnIdx: 0, npcs: [] },
     });
     const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(cmp.id)}/gmSecrets/state?key=${FIREBASE_API_KEY}`;
     const res = await authFetch(url, {
@@ -2280,11 +2281,29 @@ function scheduleGmSecretsPush(campaignId) {
   gmSecretPushTimers[campaignId] = t;
 }
 
+function sanitizeCombatTracker(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const round = Math.max(1, Math.trunc(+r.round || 1));
+  const turnIdx = Math.max(0, Math.trunc(+r.turnIdx || 0));
+  const npcs = Array.isArray(r.npcs) ? r.npcs.filter((n) => n && typeof n === "object" && n.id && n.name).map((n) => ({
+    id: String(n.id),
+    name: String(n.name).slice(0, 80),
+    init: Math.max(0, Math.min(200, Math.trunc(+n.init || 0))),
+    maxW: Math.max(1, Math.min(999, Math.trunc(+n.maxW || 1))),
+    curW: Math.max(0, Math.min(Math.max(1, Math.min(999, Math.trunc(+n.maxW || 1))), Math.trunc(n.curW == null ? (+n.maxW || 1) : +n.curW))),
+    tb: Math.max(0, Math.min(50, Math.trunc(+n.tb || 0))),
+    note: String(n.note || "").slice(0, 140),
+    conds: n.conds && typeof n.conds === "object" ? Object.assign({}, n.conds) : {},
+  })) : [];
+  return { round, turnIdx, npcs };
+}
+
 async function fetchGmSecrets(campaignId) {
+  const empty = () => ({ secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {}, combatTracker: sanitizeCombatTracker(null) });
   try {
     const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/gmSecrets/state?key=${FIREBASE_API_KEY}`;
     const res = await authFetch(url);
-    if (!res.ok) return { secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {} };
+    if (!res.ok) return empty();
     const doc = await res.json();
     const parsed = JSON.parse(doc?.fields?.data?.stringValue || "{}");
     return {
@@ -2292,9 +2311,10 @@ async function fetchGmSecrets(campaignId) {
       hiddenTalents: parsed.hiddenTalents && typeof parsed.hiddenTalents === "object" ? parsed.hiddenTalents : {},
       corruptionData: parsed.corruptionData && typeof parsed.corruptionData === "object" ? parsed.corruptionData : {},
       gearData: parsed.gearData && typeof parsed.gearData === "object" ? parsed.gearData : {},
+      combatTracker: sanitizeCombatTracker(parsed.combatTracker),
     };
   } catch {
-    return { secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {} };
+    return empty();
   }
 }
 
@@ -2444,6 +2464,7 @@ async function syncGmCampaignsFromCloud() {
         hiddenTalents: sec.hiddenTalents,
         corruptionData: sec.corruptionData,
         gearData: sec.gearData,
+        combatTracker: sec.combatTracker,
       }));
     }
     nextList.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
@@ -2515,6 +2536,7 @@ async function createGmCampaign(name, gmName = "") {
     hiddenTalents: {},
     corruptionData: {},
     gearData: {},
+    combatTracker: sanitizeCombatTracker(null),
   };
 
   // 1. Create /campaigns/{id}
@@ -2751,6 +2773,17 @@ function updateGmGearRecord(charKey, mutator) {
     }
   });
 }
+function getGmCombatTracker() {
+  const cmp = getActiveGmCampaign();
+  return sanitizeCombatTracker(cmp?.combatTracker);
+}
+function updateGmCombatTracker(mutator) {
+  updateActiveGmCampaign((cmp) => {
+    const cur = sanitizeCombatTracker(cmp.combatTracker);
+    mutator(cur);
+    cmp.combatTracker = sanitizeCombatTracker(cur);
+  });
+}
 
 /* ---------- GM Party Members Management ---------- */
 function loadGmParty() {
@@ -2806,6 +2839,7 @@ async function gmSyncAllVaults() {
       c.hiddenTalents = sec.hiddenTalents;
       c.corruptionData = sec.corruptionData;
       c.gearData = sec.gearData;
+      c.combatTracker = sec.combatTracker;
     }, { syncSecrets: false });
     gmHubState.status = "synced";
     gmHubState.lastSync = Date.now();

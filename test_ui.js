@@ -1340,6 +1340,179 @@ if (!isMainThread) {
         Object.entries(drop4Res).forEach(([k, v]) => {
           if (!v) failures.push(`drop4: failed check ${k}`);
         });
+
+        // Drop 5 (P3-14, P3-15) & Final Regression Checklist
+        const drop5Res = await probe.w.eval(`(async () => {
+          const origFetch = window.fetch;
+          const origConfirm = window.confirm;
+          window.confirm = () => true;
+
+          // --- P3-14: Interactive sheet d100 roller & readonly guard ---
+          appRole = "player";
+          step = "sheet";
+          saveRoster({ activeId: null, chars: {} });
+          S = rosterCreateNew(migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "RollerHero", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+          })));
+          rollHistory.length = 0;
+          render();
+          const chTile = document.querySelector(".sheet .sheet-ch.is-rollable");
+          if (chTile) chTile.click();
+          const skRow = document.querySelector(".sheet table.sk-compact tr.is-rollable");
+          if (skRow) skRow.click();
+          const barAfterRoll = document.querySelector(".roll-result-bar");
+          const rolledTwo = rollHistory.length === 2 && !!barAfterRoll && barAfterRoll.textContent.includes("SL");
+          const clrBtn = document.querySelector('[data-act="clearRollLog"]');
+          if (clrBtn) clrBtn.click();
+          const clearedOk = rollHistory.length === 0 && !document.querySelector(".roll-result-bar");
+          const roHtml = viewSheet({ readonly: true });
+          const readonlyClean = !roHtml.includes('data-act="rollTest"') && !roHtml.includes("is-rollable");
+          const p314SheetRollerAndReadonly = !!chTile && !!skRow && rolledTwo && clearedOk && readonlyClean;
+
+          // --- P3-15: GM Combat Round/Turn tracker, NPCs & Direct PC Condition Toggles ---
+          let patchedChar = null;
+          window.fetch = async (url, opts) => {
+            if (opts && opts.method === "PATCH" && String(url).includes("/characters/")) {
+              const body = JSON.parse(opts.body || "{}");
+              const raw = body.fields?.data?.stringValue;
+              if (raw) patchedChar = JSON.parse(raw);
+            }
+            return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+          };
+          saveAuthSession({ uid: "gm5", email: "gm5@test.com", displayName: "GM5", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          const pcHero = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Hans", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+          }));
+          const slotId = "p5:char_p5000001";
+          saveGmCampaigns([{
+            id: "cmp_d5000001", name: "Drop5Cmp", gmUid: "gm5", gmUids: ["gm5"], gmName: "GM5",
+            inviteCode: "WFRP-DRP5-0001", memberUids: ["p5"], order: [slotId],
+            createdAt: 1000, updatedAt: Date.now(),
+            party: [{ slotId, uid: "p5", memberUid: "p5", playerLabel: "P5", charId: "char_p5000001", selectedCharId: "char_p5000001", status: "synced", chars: [{ id: "char_p5000001", name: "Hans", data: JSON.stringify(pcHero) }] }],
+            secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+            combatTracker: { round: 1, turnIdx: 0, npcs: [] },
+          }]);
+          setActiveGmCampaignId("cmp_d5000001");
+          gmHubState.verified = true;
+          gmHubState.status = "synced";
+          appRole = "gm";
+          gmUi.showSwitcher = false;
+          gmUi.tab = "combat";
+          render();
+          const hasRoundBar = !!document.querySelector(".gm-round-bar") && document.querySelector(".gm-round-pill")?.textContent?.includes("Round 1");
+          gmUi.npcDraft = { name: "Skaven Clanrat", init: "45", wounds: "10", tb: "3", note: "Rusty spear" };
+          ACTIONS.gmNpcAdd();
+          render();
+          const tr1 = getGmCombatTracker();
+          const ord1 = gmCombatTurnOrder();
+          const npc = tr1.npcs[0];
+          const npcAddedAndFirst = !!npc && ord1.length === 2 && ord1[0].kind === "npc" && ord1[0].name === "Skaven Clanrat";
+          ACTIONS.gmCombatTurn("1");
+          ACTIONS.gmCombatTurn("1");
+          const trWrap = getGmCombatTracker();
+          const wrappedToRound2 = trWrap.round === 2 && trWrap.turnIdx === 0;
+          ACTIONS.gmCombatTurn("-1");
+          const trPrev = getGmCombatTracker();
+          const prevBackOk = trPrev.round === 1 && trPrev.turnIdx === 1;
+          ACTIONS.gmCombatReset();
+          const trReset = getGmCombatTracker();
+          const resetOk = trReset.round === 1 && trReset.turnIdx === 0;
+          ACTIONS.gmNpcHp(npc.id + "|-10");
+          ACTIONS.gmNpcCond(npc.id + "|Bleeding");
+          const npcDamagedAndCond = getGmCombatTracker().npcs[0]?.curW === 0 && getGmCombatTracker().npcs[0]?.conds?.Bleeding === 1;
+          ACTIONS.gmNpcClearDead();
+          const npcCleared = getGmCombatTracker().npcs.length === 0;
+          // Direct PC condition toggle + stack + decrement
+          ACTIONS.gmCombatCond(slotId + "|Bleeding");
+          await new Promise((r) => setTimeout(r, 20));
+          const condAdded = patchedChar?.conditions?.Bleeding === 1;
+          ACTIONS.gmCombatCond(slotId + "|Bleeding|1");
+          await new Promise((r) => setTimeout(r, 20));
+          const condStacked = patchedChar?.conditions?.Bleeding === 2;
+          ACTIONS.gmCombatCond(slotId + "|Bleeding|-1");
+          await new Promise((r) => setTimeout(r, 20));
+          const condDecr = patchedChar?.conditions?.Bleeding === 1;
+          const p315GmCombatTrackerAndConds = hasRoundBar && npcAddedAndFirst && wrappedToRound2 && prevBackOk && resetOk && npcDamagedAndCond && npcCleared && condAdded && condStacked && condDecr;
+
+          // --- Regression Checklist: Polish diacritics & emoji round-trip ---
+          const plTxt = "Zażółć gęślą jaźń ⚔️🛡️";
+          const plHero = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: plTxt, charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            appearance: { age: "24", height: "180 cm", eyes: "Brown", hair: "Black", desc: plTxt },
+            ambition: plTxt,
+            characterNotes: plTxt,
+            customItems: [{ name: plTxt, enc: 1, category: "trap" }],
+            xp: { total: 100, log: [{ label: plTxt, award: 100 }] },
+            moneyAdded: [{ pennies: 12, note: plTxt }],
+          }));
+          const plParsed = validateCharacterJson(JSON.stringify(plHero));
+          appRole = "player"; step = "sheet"; S = plParsed.state; render();
+          const regPolishAndEmojiRoundTrip = plParsed.ok
+            && plParsed.state.name === plTxt
+            && plParsed.state.characterNotes === plTxt
+            && plParsed.state.customItems[0].name === plTxt
+            && document.getElementById("main").textContent.includes(plTxt);
+
+          // --- Regression Checklist: XSS escaping across user inputs ---
+          const xss = "<b>xss</b><script>window.__xssFired=1</script>";
+          delete window.__xssFired;
+          const xssHero = migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: xss, charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            appearance: { age: "24", height: "180 cm", eyes: "Brown", hair: "Black", desc: xss },
+            criticals: [xss],
+            customItems: [{ name: xss, enc: 1, category: "trap" }],
+            characterNotes: xss,
+            xp: { total: 50, log: [{ label: xss, award: 50 }] },
+            moneyAdded: [{ pennies: 12, note: xss }],
+          }));
+          S = xssHero;
+          let xssInjected = false;
+          for (const stp of ["sheet", "xp", "gear"]) {
+            appRole = "player"; step = stp; render();
+            const main = document.getElementById("main");
+            if (main.querySelector("script")) xssInjected = true;
+            if ([...main.querySelectorAll("b")].some((b) => b.textContent === "xss")) xssInjected = true;
+          }
+          // Check GM combat view with XSS in campaign name & NPC name
+          const cmps = loadGmCampaigns();
+          cmps[0].name = xss;
+          cmps[0].combatTracker = { round: 1, turnIdx: 0, npcs: [{ id: "npc_xss1", name: xss, init: 40, maxW: 10, curW: 10, tb: 3, note: xss, conds: {} }] };
+          saveGmCampaigns(cmps);
+          appRole = "gm"; gmUi.showSwitcher = false; gmUi.tab = "combat"; render();
+          const gmMain = document.getElementById("main");
+          if (gmMain.querySelector("script")) xssInjected = true;
+          if ([...gmMain.querySelectorAll("b")].some((b) => b.textContent === "xss")) xssInjected = true;
+          const regXssEscapingEverywhere = !xssInjected && !window.__xssFired;
+
+          // --- Regression Checklist: Legacy saved character JSON compatibility ---
+          const legacyJson = JSON.stringify({
+            version: 1, species: "human", career: "Soldier", name: "OldGuard",
+            charMethod: "P",
+            points: { WS: 10, BS: 10, S: 10, T: 10, I: 10, Ag: 10, Dex: 10, Int: 10, WP: 10, Fel: 10 },
+          });
+          const legacyRes = validateCharacterJson(legacyJson);
+          appRole = "player"; step = "sheet"; S = legacyRes.state; render();
+          const regLegacySaveCompat = legacyRes.ok
+            && legacyRes.state.name === "OldGuard"
+            && document.getElementById("main").textContent.includes("OldGuard");
+
+          window.confirm = origConfirm;
+          window.fetch = origFetch;
+          return {
+            p314SheetRollerAndReadonly,
+            p315GmCombatTrackerAndConds,
+            regPolishAndEmojiRoundTrip,
+            regXssEscapingEverywhere,
+            regLegacySaveCompat,
+          };
+        })()`);
+        Object.entries(drop5Res).forEach(([k, v]) => {
+          if (!v) failures.push(`drop5: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

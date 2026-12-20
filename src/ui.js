@@ -9,12 +9,13 @@
    ownedStorageLocations, containerStorageLabel, migrateState, isSafePortraitDataUrl, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
-   spellsOfLore, findSpell, findMiracle, invalidMagicItems, pruneInvalidMagic, skillMatchesEntry,
+   spellsOfLore, findSpell, findMiracle, invalidMagicItems, pruneInvalidMagic, rollD100Test, skillMatchesEntry,
    syncState, ensureRosterInitialized, rosterEntries, rosterActiveId,
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
    rosterCreateNew, rosterDuplicateById, rosterDeleteById,
    validateCharacterJson, findImportMatch, rosterUpsertImported, getGmSecretDamage, setGmSecretDamage,
    getGmHiddenTalents, toggleGmHiddenTalent, getGmCorruptionRecord, updateGmCorruptionRecord, getGmGearRecord, updateGmGearRecord,
+   getGmCombatTracker, updateGmCombatTracker, randomId,
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, getActiveGmCampaignId, setActiveGmCampaignId, isGmUnlocked,
    createGmCampaign, regenerateGmInviteCode, deleteGmCampaign,
    gmHubState, syncGmCampaignsFromCloud,
@@ -185,7 +186,10 @@ let gmUi = {
   gmRestoreExclude: {},
   gmCardRestoreSel: {},
   moreOpen: false,
+  npcDraft: { name: "", init: "30", wounds: "12", tb: "3", note: "" },
 };
+const rollHistory = [];
+const GM_QUICK_CONDS = ["Bleeding", "Prone", "Stunned", "Fatigued", "Poisoned", "Ablaze", "Blinded", "Entangled", "Surprised", "Unconscious"];
 let advEditXp = null;
 let setupLockUi = { reason: "", busy: false };
 let devUi = {
@@ -2007,10 +2011,36 @@ function armourSilhouette(locs, shieldAp) {
     </svg>
   </figure>`;
 }
-function skillTableCompact(list) {
+function renderRollResultBar() {
+  if (!rollHistory.length) return "";
+  const last = rollHistory[0];
+  const cls = last.crit ? "is-crit" : last.fumble ? "is-fumble" : last.success ? "is-ok" : "is-fail";
+  const prevHtml = rollHistory.length > 1
+    ? `<div class="roll-prev-list small muted">${rollHistory.slice(1).map((r) =>
+        `<span class="tag${r.success ? " gm-src-tag" : ""}">${esc(r.label)} ${r.roll}/${r.target} (${esc(r.slText)})</span>`
+      ).join(" ")}</div>`
+    : "";
+  return `<div class="roll-result-bar ${cls} no-print" role="status" aria-live="polite">
+    <div class="roll-res-main">
+      <span class="roll-res-ico" aria-hidden="true">${ico("dice")}</span>
+      <div class="roll-res-text">
+        <b>${esc(last.label)}</b> <span class="muted small">(${last.target}%)</span>:
+        rolled <b class="tabular-nums roll-num">${last.roll}</b>
+        → <b class="tabular-nums roll-sl">${esc(last.slText)}</b>
+        <span class="tag roll-verdict-tag">${esc(last.verdict)}</span>
+      </div>
+      <button type="button" class="btn sm" data-act="clearRollLog" aria-label="Clear roll log">×</button>
+    </div>
+    ${prevHtml}
+  </div>`;
+}
+function skillTableCompact(list, { readonly = false } = {}) {
   if (!list.length) return "";
-  return `<table class="grid sk sk-compact"><thead><tr><th>Skill</th><th>C</th><th>A</th><th class="sk-roll">#</th></tr></thead><tbody>${list.map((s) =>
-    `<tr class="${s.career ? "career-sk" : ""}"><td>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}${s.career ? ` <span class="sk-star" title="Career skill">★</span>` : ""}</td><td>${s.char}</td><td>${s.adv || ""}</td><td class="sk-roll"><b>${s.value ?? ""}</b></td></tr>`).join("")}</tbody></table>`;
+  return `<table class="grid sk sk-compact"><thead><tr><th>Skill</th><th>C</th><th>A</th><th class="sk-roll">#</th></tr></thead><tbody>${list.map((s) => {
+    const canRoll = !readonly && s.value != null;
+    const rollAttrs = canRoll ? ` data-act="rollTest" data-arg="${encodeURIComponent(s.name)}|${s.value}" role="button" tabindex="0" title="Click to roll ${esc(s.name)} (${s.value}%)"` : "";
+    return `<tr class="${s.career ? "career-sk" : ""}${canRoll ? " is-rollable" : ""}"${rollAttrs}><td>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}${s.career ? ` <span class="sk-star" title="Career skill">★</span>` : ""}</td><td>${s.char}</td><td>${s.adv || ""}</td><td class="sk-roll"><b>${s.value ?? ""}</b></td></tr>`;
+  }).join("")}</tbody></table>`;
 }
 function skillColumns(list, ncol) {
   if (!list.length) return [];
@@ -2072,9 +2102,11 @@ function sheetMobile(D, { readonly = false } = {}) {
     const x = D.chars[ch];
     const sch = c.advance_scheme[ch];
     const parts = [x.initial ?? "", x.adv ? `+${x.adv * 5}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
-    return `<div class="m-ch${sch && sch <= S.careerLevel ? " car" : ""}" title="${esc(CHAR_NAMES[ch])}"><span>${ch}</span><b>${x.current ?? "–"}</b><small>${parts}</small></div>`;
+    const canRoll = !readonly && x.current != null;
+    const rollAttrs = canRoll ? ` data-act="rollTest" data-arg="${encodeURIComponent(CHAR_NAMES[ch])}|${x.current}" role="button" tabindex="0"` : "";
+    return `<div class="m-ch${sch && sch <= S.careerLevel ? " car" : ""}${canRoll ? " is-rollable" : ""}"${rollAttrs} title="${esc(CHAR_NAMES[ch])}${canRoll ? ` — tap to roll d100 (${x.current}%)` : ""}"><span>${ch}</span><b>${x.current ?? "–"}</b><small>${parts}</small></div>`;
   }).join("")}</div>
-  <p class="m-legend small muted">Big number is current; small is initial + advances (+ other). Gold border = career characteristic at this level.</p>`;
+  <p class="m-legend small muted">Tap any Characteristic or Skill to roll d100. Gold border = career characteristic.</p>`;
   const { total, items, containers } = encTotals();
   const stats = `<div class="m-stats">
     <div><span class="lbl">Wounds</span><b>${D.wounds}</b></div>
@@ -2092,7 +2124,11 @@ function sheetMobile(D, { readonly = false } = {}) {
       return true;
     });
   };
-  const skRow = (s) => `<div class="m-sk${s.career ? " car" : ""}"><span>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</span><span class="n">${s.char}</span><span class="n">${s.adv || ""}</span><span class="t">${s.value ?? ""}</span></div>`;
+  const skRow = (s) => {
+    const canRoll = !readonly && s.value != null;
+    const rollAttrs = canRoll ? ` data-act="rollTest" data-arg="${encodeURIComponent(s.name)}|${s.value}" role="button" tabindex="0" title="Tap to roll ${esc(s.name)} (${s.value}%)"` : "";
+    return `<div class="m-sk${s.career ? " car" : ""}${canRoll ? " is-rollable" : ""}"${rollAttrs}><span>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</span><span class="n">${s.char}</span><span class="n">${s.adv || ""}</span><span class="t">${s.value ?? ""}</span></div>`;
+  };
   const basic = filterSkillsList(D.skills.filter((s) => !s.advanced));
   const advanced = filterSkillsList(D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career)));
   const skillFilterBar = `<div class="sheet-sk-filter">
@@ -2196,7 +2232,7 @@ function sheetMobile(D, { readonly = false } = {}) {
     return sec(id, title, body, count);
   };
   return `<div class="sheet-mobile">
-    ${head}${chars}${stats}${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
+    ${head}${chars}${stats}${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}${readonly ? "" : renderRollResultBar()}
     ${mTabBar}
     ${showSec("combat") ? `${mSecForce("weapons", "Weapons", weaponHtml, String(weapons.length))}${mSecForce("armour", "Armour", armourHtml)}${magic ? mSecForce("magic", "Spells & Prayers", magic) : ""}` : ""}
     ${showSec("skills") ? mSecForce("skills", "Skills", skills, "bold = career") : ""}
@@ -2235,7 +2271,9 @@ function viewSheet({ readonly = false } = {}) {
     const inScheme = sch && sch <= S.careerLevel;
     const parts = [x.initial ?? "", x.adv ? `+${x.adv * 5}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
     const schLbl = sch ? (sch === 1 ? "★" : `L${sch}`) : "";
-    return `<div class="sheet-ch${inScheme ? " car" : ""}" title="${esc(CHAR_NAMES[ch])}">
+    const canRoll = !readonly && x.current != null;
+    const rollAttrs = canRoll ? ` data-act="rollTest" data-arg="${encodeURIComponent(CHAR_NAMES[ch])}|${x.current}" role="button" tabindex="0"` : "";
+    return `<div class="sheet-ch${inScheme ? " car" : ""}${canRoll ? " is-rollable" : ""}"${rollAttrs} title="${esc(CHAR_NAMES[ch])}${canRoll ? ` — click to roll d100 (${x.current}%)` : ""}">
       <div class="sheet-ch-top"><span>${ch}</span>${schLbl ? `<em class="lv${sch}">${schLbl}</em>` : ""}</div>
       <b>${x.current ?? "–"}</b>
       <small>${parts || "—"}</small>
@@ -2284,17 +2322,18 @@ function viewSheet({ readonly = false } = {}) {
       <div><span class="lbl">XP</span><span class="xp-line"><span class="${S.xp.total - xpSpent(S) < 0 ? "xp-neg" : ""}">${S.xp.total - xpSpent(S)} avail</span> · ${xpSpent(S)} spent · ${S.xp.total} total</span></div>
     </div>
     ${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
+    ${readonly ? "" : renderRollResultBar()}
     <div class="sheet-sec-head">
-      <h3>Skills <span class="sheet-hint small muted">(★ bold = career)</span></h3>
+      <h3>Skills <span class="sheet-hint small muted">(★ bold = career${readonly ? "" : " · click any skill or characteristic to roll d100"})</span></h3>
       ${readonly ? "" : `<div class="sheet-sk-filter no-print">
         <input type="search" class="sheet-sk-in" data-sheet-sk="q" value="${esc(sheetUi.skillQ)}" placeholder="Filter skills…" aria-label="Filter skills">
         <button type="button" class="chip-btn${sheetUi.trainedOnly ? " active" : ""}" data-act="sheetSkillTrained">${sheetUi.trainedOnly ? "★ Trained / Career" : "All Skills"}</button>
       </div>`}
     </div>
     ${basicSkills.length ? `<h4 class="sheet-skills-sub">Basic</h4>
-    <div class="sheet-skills-cols sheet-skills-basic">${basicCols.map((col) => skillTableCompact(col)).join("")}</div>` : (!advancedSkills.length ? `<p class="small muted">No skills match "${esc(sheetUi.skillQ)}".</p>` : "")}
+    <div class="sheet-skills-cols sheet-skills-basic">${basicCols.map((col) => skillTableCompact(col, { readonly })).join("")}</div>` : (!advancedSkills.length ? `<p class="small muted">No skills match "${esc(sheetUi.skillQ)}".</p>` : "")}
     ${advancedSkills.length ? `<h4 class="sheet-skills-sub">Advanced</h4>
-    <div class="sheet-skills-cols sheet-skills-advanced">${advancedCols.map((col) => skillTableCompact(col)).join("")}</div>` : ""}
+    <div class="sheet-skills-cols sheet-skills-advanced">${advancedCols.map((col) => skillTableCompact(col, { readonly })).join("")}</div>` : ""}
     <h3>Talents</h3>
     ${talentsSheetBlock(D.talents)}
     </section>
@@ -3292,10 +3331,24 @@ function renderGmCombatCard(p) {
   const secCls = secretW <= Math.max(1, Math.floor(maxW * 0.3)) ? " over" : secretW <= Math.floor(maxW * 0.6) ? " near" : " ok-fill";
   const deltaTxt = secretDmg > 0 ? `−${secretDmg}` : secretDmg < 0 ? `+${Math.abs(secretDmg)}` : "0";
   const locs = armour.locs || { Head: 0, Body: 0, Arms: 0, Legs: 0 };
-  const conds = Object.entries(st.conditions || {}).filter(([, n]) => n > 0)
-    .map(([n, c]) => `<span class="tag gm-cond-tag">${esc(n)}${c > 1 ? ` ×${c}` : ""}</span>`).join(" ");
+  const activeCondMap = st.conditions || {};
   const crits = (st.critWounds || [])
     .map((c) => `<span class="crit-pill"><b>${esc(c.loc)}:</b> ${esc(c.text)}</span>`).join(" ");
+  const condQuickBar = `<div class="gm-cond-quick-wrap">
+    <div class="gm-sec-lbl">Conditions <span class="muted">(click to toggle · syncs to player)</span></div>
+    <div class="gm-cond-quick-bar">${GM_QUICK_CONDS.map((cn) => {
+      const cnt = activeCondMap[cn] || 0;
+      const encC = encodeURIComponent(cn);
+      if (cnt > 0) {
+        return `<span class="cond-pill gm-cond-pill-on">
+          <button type="button" class="cond-name" data-act="gmCombatCond" data-arg="${esc(slotId)}|${encC}|-1" title="Remove 1 ${esc(cn)}">${esc(cn)}${cnt > 1 ? ` ×${cnt}` : ""}</button>
+          <button type="button" class="cond-step" data-act="gmCombatCond" data-arg="${esc(slotId)}|${encC}|1" title="Add stack of ${esc(cn)}">+</button>
+        </span>`;
+      }
+      return `<button type="button" class="chip-btn sm gm-cond-chip" data-act="gmCombatCond" data-arg="${esc(slotId)}|${encC}" title="Apply ${esc(cn)}">${esc(cn)}</button>`;
+    }).join("")}</div>
+    ${crits ? `<div class="gm-combat-flags" style="margin-top:6px">${crits}</div>` : ""}
+  </div>`;
   const weapons = sheetWeapons(D, st);
   const weaponsHtml = weapons.length
     ? `<div class="gm-weapon-list">${weapons.map(({ g, total: t, skill, quals, note }) => `<div class="gm-weapon-row">
@@ -3340,7 +3393,7 @@ function renderGmCombatCard(p) {
       <span class="gm-ap-pill">Legs <b>${locs.Legs || 0}</b></span>
       ${armour.shieldAp > 0 ? `<span class="gm-ap-pill shield">Shield <b>${armour.shieldAp}</b></span>` : ""}
     </div>
-    ${conds || crits ? `<div class="gm-combat-flags">${conds}${crits}</div>` : ""}
+    ${condQuickBar}
     <div class="gm-secret-ctl">
       <div class="gm-secret-quick">
         <span class="small muted">Secret:</span>
@@ -3363,6 +3416,110 @@ function renderGmCombatCard(p) {
       ${weaponsHtml}
     </div>`
   );
+}
+function gmCombatTurnOrder(activeParty) {
+  const party = Array.isArray(activeParty) ? activeParty : gmPartyRows().filter((p) => p.st && p.D);
+  const tracker = getGmCombatTracker();
+  const entries = [];
+  party.forEach((p) => {
+    entries.push({
+      kind: "pc",
+      key: p.slotId,
+      name: p.st.name || "Unnamed",
+      init: p.init ?? 0,
+      ag: p.D?.chars?.Ag?.current ?? 0,
+      st: p.st,
+    });
+  });
+  tracker.npcs.forEach((npc) => {
+    entries.push({
+      kind: "npc",
+      key: npc.id,
+      name: npc.name,
+      init: npc.init ?? 0,
+      ag: 0,
+      npc,
+    });
+  });
+  entries.sort((a, b) =>
+    (b.init - a.init)
+    || (b.ag - a.ag)
+    || a.name.localeCompare(b.name)
+  );
+  return entries;
+}
+function renderGmNpcCard(npc, isActiveTurn) {
+  const pct = npc.maxW > 0 ? Math.min(100, Math.round((npc.curW / npc.maxW) * 100)) : 0;
+  const barCls = npc.curW <= 0 ? " over" : npc.curW <= Math.max(1, Math.floor(npc.maxW * 0.35)) ? " near" : " ok-fill";
+  const npcConds = ["Bleeding", "Prone", "Stunned", "Fatigued", "Poisoned", "Ablaze"];
+  return `<article class="gm-combat-card gm-npc-card${npc.curW <= 0 ? " is-dead" : ""}${isActiveTurn ? " is-active-turn" : ""}">
+    <div class="gm-card-head">
+      <div class="gm-card-title">
+        <h3>${esc(npc.name)} <span class="tag gm-npc-tag">NPC</span>${npc.curW <= 0 ? ` <span class="tag gm-gear-rem-tag">Defeated</span>` : ""}</h3>
+        ${npc.note ? `<div class="small muted">${esc(npc.note)}</div>` : ""}
+      </div>
+      <div class="gm-combat-badges">
+        <span class="gm-tb-pill">HP <b class="tabular-nums">${npc.curW}/${npc.maxW}</b></span>
+        <span class="gm-tb-pill">TB <b>${npc.tb}</b></span>
+        <span class="gm-init-pill">I <b>${npc.init}</b></span>
+      </div>
+    </div>
+    <div class="trap-enc-bar"><div class="trap-enc-fill${barCls}" style="width:${pct}%"></div></div>
+    <div class="gm-secret-quick">
+      <span class="small muted">HP:</span>
+      ${btn("gmNpcHp", "−1", `${npc.id}|-1`, "sm", npc.curW <= 0)}
+      ${btn("gmNpcHp", "−5", `${npc.id}|-5`, "sm", npc.curW <= 0)}
+      ${btn("gmNpcHp", "+1", `${npc.id}|1`, "sm", npc.curW >= npc.maxW)}
+      ${btn("gmNpcHp", "+5", `${npc.id}|5`, "sm", npc.curW >= npc.maxW)}
+      ${btn("gmNpcHp", "Full", `${npc.id}|max`, "sm", npc.curW >= npc.maxW)}
+      ${btn("gmNpcRemove", "Remove", npc.id, "sm")}
+    </div>
+    <div class="gm-cond-quick-bar">${npcConds.map((cn) => {
+      const on = (npc.conds?.[cn] || 0) > 0;
+      return `<button type="button" class="chip-btn sm gm-cond-chip${on ? " active" : ""}" data-act="gmNpcCond" data-arg="${esc(npc.id)}|${encodeURIComponent(cn)}">${esc(cn)}</button>`;
+    }).join("")}</div>
+  </article>`;
+}
+function renderGmCombatTab(activeParty, topBar) {
+  const tracker = getGmCombatTracker();
+  const order = gmCombatTurnOrder(activeParty);
+  const safeIdx = order.length ? (tracker.turnIdx % order.length) : 0;
+  const activeTurn = order[safeIdx] || null;
+  const deadCount = tracker.npcs.filter((n) => n.curW <= 0).length;
+  const initBar = `<div class="box gm-init-order">
+    <div class="gm-round-bar">
+      <div class="gm-round-meta">
+        <span class="tag active-tag gm-round-pill">Round ${tracker.round}</span>
+        ${activeTurn ? `<span class="small">Active Turn: <b>${esc(activeTurn.name)}</b>${activeTurn.kind === "npc" ? ` <span class="tag gm-npc-tag">NPC</span>` : ""}</span>` : `<span class="small muted">Add characters or enemies to track turns</span>`}
+      </div>
+      <div class="gm-round-ctl">
+        ${btn("gmCombatTurn", "◀ Prev", "-1", "sm", !order.length)}
+        ${btn("gmCombatTurn", "Next Turn ▶", "1", "sm primary", !order.length)}
+        ${btn("gmCombatReset", "Reset", "", "sm", tracker.round === 1 && safeIdx === 0)}
+      </div>
+    </div>
+    ${order.length ? `<div class="gm-init-seq" style="margin-top:8px">${order.map((entry, idx) =>
+      `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip${idx === safeIdx ? " is-active-turn" : ""}${entry.kind === "npc" ? " is-npc" : ""}"><span class="gm-init-rank">#${idx + 1}</span>${entry.kind === "pc" ? renderPortraitThumb(entry.st, "xs") : `<span class="tag gm-npc-tag">NPC</span>`}<span class="gm-init-name" title="${esc(entry.name)}">${esc(entry.name)}</span><b class="gm-init-val tabular-nums">I ${entry.init}</b></span>`
+    ).join("")}</div>` : ""}
+  </div>`;
+  const npcForm = `<details class="box gm-collapse-box gm-npc-add-box"${tracker.npcs.length ? " open" : ""}>
+    <summary class="gm-collapse-summary"><b>Enemies &amp; NPCs (${tracker.npcs.length})</b> <span class="small muted">— Add monsters or NPCs to initiative order (GM-only)</span></summary>
+    <div class="gm-collapse-body">
+      <div class="gm-npc-add-form">
+        <input type="text" class="gm-npc-name-in" data-gm-npc="name" value="${esc(gmUi.npcDraft.name)}" placeholder="Enemy / NPC name (e.g. Chaos Cultist)">
+        <label class="gm-coin-field">Init <input type="number" class="num" min="0" max="200" step="1" data-gm-npc="init" value="${esc(gmUi.npcDraft.init)}"></label>
+        <label class="gm-coin-field">Wounds <input type="number" class="num" min="1" max="999" step="1" data-gm-npc="wounds" value="${esc(gmUi.npcDraft.wounds)}"></label>
+        <label class="gm-coin-field">TB <input type="number" class="num" min="0" max="50" step="1" data-gm-npc="tb" value="${esc(gmUi.npcDraft.tb)}"></label>
+        <input type="text" class="gm-npc-note-in" data-gm-npc="note" value="${esc(gmUi.npcDraft.note)}" placeholder="Notes / weapon (optional)">
+        ${btn("gmNpcAdd", "+ Add NPC", "", "sm primary")}
+        ${deadCount ? btn("gmNpcClearDead", `Clear Defeated (${deadCount})`, "", "sm") : ""}
+      </div>
+      ${tracker.npcs.length ? `<div class="gm-combat-grid" style="margin-top:10px">${tracker.npcs.map((n) => renderGmNpcCard(n, activeTurn?.key === n.id)).join("")}</div>` : ""}
+    </div>
+  </details>`;
+  return `<h1>GM View — Combat</h1>${topBar}${initBar}${npcForm}
+    <p class="small muted">Secret damage is stored in your GM-only collection — players cannot read it until you click <b>Reveal / Sync to Player</b>. Condition toggles sync directly to the player's sheet.</p>
+    ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted">No player characters loaded yet. Click <b>↻ Sync Party</b> or add NPCs above.</p></div>`}`;
 }
 function renderGmCorruptionCard(p) {
   const { slotId, slot, secretKey, st, D } = p;
@@ -3908,20 +4065,7 @@ function viewGmApp() {
     return `<h1>GM View — Party Overview</h1>${topBar}${renderGmPartyOverviewTab(activeParty)}`;
   }
   if (gmUi.tab === "combat") {
-    const initOrder = activeParty.slice().sort((a, b) =>
-      (b.init ?? -1) - (a.init ?? -1)
-      || (b.D?.chars?.Ag?.current ?? -1) - (a.D?.chars?.Ag?.current ?? -1)
-      || (a.st.name || "").localeCompare(b.st.name || "")
-    );
-    const initBar = initOrder.length ? `<div class="box gm-init-order">
-      <div class="gm-init-order-head"><b>Initiative Sequence (I)</b> <span class="small muted">Highest to lowest (ties broken by Ag)</span></div>
-      <div class="gm-init-seq">${initOrder.map((p, idx) =>
-        `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip"><span class="gm-init-rank">#${idx + 1}</span>${renderPortraitThumb(p.st, "xs")}<span class="gm-init-name" title="${esc(p.st.name || "Unnamed")}">${esc(p.st.name || "Unnamed")}</span><b class="gm-init-val tabular-nums">I ${p.init ?? "—"}</b></span>`
-      ).join("")}</div>
-    </div>` : "";
-    return `<h1>GM View — Combat</h1>${topBar}${initBar}
-      <p class="small muted">Secret damage is stored in your GM-only collection — players cannot read it until you click <b>Reveal / Sync to Player</b>.</p>
-      ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from joined players yet. Click <b>↻ Sync Party</b>.</p></div>`}`;
+    return renderGmCombatTab(activeParty, topBar);
   }
   if (gmUi.tab === "corruption") {
     return `<h1>GM View — Corruption &amp; Mutations</h1>${topBar}
@@ -6337,6 +6481,120 @@ const ACTIONS = {
   gmCloseMore: () => {
     gmUi.moreOpen = false;
   },
+  rollTest: (arg) => {
+    const [encLabel, targetStr] = String(arg || "").split("|");
+    const label = decodeURIComponent(encLabel || "Test");
+    const target = parseInt(targetStr, 10);
+    if (!Number.isFinite(target)) return;
+    const res = rollD100Test(label, target);
+    rollHistory.unshift(res);
+    if (rollHistory.length > 5) rollHistory.pop();
+    showToast(`${res.label} (${res.target}%): rolled ${res.roll} → ${res.slText} (${res.verdict})`, res.success ? "ok" : "error");
+  },
+  clearRollLog: () => {
+    rollHistory.length = 0;
+  },
+  gmCombatTurn: (dirStr) => {
+    const dir = parseInt(dirStr, 10) || 1;
+    const total = gmCombatTurnOrder().length;
+    if (!total) return;
+    updateGmCombatTracker((tr) => {
+      let next = (tr.turnIdx % total) + dir;
+      if (next >= total) {
+        tr.round += 1;
+        tr.turnIdx = 0;
+      } else if (next < 0) {
+        if (tr.round > 1) {
+          tr.round -= 1;
+          tr.turnIdx = total - 1;
+        } else {
+          tr.turnIdx = 0;
+        }
+      } else {
+        tr.turnIdx = next;
+      }
+    });
+  },
+  gmCombatReset: () => {
+    updateGmCombatTracker((tr) => { tr.round = 1; tr.turnIdx = 0; });
+    showToast("Combat tracker reset to Round 1.", "info");
+  },
+  gmNpcAdd: () => {
+    const d = gmUi.npcDraft || {};
+    const name = String(d.name || "").trim();
+    if (!name) { showToast("Enter an enemy or NPC name.", "error"); return; }
+    const pInit = parseAmount(d.init, { min: 0, max: 200, integer: true, label: "Initiative" });
+    if (!pInit.ok) { showToast(pInit.error, "error"); return; }
+    const pW = parseAmount(d.wounds, { min: 1, max: 999, integer: true, label: "Wounds" });
+    if (!pW.ok) { showToast(pW.error, "error"); return; }
+    const pTb = parseAmount(d.tb === "" ? "0" : d.tb, { min: 0, max: 50, integer: true, label: "TB" });
+    if (!pTb.ok) { showToast(pTb.error, "error"); return; }
+    updateGmCombatTracker((tr) => {
+      tr.npcs.push({
+        id: randomId("npc_", 8),
+        name: name.slice(0, 80),
+        init: pInit.value,
+        maxW: pW.value,
+        curW: pW.value,
+        tb: pTb.value,
+        note: String(d.note || "").trim().slice(0, 140),
+        conds: {},
+      });
+    });
+    gmUi.npcDraft.name = "";
+    gmUi.npcDraft.note = "";
+    showToast(`Added "${name}" to combat initiative.`, "ok");
+  },
+  gmNpcHp: (arg) => {
+    const [npcId, deltaStr] = String(arg || "").split("|");
+    updateGmCombatTracker((tr) => {
+      const npc = tr.npcs.find((n) => n.id === npcId);
+      if (!npc) return;
+      if (deltaStr === "max") npc.curW = npc.maxW;
+      else npc.curW = Math.max(0, Math.min(npc.maxW, npc.curW + (parseInt(deltaStr, 10) || 0)));
+    });
+  },
+  gmNpcCond: (arg) => {
+    const [npcId, encC] = String(arg || "").split("|");
+    const cn = decodeURIComponent(encC || "");
+    if (!cn) return;
+    updateGmCombatTracker((tr) => {
+      const npc = tr.npcs.find((n) => n.id === npcId);
+      if (!npc) return;
+      npc.conds = npc.conds || {};
+      if (npc.conds[cn] > 0) delete npc.conds[cn];
+      else npc.conds[cn] = 1;
+    });
+  },
+  gmNpcRemove: (npcId) => {
+    updateGmCombatTracker((tr) => { tr.npcs = tr.npcs.filter((n) => n.id !== npcId); });
+  },
+  gmNpcClearDead: () => {
+    updateGmCombatTracker((tr) => { tr.npcs = tr.npcs.filter((n) => n.curW > 0); });
+    showToast("Cleared defeated NPCs.", "info");
+  },
+  gmCombatCond: (arg) => {
+    const parts = String(arg || "").split("|");
+    const slotId = parts[0];
+    const cond = decodeURIComponent(parts[1] || "");
+    const delta = parts.length >= 3 ? (parseInt(parts[2], 10) || 0) : null;
+    const row = gmPartyRows().find((r) => r.slotId === slotId);
+    if (!row || !row.st || !row.charId || !cond) return;
+    const st = Object.assign(newState(), JSON.parse(JSON.stringify(row.st)));
+    migrateState(st);
+    st.conditions = st.conditions || {};
+    const cur = st.conditions[cond] || 0;
+    const next = delta === null ? (cur > 0 ? 0 : 1) : Math.max(0, cur + delta);
+    if (next > 0) st.conditions[cond] = next;
+    else delete st.conditions[cond];
+    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
+      showToast(`${st.name || "Character"}: ${next > 0 ? `${cond} ×${next}` : `${cond} cleared`}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(`Failed to update condition: ${err.message || err}`, "error");
+      render();
+    });
+  },
   gmToggleAllCards: (tab) => {
     const active = gmPartyRows().filter((p) => p.st && p.D);
     const allMin = active.every((p) => !!gmUi.collapsedCards[`${tab}:${p.slotId}`]);
@@ -7471,6 +7729,10 @@ document.addEventListener("input", (ev) => {
     gmUi.secretInputs[el.dataset.gmSec] = el.value;
     return;
   }
+  if (el.dataset.gmNpc) {
+    gmUi.npcDraft[el.dataset.gmNpc] = el.value;
+    return;
+  }
   if (el.dataset.gmCorrF) {
     const [slotId, field] = el.dataset.gmCorrF.split("|");
     gmUi.corrInputs[slotId] = Object.assign({ amt: "", note: "", mutType: "Physical", mutName: "", mutEffect: "" }, gmUi.corrInputs[slotId], { [field]: el.value });
@@ -7609,6 +7871,12 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && ev.target?.dataset?.gmEnter) {
     const act = ev.target.dataset.gmEnter;
     if (ACTIONS[act]) { ACTIONS[act](); render(); }
+    return;
+  }
+  if ((ev.key === "Enter" || ev.key === " ") && ev.target?.dataset?.act === "rollTest") {
+    ev.preventDefault();
+    ACTIONS.rollTest(ev.target.dataset.arg);
+    render();
   }
 });
 document.getElementById("fileIn").addEventListener("change", (ev) => {

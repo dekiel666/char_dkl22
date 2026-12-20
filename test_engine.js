@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "ut
 const dataJson = html.match(/const DATA = (.*?);<\/script>/s)[1];
 const ctx = { console, Math, JSON };
 vm.createContext(ctx);
-vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, groupTalentsByName, trappingCategory, gearForArmourSheet, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent};`, ctx);
+vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, groupTalentsByName, trappingCategory, gearForArmourSheet, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent, rollD100Test};`, ctx);
 const A = ctx.api;
 let fails = 0;
 const check = (cond, msg) => { if (!cond) { fails++; console.log("FAIL", msg); } };
@@ -151,6 +151,22 @@ check(evil.charOther.WS === undefined && evil.charOther.T === 5, "migrateState s
 check(evil.xp.total === 0, "migrateState coerces xp.total");
 check(evil.xp.log[0].award === undefined && evil.xp.log[0].cost === 0 && evil.xp.log[1].award === 50, "migrateState coerces xp.log award/cost");
 check(A.xpSpent(evil) === 0, "xpSpent returns numeric total");
+
+// P3-14: rollD100Test WFRP 5e SL, auto-pass/fail, crit/fumble
+const rOk = A.rollD100Test("Melee (Basic)", 48, 23);
+check(rOk.sl === 2 && rOk.success && !rOk.crit && !rOk.fumble && rOk.verdict === "Success", `rollD100Test normal success: ${JSON.stringify(rOk)}`);
+const rFail = A.rollD100Test("Melee (Basic)", 48, 67);
+check(rFail.sl === -2 && !rFail.success && !rFail.crit && !rFail.fumble && rFail.verdict === "Failure", `rollD100Test normal fail: ${JSON.stringify(rFail)}`);
+const rCrit = A.rollD100Test("Melee (Basic)", 48, 22);
+check(rCrit.sl === 2 && rCrit.success && rCrit.crit && !rCrit.fumble && rCrit.verdict === "Critical!", `rollD100Test crit double: ${JSON.stringify(rCrit)}`);
+const rFum = A.rollD100Test("Melee (Basic)", 48, 77);
+check(rFum.sl === -3 && !rFum.success && !rFum.crit && rFum.fumble && rFum.verdict === "Fumble!", `rollD100Test fumble double: ${JSON.stringify(rFum)}`);
+const rAutoPass = A.rollD100Test("Hard Test", 3, 5);
+check(rAutoPass.success && !rAutoPass.fumble, `rollD100Test 01-05 auto-pass: ${JSON.stringify(rAutoPass)}`);
+const rAutoFail = A.rollD100Test("Easy Test", 99, 96);
+check(!rAutoFail.success && !rAutoFail.crit, `rollD100Test 96-100 auto-fail: ${JSON.stringify(rAutoFail)}`);
+const rHundred = A.rollD100Test("Easy Test", 99, 100);
+check(!rHundred.success && rHundred.fumble && rHundred.verdict === "Fumble!", `rollD100Test 100 fumble: ${JSON.stringify(rHundred)}`);
 
 console.log(fails ? `${fails} FAILURES` : "ALL CHECKS PASSED");
 process.exit(fails ? 1 : 0);
