@@ -13,6 +13,7 @@
    syncState, ensureRosterInitialized, rosterEntries, rosterActiveId,
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
    rosterCreateNew, rosterDuplicateById, rosterDeleteById,
+   findRosterDuplicates, deduplicateRosterAndCloud,
    validateCharacterJson, findImportMatch, rosterUpsertImported, getGmSecretDamage, setGmSecretDamage,
    getGmHiddenTalents, toggleGmHiddenTalent, getGmCorruptionRecord, updateGmCorruptionRecord, getGmGearRecord, updateGmGearRecord,
    getGmCombatTracker, updateGmCombatTracker, randomId,
@@ -322,10 +323,10 @@ function shouldAutoReportToastError(msg) {
   const s = String(msg || "").trim();
   if (!s || s.length < 4) return false;
   // Skip expected user-input validation hints (only auto-report real runtime/network/app errors)
-  if (/^(?:Enter |Please |Complete this step|Not enough |Select |Tick |Invalid (?:email|password|height|age)|Height |Age |2d10 |Maximum \d+ characters|You already have|Create a character|Sign in first|Google Sign-In was cancelled)/i.test(s)) {
+  if (/^(?:Enter |Please |Complete this step|Not enough |Select |Tick |Invalid (?:email|password|height|age)|Height |Age |2d10 |Maximum (?:allowed|\d+ characters)|Must be (?:at least|at most|a )|You already have|Create a character|Sign in first|Google Sign-In was cancelled)/i.test(s)) {
     return false;
   }
-  if (/already listed|already selected|cannot contain HTML|must be between|must be a whole/i.test(s)) {
+  if (/already listed|already selected|cannot contain HTML|must be between|must be a whole|must be a valid|must be at least|must be at most/i.test(s)) {
     return false;
   }
   return true;
@@ -4770,6 +4771,14 @@ function renderVaultDrawer() {
       </div>
     </div>`).join("")}</div>
   </div>` : "";
+  const dupInfo = findRosterDuplicates();
+  const dupBannerHtml = dupInfo.duplicates.length ? `<div class="vault-conflict-stash" style="margin-bottom:8px">
+    <div class="vault-col-head" style="margin-bottom:4px">
+      <span>⚠ ${dupInfo.duplicates.length} Duplicate Character${dupInfo.duplicates.length === 1 ? "" : "s"} Detected</span>
+      ${btn("rosterDedupe", `Clean Up (${dupInfo.duplicates.length})`, "", "sm primary")}
+    </div>
+    <p class="small muted" style="margin:0">Keeps your newest / campaign-linked copy and removes stale clones from both this device and Firebase.</p>
+  </div>` : "";
   return `<div class="vault-modal-backdrop" data-backdrop-close="vault" role="dialog" aria-modal="true" aria-label="Characters and Firebase Account">
     <div class="vault-drawer-wrap">
       <div class="vault-panel">
@@ -4781,6 +4790,7 @@ function renderVaultDrawer() {
         <div class="vault-cols">
           <div class="vault-col">
             <div class="vault-col-head"><span>Your Characters (${list.length} / ${MAX_CHARS_PER_ACCOUNT})</span>${btn("rosterNew", "+ New Character", "", "sm primary", atLimit)}</div>
+            ${dupBannerHtml}
             ${atLimit ? `<div class="small muted" style="margin-bottom:6px">Maximum ${MAX_CHARS_PER_ACCOUNT} characters per account reached. Delete an unused character to create another.</div>` : ""}
             <div class="vault-char-list">${rowsHtml}</div>
           </div>
@@ -6064,6 +6074,26 @@ const ACTIONS = {
       loadUndoStackForChar(rosterActiveId());
     }
   },
+  rosterDedupe: () => {
+    const { groups, duplicates } = findRosterDuplicates();
+    if (!duplicates.length) { showToast("No duplicate characters found.", "info"); return; }
+    const lines = groups.map((g) => {
+      const rmNames = g.remove.map((r) => `"${r.name || "(Unnamed)"}"`).join(", ");
+      return `• Remove ${rmNames} (keep "${g.keep?.name || "(Unnamed)"}")`;
+    }).join("\n");
+    if (!confirm(`Remove ${duplicates.length} duplicate character(s) from this device and Firebase?\n\n${lines}`)) return;
+    deduplicateRosterAndCloud().then(({ removed, activeId }) => {
+      if (activeId) {
+        const next = rosterLoadStateById(activeId);
+        if (next) { S = next; step = defaultStepForCharacter(S); }
+      }
+      showToast(`Removed ${removed} duplicate character${removed === 1 ? "" : "s"}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
   authMode: (m) => { authUi.mode = m === "signup" ? "signup" : "signin"; authUi.error = ""; },
   authGoogle: () => {
     if (authUi.busy) return;
@@ -6143,8 +6173,11 @@ const ACTIONS = {
     });
   },
   authSignOut: () => {
-    if (!confirm("Sign out of your Firebase account? Local characters remain on this device.")) return;
+    if (!confirm("Sign out of your Firebase account? Cloud-synced characters stay safe in Firebase and will reload when you sign back in.")) return;
     authSignOut();
+    S = rosterLoadStateById(rosterActiveId()) || newState();
+    step = defaultStepForCharacter(S);
+    safeSessionSet(STEP_KEY, step);
     gmUi.showSwitcher = false;
     gmUi.inspectSlotId = null;
     gmUi.inspectArchiveCharId = null;

@@ -4115,6 +4115,7 @@ let syncState = {
 };
 const syncPushTimers = Object.create(null);
 let syncInFlightPromise = null;
+let initialSyncCompletedUid = null;
 let nativeGooglePending = null;
 let tabActiveCharId = null;
 let lastKnownActiveUpdatedAt = 0;
@@ -4605,7 +4606,28 @@ if (typeof window !== "undefined") {
 function authSignOut() {
   Object.keys(syncPushTimers).forEach((k) => { clearTimeout(syncPushTimers[k]); delete syncPushTimers[k]; });
   Object.keys(gmSecretPushTimers).forEach((k) => { clearTimeout(gmSecretPushTimers[k]); delete gmSecretPushTimers[k]; });
+  const prevUid = getAuthUser()?.uid || "";
   saveAuthSession(null);
+  initialSyncCompletedUid = null;
+  // Remove cloud-synced characters of the signed-out account so signing back in or switching accounts never re-pushes stale clones
+  if (prevUid) {
+    const roster = loadRoster();
+    let changed = false;
+    Object.values(roster.chars).forEach((c) => {
+      if (c && (c.ownerUid === prevUid || c.syncedUpdatedAt > 0 || roster.syncedUid === prevUid)) {
+        delete roster.chars[c.id];
+        changed = true;
+      }
+    });
+    if (changed) {
+      delete roster.syncedUid;
+      delete roster.lastSyncAt;
+      const remaining = Object.values(roster.chars).filter((c) => !c.deleted);
+      roster.activeId = remaining.length ? remaining[0].id : null;
+      saveRoster(roster);
+      setTabActiveCharId(roster.activeId);
+    }
+  }
   safeLocalRemove(GM_CAMPAIGNS_KEY);
   safeLocalRemove(JOINED_CMPS_KEY);
   safeLocalRemove(PENDING_JOINS_KEY);
@@ -4801,6 +4823,44 @@ function rosterActiveId() {
   return null;
 }
 
+function isBlankCharacterEntry(entry) {
+  if (!entry) return true;
+  if (String(entry.name || "").trim() || String(entry.species || "").trim() || String(entry.career || "").trim()) {
+    return false;
+  }
+  try {
+    const st = JSON.parse(entry.data || "{}");
+    if (String(st.name || "").trim() || st.species || st.career) return false;
+    if ((st.xp?.total || 0) > 0 || (st.inventory || []).length > 0 || (st.customItems || []).length > 0) return false;
+  } catch { /* treat malformed empty as blank */ }
+  return true;
+}
+
+function charContentFingerprint(dataStr) {
+  try {
+    const st = JSON.parse(String(dataStr || "{}"));
+    const norm = {
+      name: String(st.name || "").trim().toLowerCase(),
+      species: st.species || "",
+      career: st.career || "",
+      careerLevel: st.careerLevel || 1,
+      charMethod: st.charMethod || "",
+      rollsA: st.rollsA || null,
+      points: st.points || null,
+      adv: st.adv || null,
+      xpTotal: st.xp?.total || 0,
+      xpLen: (st.xp?.log || []).length,
+      invLen: (st.inventory || []).length,
+      customLen: (st.customItems || []).length,
+      appearance: st.appearance || null,
+      ambition: String(st.ambition || "").trim(),
+    };
+    return JSON.stringify(norm);
+  } catch {
+    return String(dataStr || "");
+  }
+}
+
 function rosterSaveActiveState(st, { markDirty = true } = {}) {
   ensureRosterInitialized(st);
   const id = rosterActiveId();
@@ -4812,17 +4872,27 @@ function rosterSaveActiveState(st, { markDirty = true } = {}) {
   if (prev && prev.data === json && !prev.deleted) return;
   const sum = charSummaryFromState(st);
   const now = Date.now();
-  roster.chars[id] = {
-    id, ...sum, campaignId: prev?.campaignId || "",
-    updatedAt: now, dirty: markDirty, deleted: false, data: json,
+  const signedUid = isSignedIn() ? (getAuthUser()?.uid || "") : "";
+  const nextEntry = {
+    id,
+    ...sum,
+    campaignId: prev?.campaignId || "",
+    ownerUid: prev?.ownerUid || signedUid,
+    syncedUpdatedAt: prev?.syncedUpdatedAt || 0,
+    createdLocallyAt: prev?.createdLocallyAt || 0,
+    updatedAt: now,
+    dirty: markDirty,
+    deleted: false,
+    data: json,
   };
+  roster.chars[id] = nextEntry;
   if (!roster.activeId || !roster.chars[roster.activeId] || roster.chars[roster.activeId].deleted) {
     roster.activeId = id;
   }
   lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
   broadcastRosterEvent("char-updated", id, now);
-  if (markDirty && isSignedIn()) scheduleCloudPush(id);
+  if (markDirty && isSignedIn() && !isBlankCharacterEntry(nextEntry)) scheduleCloudPush(id);
 }
 
 function rosterReadStateById(id) {
@@ -4845,14 +4915,24 @@ function rosterSaveEntryById(id, st, { markDirty = true, pushNow = false } = {})
   const json = JSON.stringify(st);
   const sum = charSummaryFromState(st);
   const now = Date.now();
-  roster.chars[id] = {
-    id, ...sum, campaignId: prev.campaignId || "",
-    updatedAt: now, dirty: markDirty, deleted: false, data: json,
+  const signedUid = isSignedIn() ? (getAuthUser()?.uid || "") : "";
+  const nextEntry = {
+    id,
+    ...sum,
+    campaignId: prev.campaignId || "",
+    ownerUid: prev.ownerUid || signedUid,
+    syncedUpdatedAt: prev.syncedUpdatedAt || 0,
+    createdLocallyAt: prev.createdLocallyAt || 0,
+    updatedAt: now,
+    dirty: markDirty,
+    deleted: false,
+    data: json,
   };
+  roster.chars[id] = nextEntry;
   if (id === tabActiveCharId) lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
   broadcastRosterEvent("char-updated", id, now);
-  if (markDirty && isSignedIn()) {
+  if (markDirty && isSignedIn() && !isBlankCharacterEntry(nextEntry)) {
     if (pushNow) pushSingleUserChar(id);
     else scheduleCloudPush(id);
   }
@@ -4939,15 +5019,26 @@ function rosterUpsertImported(stateObj, { mode = "new", targetId = null, sourceI
   }
   const sum = charSummaryFromState(st);
   const now = Date.now();
+  const prevEntry = roster.chars[id];
+  const signedUid = isSignedIn() ? (getAuthUser()?.uid || "") : "";
   roster.activeId = id;
   roster.chars[id] = {
-    id, ...sum, campaignId: prevCampaignId, updatedAt: now, dirty: true, deleted: false, data: JSON.stringify(st),
+    id,
+    ...sum,
+    campaignId: prevCampaignId,
+    ownerUid: prevEntry?.ownerUid || signedUid,
+    syncedUpdatedAt: mode === "overwrite" ? (prevEntry?.syncedUpdatedAt || 0) : 0,
+    createdLocallyAt: mode === "overwrite" ? (prevEntry?.createdLocallyAt || 0) : now,
+    updatedAt: now,
+    dirty: true,
+    deleted: false,
+    data: JSON.stringify(st),
   };
   setTabActiveCharId(id);
   lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
   broadcastRosterEvent("roster-changed", id, now);
-  if (isSignedIn()) pushSingleUserChar(id);
+  if (isSignedIn() && !isBlankCharacterEntry(roster.chars[id])) pushSingleUserChar(id);
   return { id, state: st };
 }
 
@@ -4978,16 +5069,121 @@ function rosterCreateNew(stateObj, { ignoreLimit = false } = {}) {
   const st = stateObj || newState();
   const sum = charSummaryFromState(st);
   const now = Date.now();
-  roster.activeId = id;
-  roster.chars[id] = {
-    id, ...sum, campaignId: "", updatedAt: now, dirty: true, deleted: false, data: JSON.stringify(st),
+  const signedUid = isSignedIn() ? (getAuthUser()?.uid || "") : "";
+  const entry = {
+    id,
+    ...sum,
+    campaignId: "",
+    ownerUid: signedUid,
+    syncedUpdatedAt: 0,
+    createdLocallyAt: now,
+    updatedAt: now,
+    dirty: true,
+    deleted: false,
+    data: JSON.stringify(st),
   };
+  roster.activeId = id;
+  roster.chars[id] = entry;
   setTabActiveCharId(id);
   lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
   broadcastRosterEvent("roster-changed", id, now);
-  if (isSignedIn()) scheduleCloudPush(id);
+  if (isSignedIn() && !isBlankCharacterEntry(entry)) scheduleCloudPush(id);
   return st;
+}
+
+/** Detect duplicate characters in the current roster (exact content clones, same name+species+career, or extra blank Unnamed placeholders). */
+function findRosterDuplicates() {
+  const entries = rosterEntries();
+  if (entries.length < 2) return { groups: [], duplicates: [] };
+  const scoreEntry = (e) => {
+    let xp = 0;
+    let inv = 0;
+    try {
+      const st = JSON.parse(e.data || "{}");
+      xp = (st.xp?.total || 0) + Object.values(st.adv?.chars || {}).reduce((a, b) => a + (+b || 0), 0) * 10
+        + Object.values(st.adv?.skills || {}).reduce((a, b) => a + (+b || 0), 0) * 10;
+      inv = (st.inventory || []).length + (st.customItems || []).length;
+    } catch { /* ignore */ }
+    return (e.campaignId ? 1000000 : 0) + (xp * 100) + (inv * 10) + ((e.updatedAt || 0) / 1e13);
+  };
+
+  const realEntries = entries.filter((e) => !isBlankCharacterEntry(e));
+  const blankEntries = entries.filter((e) => isBlankCharacterEntry(e));
+  const groups = [];
+  const dupIds = new Set();
+
+  // 1. Extra blank placeholder characters when real characters exist (or >1 blank)
+  if (blankEntries.length && (realEntries.length > 0 || blankEntries.length > 1)) {
+    const keepBlank = realEntries.length > 0 ? null : blankEntries[0];
+    const dropBlanks = realEntries.length > 0 ? blankEntries : blankEntries.slice(1);
+    dropBlanks.forEach((b) => dupIds.add(b.id));
+    if (dropBlanks.length) {
+      groups.push({
+        keep: keepBlank || realEntries[0],
+        remove: dropBlanks,
+        reason: "Empty placeholder character",
+      });
+    }
+  }
+
+  // 2. Group real characters by exact content fingerprint OR same normalized (name + species + career)
+  const buckets = new Map();
+  realEntries.forEach((e) => {
+    const normName = String(e.name || "").trim().toLowerCase().replace(/\s*\((?:copy|imported|recovered)\)\s*$/i, "").trim();
+    const fp = charContentFingerprint(e.data);
+    const key = normName
+      ? `nsc:${normName}|${String(e.species || "").toLowerCase()}|${String(e.career || "").toLowerCase()}`
+      : `fp:${fp}`;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(e);
+  });
+
+  buckets.forEach((list) => {
+    if (list.length < 2) return;
+    const sorted = list.slice().sort((a, b) => scoreEntry(b) - scoreEntry(a));
+    const keep = sorted[0];
+    const remove = sorted.slice(1).filter((e) => !dupIds.has(e.id));
+    if (remove.length) {
+      remove.forEach((r) => dupIds.add(r.id));
+      groups.push({ keep, remove, reason: "Duplicate character" });
+    }
+  });
+
+  const duplicates = entries.filter((e) => dupIds.has(e.id));
+  return { groups, duplicates };
+}
+
+async function deduplicateRosterAndCloud() {
+  const { duplicates } = findRosterDuplicates();
+  if (!duplicates.length) return { removed: 0 };
+  const activeBefore = rosterActiveId();
+  let removed = 0;
+  for (const dup of duplicates) {
+    if (isSignedIn()) {
+      const roster = loadRoster();
+      if (roster.chars[dup.id]) {
+        roster.chars[dup.id].deleted = true;
+        roster.chars[dup.id].dirty = true;
+        roster.chars[dup.id].updatedAt = Date.now();
+        saveRoster(roster);
+      }
+      await pushSingleUserChar(dup.id).catch(() => {});
+    } else {
+      const roster = loadRoster();
+      delete roster.chars[dup.id];
+      saveRoster(roster);
+    }
+    removed += 1;
+  }
+  const latest = loadRoster();
+  const remaining = Object.values(latest.chars).filter((c) => !c.deleted).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (!latest.chars[activeBefore] || latest.chars[activeBefore].deleted) {
+    latest.activeId = remaining.length ? remaining[0].id : null;
+    setTabActiveCharId(latest.activeId);
+    saveRoster(latest);
+  }
+  return { removed, activeId: rosterActiveId() };
 }
 
 function rosterDuplicateById(id) {
@@ -5128,14 +5324,17 @@ function fromUserCharDoc(doc) {
   const id = String(doc?.name || "").split("/").pop();
   if (!id || !f.data?.stringValue) return null;
   const updatedAt = readFsInt(f, "updatedAt") || 1;
+  const ownerUid = getAuthUser()?.uid || "";
   return {
     id,
     name: readFsStr(f, "name"),
     species: readFsStr(f, "species"),
     career: readFsStr(f, "career"),
     campaignId: readFsStr(f, "campaignId"),
+    ownerUid,
     updatedAt,
     syncedUpdatedAt: updatedAt,
+    createdLocallyAt: 0,
     data: f.data.stringValue,
     dirty: false,
     deleted: false,
@@ -5734,7 +5933,11 @@ function scheduleCloudPush(charId) {
   if (syncPushTimers[charId]) clearTimeout(syncPushTimers[charId]);
   const t = setTimeout(() => {
     delete syncPushTimers[charId];
-    if (isSignedIn()) pushSingleUserChar(charId);
+    const user = getAuthUser();
+    if (!user) return;
+    // Wait until initial cloud reconciliation finishes for this user so stale/boot characters never race ahead and duplicate!
+    if (initialSyncCompletedUid !== user.uid) return;
+    pushSingleUserChar(charId);
   }, 1500);
   if (t && typeof t.unref === "function") t.unref();
   syncPushTimers[charId] = t;
@@ -5746,6 +5949,7 @@ async function pushSingleUserChar(charId) {
   const roster = loadRoster();
   const entry = roster.chars[charId];
   if (!entry) return;
+  if (!entry.deleted && isBlankCharacterEntry(entry)) return;
   syncState.status = "syncing";
   syncState.message = "";
   updateSyncUiOnly();
@@ -5787,6 +5991,8 @@ async function pushSingleUserChar(charId) {
       if (latest.chars[charId] && latest.chars[charId].updatedAt === entry.updatedAt) {
         latest.chars[charId].dirty = false;
         latest.chars[charId].syncedUpdatedAt = entry.updatedAt;
+        latest.chars[charId].ownerUid = user.uid;
+        latest.chars[charId].createdLocallyAt = 0;
         saveRoster(latest);
       }
       syncLiveShareIfOwned(charId, entry.data).catch(() => {});
@@ -5901,20 +6107,69 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
       });
 
       const remoteNames = new Set(remoteDocs.map((r) => String(r.name || "").trim().toLowerCase()).filter(Boolean));
+      const remoteFps = new Map();
+      remoteDocs.forEach((r) => {
+        remoteFps.set(charContentFingerprint(r.data), r);
+      });
+      const prevSyncedSameUser = roster.syncedUid === user.uid;
       let projectedCount = remoteDocs.length;
+      const dropLocalAndSwitch = (locId, replacementId = "") => {
+        delete roster.chars[locId];
+        anyChanged = true;
+        if (activeId === locId) {
+          const targetId = replacementId
+            || (remoteDocs.length ? remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0].id : null);
+          if (targetId) {
+            roster.activeId = targetId;
+            setTabActiveCharId(targetId);
+            lastKnownActiveUpdatedAt = roster.chars[targetId]?.updatedAt || 0;
+            activeChanged = true;
+          }
+        }
+      };
+
       Object.values(roster.chars).forEach((loc) => {
         if (!remoteById.has(loc.id)) {
           if (loc.deleted) {
             delete roster.chars[loc.id];
             return;
           }
-          const isBlankBoot = !loc.dirty && !loc.species && !loc.career && !loc.name;
-          if (isBlankBoot && remoteDocs.length) return;
-          // Guard against a fresh/other browser's local-only characters overloading or duplicating cloud sync
-          const isNeverSynced = !loc.syncedUpdatedAt;
+          // 1. Never push empty/blank placeholder characters to cloud
+          if (isBlankCharacterEntry(loc)) {
+            if (remoteDocs.length) dropLocalAndSwitch(loc.id);
+            return;
+          }
+          // 2. Different account's cached character -> never cross-contaminate into this user's cloud!
+          if (loc.ownerUid && loc.ownerUid !== user.uid) {
+            dropLocalAndSwitch(loc.id);
+            return;
+          }
+          // 3. Previously synced character that is now GONE from cloud -> another device deleted it!
+          //    NEVER resurrect it into Firebase! (Stash dirty local edits in Conflict Stash instead.)
+          const wasPreviouslySynced = (loc.syncedUpdatedAt || 0) > 0
+            || (!loc.createdLocallyAt && (prevSyncedSameUser || loc.ownerUid === user.uid || !loc.dirty));
+          if (wasPreviouslySynced) {
+            if (loc.dirty) {
+              const c = pushSyncConflict({
+                charId: loc.id, name: loc.name, species: loc.species, career: loc.career,
+                data: loc.data, updatedAt: loc.updatedAt,
+                reason: "Character was deleted on another device — your unsynced local edits were stashed instead of re-creating a duplicate.",
+              });
+              if (c) newConflicts.push(c);
+            }
+            dropLocalAndSwitch(loc.id);
+            return;
+          }
+          // 4. Exact content duplicate of an existing cloud character -> merge silently onto cloud ID!
+          const fpMatch = remoteFps.get(charContentFingerprint(loc.data));
+          if (fpMatch) {
+            dropLocalAndSwitch(loc.id, fpMatch.id);
+            return;
+          }
+          // 5. Name collision with an existing cloud character OR exceeds 10-character cap -> stash instead of duplicating!
           const locNameKey = String(loc.name || "").trim().toLowerCase();
-          const collidesName = isNeverSynced && remoteDocs.length > 0 && locNameKey && remoteNames.has(locNameKey);
-          const overflowsCap = isNeverSynced && remoteDocs.length > 0 && projectedCount >= MAX_CHARS_PER_ACCOUNT;
+          const collidesName = remoteDocs.length > 0 && locNameKey && remoteNames.has(locNameKey);
+          const overflowsCap = remoteDocs.length > 0 && projectedCount >= MAX_CHARS_PER_ACCOUNT;
           if (collidesName || overflowsCap) {
             const c = pushSyncConflict({
               charId: loc.id, name: loc.name, species: loc.species, career: loc.career,
@@ -5924,16 +6179,7 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
                 : `Local browser character "${loc.name}" stashed to avoid duplicating your cloud character.`,
             });
             if (c) newConflicts.push(c);
-            delete roster.chars[loc.id];
-            if (activeId === loc.id && remoteDocs.length) {
-              const newestRemote = remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
-              if (newestRemote) {
-                roster.activeId = newestRemote.id;
-                setTabActiveCharId(newestRemote.id);
-                activeChanged = true;
-              }
-            }
-            anyChanged = true;
+            dropLocalAndSwitch(loc.id);
             return;
           }
           projectedCount += 1;
@@ -5943,7 +6189,7 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
 
       // Only replace an untouched boot placeholder (never replace a user-created or dirty character)
       const activeEntry = activeId ? roster.chars[activeId] : null;
-      if (activeEntry && !activeEntry.dirty && !activeEntry.species && !activeEntry.career && !activeEntry.name && remoteDocs.length) {
+      if (activeEntry && isBlankCharacterEntry(activeEntry) && remoteDocs.length) {
         const newestRemote = remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
         if (newestRemote && newestRemote.id !== activeId) {
           delete roster.chars[activeId];
@@ -5956,7 +6202,10 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
         }
       }
 
+      roster.syncedUid = user.uid;
+      roster.lastSyncAt = Date.now();
       saveRoster(roster);
+      initialSyncCompletedUid = user.uid;
 
       const uniquePush = [...new Set(toPush)].filter((id) => !!roster.chars[id]);
       for (const id of uniquePush) {
@@ -8217,6 +8466,7 @@ function updateSyncUiOnly() {
    syncState, ensureRosterInitialized, rosterEntries, rosterActiveId,
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
    rosterCreateNew, rosterDuplicateById, rosterDeleteById,
+   findRosterDuplicates, deduplicateRosterAndCloud,
    validateCharacterJson, findImportMatch, rosterUpsertImported, getGmSecretDamage, setGmSecretDamage,
    getGmHiddenTalents, toggleGmHiddenTalent, getGmCorruptionRecord, updateGmCorruptionRecord, getGmGearRecord, updateGmGearRecord,
    getGmCombatTracker, updateGmCombatTracker, randomId,
@@ -8526,10 +8776,10 @@ function shouldAutoReportToastError(msg) {
   const s = String(msg || "").trim();
   if (!s || s.length < 4) return false;
   // Skip expected user-input validation hints (only auto-report real runtime/network/app errors)
-  if (/^(?:Enter |Please |Complete this step|Not enough |Select |Tick |Invalid (?:email|password|height|age)|Height |Age |2d10 |Maximum \d+ characters|You already have|Create a character|Sign in first|Google Sign-In was cancelled)/i.test(s)) {
+  if (/^(?:Enter |Please |Complete this step|Not enough |Select |Tick |Invalid (?:email|password|height|age)|Height |Age |2d10 |Maximum (?:allowed|\d+ characters)|Must be (?:at least|at most|a )|You already have|Create a character|Sign in first|Google Sign-In was cancelled)/i.test(s)) {
     return false;
   }
-  if (/already listed|already selected|cannot contain HTML|must be between|must be a whole/i.test(s)) {
+  if (/already listed|already selected|cannot contain HTML|must be between|must be a whole|must be a valid|must be at least|must be at most/i.test(s)) {
     return false;
   }
   return true;
@@ -12974,6 +13224,14 @@ function renderVaultDrawer() {
       </div>
     </div>`).join("")}</div>
   </div>` : "";
+  const dupInfo = findRosterDuplicates();
+  const dupBannerHtml = dupInfo.duplicates.length ? `<div class="vault-conflict-stash" style="margin-bottom:8px">
+    <div class="vault-col-head" style="margin-bottom:4px">
+      <span>⚠ ${dupInfo.duplicates.length} Duplicate Character${dupInfo.duplicates.length === 1 ? "" : "s"} Detected</span>
+      ${btn("rosterDedupe", `Clean Up (${dupInfo.duplicates.length})`, "", "sm primary")}
+    </div>
+    <p class="small muted" style="margin:0">Keeps your newest / campaign-linked copy and removes stale clones from both this device and Firebase.</p>
+  </div>` : "";
   return `<div class="vault-modal-backdrop" data-backdrop-close="vault" role="dialog" aria-modal="true" aria-label="Characters and Firebase Account">
     <div class="vault-drawer-wrap">
       <div class="vault-panel">
@@ -12985,6 +13243,7 @@ function renderVaultDrawer() {
         <div class="vault-cols">
           <div class="vault-col">
             <div class="vault-col-head"><span>Your Characters (${list.length} / ${MAX_CHARS_PER_ACCOUNT})</span>${btn("rosterNew", "+ New Character", "", "sm primary", atLimit)}</div>
+            ${dupBannerHtml}
             ${atLimit ? `<div class="small muted" style="margin-bottom:6px">Maximum ${MAX_CHARS_PER_ACCOUNT} characters per account reached. Delete an unused character to create another.</div>` : ""}
             <div class="vault-char-list">${rowsHtml}</div>
           </div>
@@ -14268,6 +14527,26 @@ const ACTIONS = {
       loadUndoStackForChar(rosterActiveId());
     }
   },
+  rosterDedupe: () => {
+    const { groups, duplicates } = findRosterDuplicates();
+    if (!duplicates.length) { showToast("No duplicate characters found.", "info"); return; }
+    const lines = groups.map((g) => {
+      const rmNames = g.remove.map((r) => `"${r.name || "(Unnamed)"}"`).join(", ");
+      return `• Remove ${rmNames} (keep "${g.keep?.name || "(Unnamed)"}")`;
+    }).join("\n");
+    if (!confirm(`Remove ${duplicates.length} duplicate character(s) from this device and Firebase?\n\n${lines}`)) return;
+    deduplicateRosterAndCloud().then(({ removed, activeId }) => {
+      if (activeId) {
+        const next = rosterLoadStateById(activeId);
+        if (next) { S = next; step = defaultStepForCharacter(S); }
+      }
+      showToast(`Removed ${removed} duplicate character${removed === 1 ? "" : "s"}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
   authMode: (m) => { authUi.mode = m === "signup" ? "signup" : "signin"; authUi.error = ""; },
   authGoogle: () => {
     if (authUi.busy) return;
@@ -14347,8 +14626,11 @@ const ACTIONS = {
     });
   },
   authSignOut: () => {
-    if (!confirm("Sign out of your Firebase account? Local characters remain on this device.")) return;
+    if (!confirm("Sign out of your Firebase account? Cloud-synced characters stay safe in Firebase and will reload when you sign back in.")) return;
     authSignOut();
+    S = rosterLoadStateById(rosterActiveId()) || newState();
+    step = defaultStepForCharacter(S);
+    safeSessionSet(STEP_KEY, step);
     gmUi.showSwitcher = false;
     gmUi.inspectSlotId = null;
     gmUi.inspectArchiveCharId = null;

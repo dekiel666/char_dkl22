@@ -1779,6 +1779,102 @@ if (!isMainThread) {
         Object.entries(fbNewRes).forEach(([k, v]) => {
           if (!v) failures.push(`fbNew: failed check ${k}`);
         });
+
+        // Multi-device anti-duplication & error-filter checks (fb_ikvjrpvxi5xm)
+        const fbDupRes = await probe.w.eval(`(async () => {
+          const origFetch = window.fetch;
+          const origConfirm = window.confirm;
+          window.confirm = () => true;
+
+          // 1. syncedUpdatedAt is preserved across edits (rosterSaveActiveState)
+          saveAuthSession({ uid: "uDup", email: "d@test.com", displayName: "D", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          const heroA = migrateState(Object.assign(newState(), { species: "human", career: "Soldier", name: "Dietrich" }));
+          const heroDeleted = migrateState(Object.assign(newState(), { species: "dwarf", career: "Slayer", name: "DeletedOnPC" }));
+          const heroDirtyDel = migrateState(Object.assign(newState(), { species: "elf", career: "Scout", name: "DirtyDeletedOnPC" }));
+          const heroClone = migrateState(Object.assign(newState(), { species: "human", career: "Soldier", name: "Dietrich" }));
+          const heroBlank = newState();
+          saveSyncConflicts([]);
+          saveRoster({
+            activeId: "ch_keep000001",
+            syncedUid: "uDup",
+            lastSyncAt: 1000,
+            chars: {
+              ch_keep000001: { id: "ch_keep000001", name: "Dietrich", species: "Human", career: "Soldier", campaignId: "cmp_x0000001", ownerUid: "uDup", syncedUpdatedAt: 1000, createdLocallyAt: 0, updatedAt: 1000, dirty: false, deleted: false, data: JSON.stringify(heroA) },
+              ch_zomb000001: { id: "ch_zomb000001", name: "DeletedOnPC", species: "Dwarf", career: "Slayer", campaignId: "", ownerUid: "uDup", syncedUpdatedAt: 1000, createdLocallyAt: 0, updatedAt: 1000, dirty: false, deleted: false, data: JSON.stringify(heroDeleted) },
+              ch_zomb000002: { id: "ch_zomb000002", name: "DirtyDeletedOnPC", species: "Elf", career: "Scout", campaignId: "", ownerUid: "uDup", syncedUpdatedAt: 1000, createdLocallyAt: 0, updatedAt: 1200, dirty: true, deleted: false, data: JSON.stringify(heroDirtyDel) },
+              ch_clon000001: { id: "ch_clon000001", name: "Dietrich", species: "Human", career: "Soldier", campaignId: "", ownerUid: "uDup", syncedUpdatedAt: 0, createdLocallyAt: 1500, updatedAt: 1500, dirty: true, deleted: false, data: JSON.stringify(heroClone) },
+              ch_blnk000001: { id: "ch_blnk000001", name: "", species: "", career: "", campaignId: "", ownerUid: "uDup", syncedUpdatedAt: 0, createdLocallyAt: 1500, updatedAt: 1500, dirty: true, deleted: false, data: JSON.stringify(heroBlank) },
+            },
+          });
+          setTabActiveCharId("ch_keep000001");
+          S = heroA;
+          S.ambition = "Stay unique";
+          rosterSaveActiveState(S, { markDirty: false });
+          const preservedSyncedAt = loadRoster().chars["ch_keep000001"]?.syncedUpdatedAt === 1000;
+
+          // 2. syncAccountNow: NEVER resurrects remote-deleted chars, stashes dirty remote-deleted char, merges exact clone, drops blank placeholder -> 0 PATCH pushes!
+          const pushedIds = [];
+          window.fetch = async (url, opts) => {
+            const u = String(url);
+            if (u.includes("/characters?")) {
+              return { ok: true, status: 200, json: async () => ({ documents: [{
+                name: "projects/char-dkl22-vault/databases/(default)/documents/users/uDup/characters/ch_keep000001",
+                fields: {
+                  name: { stringValue: "Dietrich" }, species: { stringValue: "Human" }, career: { stringValue: "Soldier" },
+                  campaignId: { stringValue: "cmp_x0000001" }, updatedAt: { integerValue: "1000" },
+                  data: { stringValue: JSON.stringify(heroA) },
+                },
+              }] }) };
+            }
+            if (u.includes("/characters/") && opts?.method === "PATCH") {
+              pushedIds.push(u.split("/characters/")[1].split("?")[0]);
+            }
+            if (u.includes(":runQuery")) return { ok: true, status: 200, json: async () => [] };
+            return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+          };
+          await syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
+          const afterR = loadRoster();
+          const noZombieResurrect = !afterR.chars["ch_zomb000001"] && !afterR.chars["ch_zomb000002"] && !afterR.chars["ch_clon000001"] && !afterR.chars["ch_blnk000001"] && !!afterR.chars["ch_keep000001"] && !pushedIds.some((id) => id !== "ch_keep000001");
+          const dirtyDelStashed = loadSyncConflicts().some((c) => c.charId === "ch_zomb000002");
+
+          // 3. 1-click findRosterDuplicates + deduplicateRosterAndCloud keeps campaign-linked copy & deletes clones
+          const deletedFromCloud = [];
+          window.fetch = async (url, opts) => {
+            if (String(url).includes("/characters/") && opts?.method === "DELETE") {
+              deletedFromCloud.push(String(url).split("/characters/")[1].split("?")[0]);
+            }
+            return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+          };
+          saveRoster({
+            activeId: "ch_dup000002",
+            syncedUid: "uDup",
+            chars: {
+              ch_dup000001: { id: "ch_dup000001", name: "Dietrich", species: "Human", career: "Soldier", campaignId: "cmp_x0000001", ownerUid: "uDup", syncedUpdatedAt: 1000, updatedAt: 1000, dirty: false, deleted: false, data: JSON.stringify(heroA) },
+              ch_dup000002: { id: "ch_dup000002", name: "Dietrich (Copy)", species: "Human", career: "Soldier", campaignId: "", ownerUid: "uDup", syncedUpdatedAt: 1000, updatedAt: 1100, dirty: false, deleted: false, data: JSON.stringify(heroA) },
+              ch_dup000003: { id: "ch_dup000003", name: "", species: "", career: "", campaignId: "", ownerUid: "uDup", syncedUpdatedAt: 1000, updatedAt: 1100, dirty: false, deleted: false, data: JSON.stringify(heroBlank) },
+            },
+          });
+          const foundDups = findRosterDuplicates();
+          const dedupeRes = await deduplicateRosterAndCloud();
+          const dedupeOk = foundDups.duplicates.length === 2
+            && dedupeRes.removed === 2
+            && rosterEntries().length === 1
+            && rosterEntries()[0].id === "ch_dup000001"
+            && deletedFromCloud.includes("ch_dup000002")
+            && deletedFromCloud.includes("ch_dup000003");
+
+          // 4. Tightened /errorLogs validation filter skips numeric validation toasts
+          const filterValidationOk = !shouldAutoReportToastError("Maximum allowed XP amount is 100000.")
+            && !shouldAutoReportToastError("Must be at least 0.")
+            && shouldAutoReportToastError("Failed to save character (HTTP 500)");
+
+          window.confirm = origConfirm;
+          window.fetch = origFetch;
+          return { preservedSyncedAt, noZombieResurrect, dirtyDelStashed, dedupeOk, filterValidationOk };
+        })()`);
+        Object.entries(fbDupRes).forEach(([k, v]) => {
+          if (!v) failures.push(`fbDup: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }
