@@ -2091,6 +2091,141 @@ if (!isMainThread) {
         Object.entries(uxV4Res).forEach(([k, v]) => {
           if (!v) failures.push(`uxV4: failed check ${k}`);
         });
+
+        // Multi-Session Sync Stress Test Checks (S0-1, S0-3, S1-1, S1-3, S1-4)
+        const multiSyncRes = await probe.w.eval(`(async () => {
+          const origFetch = window.fetch;
+          // 1. S0-1: Simultaneous GM + Player non-overlapping edits 3-way merge cleanly with 0 lost edits
+          const baseChar = migrateState(Object.assign(newState(), {
+            name: "QA-SYNC-Char2", species: "human", career: "Soldier", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            wealth: { pennies: 480, text: "2 GC" },
+          }));
+          const baseJson = JSON.stringify(baseChar);
+          // GM side: +50 XP, +10 XP, -3 HP (curWounds: 11), Bleeding, +7s 4d (88d), S1-SyncDagger
+          const gmChar = migrateState(JSON.parse(baseJson));
+          gmChar.xp.total += 60;
+          gmChar.xp.log.push({ label: "Session XP", cost: 0, award: 50, source: "gm", ts: 1001 });
+          gmChar.xp.log.push({ label: "Bonus", cost: 0, award: 10, source: "gm", ts: 1002 });
+          gmChar.curWounds = 11;
+          gmChar.conditions.Bleeding = 1;
+          gmChar.moneyAdded.push({ pennies: 88, note: "GM: Party loot split" });
+          gmChar.customItems.push({ name: "S1-SyncDagger", enc: 0, category: "weapon" });
+          // Player side concurrently: Fortune -1, Stunned, buys Candle (dozen), Story Note
+          const plChar = migrateState(JSON.parse(baseJson));
+          plChar.fortuneSpent = 1;
+          plChar.conditions.Stunned = 1;
+          plChar.inventory.push({ name: "Candle (dozen)", price: 12, enc: 0 });
+          plChar.characterNotes = "Player concurrent note";
+
+          const m1 = mergeCharacterStates(baseJson, plChar, gmChar);
+          const s01NonOverlapOk = m1.conflicts.length === 0
+            && m1.merged.xp.total === 60
+            && m1.merged.xp.log.length === 2
+            && m1.merged.curWounds === 11
+            && m1.merged.fortuneSpent === 1
+            && m1.merged.conditions.Bleeding === 1
+            && m1.merged.conditions.Stunned === 1
+            && m1.merged.moneyAdded.some((m) => m.pennies === 88)
+            && m1.merged.customItems.some((c) => c.name === "S1-SyncDagger")
+            && m1.merged.inventory.some((it) => it.name === "Candle (dozen)")
+            && m1.merged.characterNotes === "Player concurrent note";
+
+          // 2. S0-1: True same-field conflict (both change curWounds + characterNotes) -> Conflict Stash + non-green status!
+          const tabA = migrateState(JSON.parse(baseJson));
+          tabA.curWounds = 8; tabA.characterNotes = "Tab A note";
+          const tabB = migrateState(JSON.parse(baseJson));
+          tabB.curWounds = 10; tabB.characterNotes = "Tab B note";
+          const m2 = mergeCharacterStates(baseJson, tabA, tabB);
+          const s01ConflictDiffOk = m2.conflicts.length === 2
+            && m2.conflicts.some((c) => /Wounds: yours 8 vs remote 10/.test(c))
+            && m2.conflicts.some((c) => /Character Notes edited in both/.test(c));
+
+          // 3. S0-1 End-to-End syncAccountNow(): remote GM doc + dirty local player conflict stashes with conflict status
+          saveSyncConflicts([]);
+          const remCloudDoc = {
+            name: "projects/char-dkl22-vault/databases/(default)/documents/users/u_ms/characters/ch_ms0000001",
+            fields: {
+              name: { stringValue: "QA-SYNC-Char2" }, species: { stringValue: "Human" }, career: { stringValue: "Soldier" },
+              campaignId: { stringValue: "" }, updatedAt: { integerValue: "9000" },
+              data: { stringValue: JSON.stringify(tabB) },
+            },
+          };
+          window.fetch = async (url, opts) => {
+            const m = (opts && opts.method) || "GET";
+            const u = String(url || "");
+            if (m === "GET" && u.includes("/users/u_ms/characters?")) return { ok: true, status: 200, json: async () => ({ documents: [remCloudDoc] }) };
+            if (m === "GET" && u.includes("/ch_ms0000001")) return { ok: true, status: 200, json: async () => remCloudDoc };
+            return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+          };
+          saveAuthSession({ uid: "u_ms", email: "ms@test.dev", displayName: "MS", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          saveRoster({
+            activeId: "ch_ms0000001", syncedUid: "u_ms",
+            chars: {
+              ch_ms0000001: {
+                id: "ch_ms0000001", name: "QA-SYNC-Char2", species: "Human", career: "Soldier",
+                campaignId: "", ownerUid: "u_ms", syncedUpdatedAt: 5000, updatedAt: 7000,
+                dirty: true, deleted: false, baseData: baseJson, data: JSON.stringify(tabA),
+              },
+            },
+          });
+          setTabActiveCharId("ch_ms0000001");
+          await syncAccountNow();
+          const stashed = loadSyncConflicts();
+          const s01SyncConflictStashed = stashed.length >= 1
+            && /Wounds: yours 8 vs remote 10/.test(stashed[0].reason)
+            && syncState.status === "conflict";
+
+          // 4. S0-3: Actionable Reload toast on dirty player tab & suppressed on GM View
+          appRole = "gm"; toastState.msg = "";
+          window.__onCrossTabRosterChange({ type: "char-updated", charId: "ch_ms0000001", sameChar: true, updatedAt: 99999 });
+          const s03SuppressedInGm = toastState.msg === "";
+          appRole = "player"; step = "sheet";
+          S = migrateState(JSON.parse(baseJson));
+          S.name = "Dirty In-Memory";
+          window.__onCrossTabRosterChange({ type: "char-updated", charId: "ch_ms0000001", sameChar: true, updatedAt: 99999 });
+          const s03ReloadToastBtn = !!document.querySelector('#toastHost button[data-act="reloadActiveChar"]');
+
+          // 5. S1-1: Rapid double-click on + Award XP preserves custom reason and awards once
+          const xpPc = migrateState(JSON.parse(baseJson));
+          saveGmCampaigns([{
+            id: "cmp_s11", name: "RapidXpCmp", gmName: "GM", gmUids: ["u_ms"], inviteCode: "WFRP-S111",
+            memberUids: ["p1"],
+            party: [{ slotId: "p1:c1", uid: "p1", charId: "c1", playerLabel: "P1", selectedCharId: "c1", chars: [{ id: "c1", name: "QA-SYNC-Char2", data: JSON.stringify(xpPc) }] }],
+            secretDamage: {}, hiddenTalents: {}, corruptionData: {}, gearData: {}, combatTracker: { round: 1, turnIdx: 0, npcs: [] },
+          }]);
+          setActiveGmCampaignId("cmp_s11");
+          gmHubState.verified = true; gmHubState.status = "synced";
+          appRole = "gm"; gmUi.showSwitcher = false; gmUi.tab = "xp";
+          gmUi.xpTarget = "all"; gmUi.xpAmount = "10"; gmUi.xpNote = "S1 rapid"; gmUi.xpBusy = false;
+          ACTIONS.gmAwardXp();
+          ACTIONS.gmAwardXp(); // immediate rapid second click!
+          await new Promise((r) => setTimeout(r, 40));
+          const xpRow = gmPartyRows()[0];
+          const s11RapidXpOk = !!xpRow && xpRow.st.xp.total === 10
+            && xpRow.st.xp.log.length === 1
+            && xpRow.st.xp.log[0].label === "S1 rapid";
+
+          // 6. S1-3: Copy does NOT trigger Duplicate Character Detected warning
+          const copyState = rosterDuplicateById("ch_ms0000001");
+          const dupAfterCopy = findRosterDuplicates();
+          const s13CopyNoDupWarn = !!copyState && dupAfterCopy.duplicates.length === 0;
+
+          // 7. S1-4: Gear Shop purchase appears in Purse & Log Cash Log without double-deducting purse
+          appRole = "player"; step = "gear"; shopFilter.tab = "purse";
+          S = migrateState(JSON.parse(baseJson));
+          S.inventory.push({ name: "Candle (dozen)", price: 12, enc: 0 });
+          render();
+          const purseVal = purseTotal(S);
+          const cashLogHtml = document.getElementById("main").textContent;
+          const s14ShopCashLogOk = purseVal === 468 && cashLogHtml.includes("Bought Candle (dozen)");
+
+          window.fetch = origFetch;
+          return { s01NonOverlapOk, s01ConflictDiffOk, s01SyncConflictStashed, s03SuppressedInGm, s03ReloadToastBtn, s11RapidXpOk, s13CopyNoDupWarn, s14ShopCashLogOk };
+        })()`);
+        Object.entries(multiSyncRes).forEach(([k, v]) => {
+          if (!v) failures.push(`multiSync: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

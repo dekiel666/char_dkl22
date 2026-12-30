@@ -514,7 +514,7 @@ main {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  overflow-y: auto;
+  overflow: hidden;
 }
 .vault-drawer-wrap { width: 100%; max-width: 980px; max-height: 90dvh; margin: auto; display: flex; flex-direction: column; }
 .vault-panel {
@@ -574,6 +574,7 @@ main {
   font-size: 1rem;
   font-weight: 700;
 }
+.vault-panel-head .btn, .vault-col-head .btn { white-space: nowrap; flex-shrink: 0; padding: 6px 10px; }
 .vault-cols { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; align-items: start; }
 .vault-col { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 12px 14px; }
 .vault-col-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; font-size: 0.8438rem; color: var(--heading); margin-bottom: 10px; }
@@ -1407,6 +1408,15 @@ details.sec:not([open]) > summary::after { content: "▸"; }
 .toast-box > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .toast-box.toast-ok { border-color: #3f9c5b; background: #193121; color: #dcf7e4; }
 .toast-box.toast-error { border-color: #d9463b; background: #3e1916; color: #fde4e1; }
+.toast-act-btn {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: inherit;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 4px 10px;
+}
+.toast-act-btn:hover:not([disabled]) { background: rgba(255, 255, 255, 0.28); border-color: rgba(255, 255, 255, 0.55); }
 .toast-close { background: transparent; border: 0; color: inherit; font-size: 1.125rem; line-height: 1; cursor: pointer; min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0; margin: -6px -6px -6px auto; border-radius: var(--radius-sm); flex-shrink: 0; }
 .toast-close:hover { background: rgba(255, 255, 255, 0.12); }
 
@@ -4882,6 +4892,328 @@ async function authDeleteAccount() {
 /* ---------- Local Character Roster (Per-Tab Isolated + Cross-Tab Aware) ---------- */
 const TAB_INSTANCE_ID = randomId("tab_", 8);
 tabActiveCharId = safeSessionGet(TAB_ACTIVE_CHAR_KEY) || null;
+let tabBaseCharId = null;
+let tabBaseData = null;
+
+function setTabBaseSnapshot(charId, dataStr) {
+  tabBaseCharId = charId || null;
+  tabBaseData = typeof dataStr === "string" ? dataStr : null;
+}
+
+function isTabStateClean(st) {
+  if (!tabBaseCharId || tabBaseCharId !== rosterActiveId() || !tabBaseData || !st) return false;
+  try { return JSON.stringify(st) === tabBaseData; } catch { return false; }
+}
+
+/* ---------- 3-Way Domain Merge Engine (S0-1: Zero Silent Overwrites) ---------- */
+function parseMergeState(raw) {
+  if (!raw) return migrateState(newState());
+  try {
+    const obj = typeof raw === "string" ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw));
+    return migrateState(Object.assign(newState(), obj || {}));
+  } catch {
+    return migrateState(newState());
+  }
+}
+
+function mergeDeepEq(a, b) {
+  if (a === b) return true;
+  if (a == null && b == null) return true;
+  try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+}
+
+function mergeAppendList(baseArr, localArr, remoteArr, keyFn) {
+  const b = Array.isArray(baseArr) ? baseArr : [];
+  const l = Array.isArray(localArr) ? localArr : [];
+  const r = Array.isArray(remoteArr) ? remoteArr : [];
+  if (mergeDeepEq(l, b)) return r.map((x) => JSON.parse(JSON.stringify(x)));
+  if (mergeDeepEq(r, b)) return l.map((x) => JSON.parse(JSON.stringify(x)));
+  const countMap = (arr) => {
+    const m = new Map();
+    arr.forEach((item) => {
+      const k = keyFn(item);
+      m.set(k, (m.get(k) || 0) + 1);
+    });
+    return m;
+  };
+  const bCnt = countMap(b);
+  const lCnt = countMap(l);
+  const rCnt = countMap(r);
+  // Start with remote items (preserving deletions made by local against base)
+  const out = [];
+  const seenRemote = new Map();
+  r.forEach((item) => {
+    const k = keyFn(item);
+    const idxInKey = seenRemote.get(k) || 0;
+    seenRemote.set(k, idxInKey + 1);
+    const bc = bCnt.get(k) || 0;
+    const lc = lCnt.get(k) || 0;
+    // If this copy existed in base (idxInKey < bc) and local explicitly removed it (lc <= idxInKey), honor deletion
+    if (idxInKey < bc && lc <= idxInKey) return;
+    out.push(JSON.parse(JSON.stringify(item)));
+  });
+  // Append items newly added on local beyond base count
+  const seenLocal = new Map();
+  l.forEach((item) => {
+    const k = keyFn(item);
+    const idxInKey = seenLocal.get(k) || 0;
+    seenLocal.set(k, idxInKey + 1);
+    const bc = bCnt.get(k) || 0;
+    const rc = rCnt.get(k) || 0;
+    if (idxInKey >= bc && idxInKey >= rc) {
+      out.push(JSON.parse(JSON.stringify(item)));
+    }
+  });
+  return out;
+}
+
+function mergeIndexedGearList(baseArr, localArr, remoteArr, prefix, baseLoc, localLoc, remoteLoc, baseNotes, localNotes, remoteNotes, keyFn) {
+  const b = Array.isArray(baseArr) ? baseArr : [];
+  const l = Array.isArray(localArr) ? localArr : [];
+  const r = Array.isArray(remoteArr) ? remoteArr : [];
+  const locOut = {};
+  const notesOut = {};
+  const copyMeta = (oldKey, newKey, srcLoc, srcNotes) => {
+    if (srcLoc && Object.prototype.hasOwnProperty.call(srcLoc, oldKey)) locOut[newKey] = srcLoc[oldKey];
+    if (srcNotes && Object.prototype.hasOwnProperty.call(srcNotes, oldKey)) notesOut[newKey] = srcNotes[oldKey];
+  };
+  if (mergeDeepEq(l, b)) {
+    const out = r.map((item, idx) => {
+      copyMeta(`${prefix}:${idx}`, `${prefix}:${idx}`, remoteLoc, remoteNotes);
+      return JSON.parse(JSON.stringify(item));
+    });
+    return { items: out, itemLoc: locOut, itemNotes: notesOut };
+  }
+  if (mergeDeepEq(r, b)) {
+    const out = l.map((item, idx) => {
+      copyMeta(`${prefix}:${idx}`, `${prefix}:${idx}`, localLoc, localNotes);
+      return JSON.parse(JSON.stringify(item));
+    });
+    return { items: out, itemLoc: locOut, itemNotes: notesOut };
+  }
+  const countMap = (arr) => {
+    const m = new Map();
+    arr.forEach((item) => { const k = keyFn(item); m.set(k, (m.get(k) || 0) + 1); });
+    return m;
+  };
+  const bCnt = countMap(b);
+  const lCnt = countMap(l);
+  const rCnt = countMap(r);
+  const out = [];
+  const seenR = new Map();
+  r.forEach((item, rIdx) => {
+    const k = keyFn(item);
+    const ord = seenR.get(k) || 0;
+    seenR.set(k, ord + 1);
+    const bc = bCnt.get(k) || 0;
+    const lc = lCnt.get(k) || 0;
+    if (ord < bc && lc <= ord) return; // local deleted this base item
+    const newIdx = out.length;
+    out.push(JSON.parse(JSON.stringify(item)));
+    const rKey = `${prefix}:${rIdx}`;
+    const nKey = `${prefix}:${newIdx}`;
+    // Merge metadata for matching base item if local changed it
+    const bLocV = baseLoc?.[rKey];
+    const lLocV = localLoc?.[rKey];
+    const rLocV = remoteLoc?.[rKey];
+    if (!mergeDeepEq(lLocV, bLocV) && mergeDeepEq(rLocV, bLocV)) {
+      if (lLocV !== undefined) locOut[nKey] = lLocV;
+    } else if (rLocV !== undefined) {
+      locOut[nKey] = rLocV;
+    }
+    const bNoteV = baseNotes?.[rKey];
+    const lNoteV = localNotes?.[rKey];
+    const rNoteV = remoteNotes?.[rKey];
+    if (!mergeDeepEq(lNoteV, bNoteV) && mergeDeepEq(rNoteV, bNoteV)) {
+      if (lNoteV !== undefined) notesOut[nKey] = lNoteV;
+    } else if (rNoteV !== undefined) {
+      notesOut[nKey] = rNoteV;
+    }
+  });
+  const seenL = new Map();
+  l.forEach((item, lIdx) => {
+    const k = keyFn(item);
+    const ord = seenL.get(k) || 0;
+    seenL.set(k, ord + 1);
+    const bc = bCnt.get(k) || 0;
+    const rc = rCnt.get(k) || 0;
+    if (ord >= bc && ord >= rc) {
+      const newIdx = out.length;
+      out.push(JSON.parse(JSON.stringify(item)));
+      copyMeta(`${prefix}:${lIdx}`, `${prefix}:${newIdx}`, localLoc, localNotes);
+    }
+  });
+  return { items: out, itemLoc: locOut, itemNotes: notesOut };
+}
+
+function mergeKeyMap3Way(baseMap, localMap, remoteMap, labelPrefix, conflicts) {
+  const b = (baseMap && typeof baseMap === "object") ? baseMap : {};
+  const l = (localMap && typeof localMap === "object") ? localMap : {};
+  const r = (remoteMap && typeof remoteMap === "object") ? remoteMap : {};
+  const out = {};
+  const keys = new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)]);
+  keys.forEach((k) => {
+    const bv = b[k];
+    const lv = l[k];
+    const rv = r[k];
+    const lCh = !mergeDeepEq(lv, bv);
+    const rCh = !mergeDeepEq(rv, bv);
+    let chosen;
+    if (lCh && !rCh) chosen = lv;
+    else if (!lCh && rCh) chosen = rv;
+    else if (mergeDeepEq(lv, rv)) chosen = rv;
+    else {
+      chosen = rv;
+      if (conflicts && labelPrefix) {
+        conflicts.push(`${labelPrefix} ${k}: yours ${lv ?? "0"} vs remote ${rv ?? "0"}`);
+      }
+    }
+    if (chosen !== undefined && chosen !== null && chosen !== 0 && chosen !== "") {
+      out[k] = typeof chosen === "object" ? JSON.parse(JSON.stringify(chosen)) : chosen;
+    } else if (chosen === 0 && labelPrefix === "Adv") {
+      // skip zero advances
+    } else if (chosen !== undefined && labelPrefix === "Map") {
+      out[k] = chosen;
+    }
+  });
+  return out;
+}
+
+function mergeCharacterStates(baseRaw, localRaw, remoteRaw) {
+  const base = parseMergeState(baseRaw);
+  const local = parseMergeState(localRaw);
+  const remote = parseMergeState(remoteRaw);
+  const merged = JSON.parse(JSON.stringify(remote));
+  const conflicts = [];
+
+  // 1. Scalar fields (3-way merge with explicit conflict reporting on same-field collision)
+  const scalarFields = [
+    ["curWounds", "Wounds", (v) => (v == null ? "Full" : String(v))],
+    ["fortuneSpent", "Fortune spent", (v) => String(v || 0)],
+    ["corruption", "Corruption", (v) => String(v || 0)],
+    ["statusMod", "Status modifier", (v) => String(v || 0)],
+    ["name", "Name", (v) => String(v || "(Unnamed)")],
+    ["ambition", "Long-term Ambition", (v) => (v ? `"${String(v).slice(0, 30)}"` : "empty")],
+    ["partyAmbition", "Party Ambition", (v) => (v ? `"${String(v).slice(0, 30)}"` : "empty")],
+    ["characterNotes", "Character Notes", () => "edited"],
+    ["notes", "Background Notes", () => "edited"],
+    ["portrait", "Portrait", (v) => (v ? "set" : "removed")],
+    ["species", "Species", (v) => String(v || "none")],
+    ["speciesMode", "Species Mode", (v) => String(v || "none")],
+    ["speciesRoll", "Species Roll", (v) => String(v ?? "none")],
+    ["career", "Career", (v) => String(v || "none")],
+    ["careerMode", "Career Mode", (v) => String(v || "none")],
+    ["careerLevel", "Career Level", (v) => String(v || 1)],
+    ["ticks", "Career Ticks", (v) => String(v || 0)],
+    ["charMethod", "Char Method", (v) => String(v || "none")],
+    ["manualChars", "Manual Chars", (v) => String(!!v)],
+    ["rollsA", "Char Rolls", () => "changed"],
+    ["rollsC", "Char Rolls C", () => "changed"],
+    ["assign", "Char Assignment", () => "changed"],
+    ["points", "Point Buy", () => "changed"],
+    ["charBonus", "Career Char Bonus", () => "changed"],
+    ["speciesSkills", "Species Skills", () => "changed"],
+    ["careerSkillChoice", "Career Skill Choices", () => "changed"],
+    ["careerAdv", "Creation Skill Adv", () => "changed"],
+    ["speciesTalentChoice", "Species Talents", () => "changed"],
+    ["randomTalents", "Random Talents", () => "changed"],
+    ["dooming", "Dooming", () => "changed"],
+    ["careerTalent", "Career Talent", (v) => String(v || "none")],
+    ["careerTalentEntry", "Career Talent Entry", (v) => String(v || "none")],
+    ["talentChoice", "Talent Choices", () => "changed"],
+    ["trappingChoice", "Trapping Choices", () => "changed"],
+    ["wealth", "Starting Wealth", () => "changed"],
+    ["lore", "Lore", (v) => String(v || "none")],
+    ["deity", "Deity", (v) => String(v || "none")],
+    ["shareId", "Share Link", (v) => String(v || "none")],
+    ["shareOwnerUid", "Share Owner", (v) => String(v || "none")],
+    ["allowNonCareer", "Allow Non-Career", (v) => String(!!v)],
+  ];
+  scalarFields.forEach(([key, label, fmt]) => {
+    const bv = base[key];
+    const lv = local[key];
+    const rv = remote[key];
+    const lCh = !mergeDeepEq(lv, bv);
+    const rCh = !mergeDeepEq(rv, bv);
+    if (lCh && !rCh) {
+      merged[key] = lv === undefined ? undefined : JSON.parse(JSON.stringify(lv));
+    } else if (!lCh && rCh) {
+      merged[key] = rv === undefined ? undefined : JSON.parse(JSON.stringify(rv));
+    } else if (lCh && rCh && !mergeDeepEq(lv, rv)) {
+      if ((key === "characterNotes" || key === "notes") && typeof lv === "string" && typeof rv === "string") {
+        conflicts.push(`${label} edited in both sessions`);
+      } else {
+        conflicts.push(`${label}: yours ${fmt(lv)} vs remote ${fmt(rv)}`);
+      }
+      merged[key] = rv === undefined ? undefined : JSON.parse(JSON.stringify(rv));
+    }
+  });
+
+  // 2. Appearance & Background sub-fields
+  merged.appearance = mergeKeyMap3Way(base.appearance, local.appearance, remote.appearance, "Map", null);
+  merged.bg = mergeKeyMap3Way(base.bg, local.bg, remote.bg, "Map", null);
+
+  // 3. Conditions (per-condition 3-way merge so GM Bleeding + Player Stunned BOTH survive!)
+  merged.conditions = mergeKeyMap3Way(base.conditions, local.conditions, remote.conditions, "Condition", conflicts);
+
+  // 4. Characteristic modifiers & XP Advances (per-key 3-way merge)
+  merged.charOther = mergeKeyMap3Way(base.charOther, local.charOther, remote.charOther, "Modifier", conflicts);
+  merged.adv = {
+    chars: mergeKeyMap3Way(base.adv?.chars, local.adv?.chars, remote.adv?.chars, "Adv", conflicts),
+    skills: mergeKeyMap3Way(base.adv?.skills, local.adv?.skills, remote.adv?.skills, "Adv", conflicts),
+  };
+
+  // 5. XP Log & Total (append-only union merge + additive delta on xp.total)
+  const xpKey = (e) => `${e?.ts || 0}|${e?.source || ""}|${e?.type || ""}|${e?.label || ""}|${e?.award || 0}|${e?.cost || 0}`;
+  const mergedXpLog = mergeAppendList(base.xp?.log, local.xp?.log, remote.xp?.log, xpKey);
+  const bXp = Math.trunc(+base.xp?.total || 0);
+  const lXp = Math.trunc(+local.xp?.total || 0);
+  const rXp = Math.trunc(+remote.xp?.total || 0);
+  merged.xp = {
+    total: Math.max(0, bXp + (lXp - bXp) + (rXp - bXp)),
+    log: mergedXpLog,
+  };
+
+  // 6. Purse cash logs & Fate log (append-only union merge!)
+  const coinKey = (m) => `${Math.trunc(+m?.pennies || 0)}|${String(m?.note || "")}`;
+  merged.moneyAdded = mergeAppendList(base.moneyAdded, local.moneyAdded, remote.moneyAdded, coinKey);
+  merged.moneyLost = mergeAppendList(base.moneyLost, local.moneyLost, remote.moneyLost, coinKey);
+  const fateKey = (f) => `${f?.stat || ""}|${f?.delta || 0}|${String(f?.note || "")}`;
+  merged.fateLog = mergeAppendList(base.fateLog, local.fateLog, remote.fateLog, fateKey);
+
+  // 7. Inventory, Custom Items, Storage Locations & Item Notes (union merge + index-safe metadata!)
+  const invKey = (it) => `${String(it?.name || "")}|${it?.price ?? ""}|${it?.enc ?? ""}|${it?.loot ? 1 : 0}`;
+  const custKey = (it) => `${String(it?.name || "")}|${it?.enc ?? ""}|${it?.category || "trap"}|${it?.damage || ""}|${it?.ap ?? ""}`;
+  const invMerged = mergeIndexedGearList(base.inventory, local.inventory, remote.inventory, "buy", base.itemLoc, local.itemLoc, remote.itemLoc, base.itemNotes, local.itemNotes, remote.itemNotes, invKey);
+  const custMerged = mergeIndexedGearList(base.customItems, local.customItems, remote.customItems, "custom", base.itemLoc, local.itemLoc, remote.itemLoc, base.itemNotes, local.itemNotes, remote.itemNotes, custKey);
+  merged.inventory = invMerged.items;
+  merged.customItems = custMerged.items;
+  // Preserve start:* metadata via 3-way map merge + attach remapped buy:* and custom:* metadata
+  const startLocBase = Object.fromEntries(Object.entries(base.itemLoc || {}).filter(([k]) => !k.startsWith("buy:") && !k.startsWith("custom:")));
+  const startLocLocal = Object.fromEntries(Object.entries(local.itemLoc || {}).filter(([k]) => !k.startsWith("buy:") && !k.startsWith("custom:")));
+  const startLocRemote = Object.fromEntries(Object.entries(remote.itemLoc || {}).filter(([k]) => !k.startsWith("buy:") && !k.startsWith("custom:")));
+  const startNoteBase = Object.fromEntries(Object.entries(base.itemNotes || {}).filter(([k]) => !k.startsWith("buy:") && !k.startsWith("custom:")));
+  const startNoteLocal = Object.fromEntries(Object.entries(local.itemNotes || {}).filter(([k]) => !k.startsWith("buy:") && !k.startsWith("custom:")));
+  const startNoteRemote = Object.fromEntries(Object.entries(remote.itemNotes || {}).filter(([k]) => !k.startsWith("buy:") && !k.startsWith("custom:")));
+  merged.itemLoc = Object.assign(mergeKeyMap3Way(startLocBase, startLocLocal, startLocRemote, "Map", null), invMerged.itemLoc, custMerged.itemLoc);
+  merged.itemNotes = Object.assign(mergeKeyMap3Way(startNoteBase, startNoteLocal, startNoteRemote, "Map", null), invMerged.itemNotes, custMerged.itemNotes);
+
+  // 8. Discarded log, Removed starting gear, Critical wounds, Spells, Miracles, Talents
+  const discKey = (d) => `${d?.name || ""}|${d?.removedByGm ? 1 : 0}|${d?.gmReason || ""}|${d?.ts || 0}`;
+  merged.discardedLog = mergeAppendList(base.discardedLog, local.discardedLog, remote.discardedLog, discKey);
+  merged.removedGear = mergeAppendList(base.removedGear, local.removedGear, remote.removedGear, (x) => String(x));
+  merged.critWounds = mergeAppendList(base.critWounds, local.critWounds, remote.critWounds, (c) => `${c?.loc || ""}|${c?.text || ""}`);
+  merged.spells = mergeAppendList(base.spells, local.spells, remote.spells, (x) => String(x));
+  merged.miracles = mergeAppendList(base.miracles, local.miracles, remote.miracles, (x) => String(x));
+  merged.boughtTalents = mergeAppendList(base.boughtTalents, local.boughtTalents, remote.boughtTalents, (x) => String(x));
+  merged.l2Trappings = mergeAppendList(base.l2Trappings, local.l2Trappings, remote.l2Trappings, (x) => String(x));
+  merged.careerHistory = mergeAppendList(base.careerHistory, local.careerHistory, remote.careerHistory, (x) => String(x));
+
+  // 9. Monotonic revision bump
+  merged._rev = Math.max(Math.trunc(+base._rev || 0), Math.trunc(+local._rev || 0), Math.trunc(+remote._rev || 0)) + 1;
+  migrateState(merged);
+  return { merged, mergedJson: JSON.stringify(merged), conflicts };
+}
 
 let rosterBroadcastChannel = null;
 try {
@@ -5086,9 +5418,29 @@ function rosterSaveActiveState(st, { markDirty = true } = {}) {
   if (!id) return;
   // Re-read fresh roster from storage so sibling tabs' characters are never clobbered
   const roster = loadRoster();
-  const json = JSON.stringify(st);
+  let json = JSON.stringify(st);
   const prev = roster.chars[id];
-  if (prev && prev.data === json && !prev.deleted) return;
+  if (prev && prev.data === json && !prev.deleted) {
+    setTabBaseSnapshot(id, json);
+    return;
+  }
+  // S0-1: If another tab updated this character in localStorage since our last load/save, 3-way merge instead of overwriting!
+  if (prev && !prev.deleted && tabBaseCharId === id && tabBaseData && (prev.updatedAt || 0) > lastKnownActiveUpdatedAt && prev.data !== tabBaseData && prev.data !== json) {
+    const res = mergeCharacterStates(tabBaseData, st, prev.data);
+    if (res.conflicts.length) {
+      const c = pushSyncConflict({
+        charId: id, name: st.name || prev.name, species: charSummaryFromState(st).species, career: st.career || prev.career,
+        data: json, updatedAt: Date.now(),
+        reason: `Cross-tab conflict — ${res.conflicts.join("; ")}`,
+      });
+      if (c && typeof window !== "undefined" && typeof window.__onSyncConflicts === "function") {
+        window.__onSyncConflicts([c]);
+      }
+    }
+    Object.keys(st).forEach((k) => delete st[k]);
+    Object.assign(st, res.merged);
+    json = res.mergedJson;
+  }
   const sum = charSummaryFromState(st);
   const now = Date.now();
   const signedUid = isSignedIn() ? (getAuthUser()?.uid || "") : "";
@@ -5100,6 +5452,8 @@ function rosterSaveActiveState(st, { markDirty = true } = {}) {
     syncedUpdatedAt: prev?.syncedUpdatedAt || 0,
     createdLocallyAt: prev?.createdLocallyAt || 0,
     userCreated: !!prev?.userCreated,
+    copiedFrom: prev?.copiedFrom || "",
+    baseData: prev?.baseData || (prev?.syncedUpdatedAt ? prev.data : ""),
     updatedAt: now,
     dirty: markDirty,
     deleted: false,
@@ -5110,6 +5464,7 @@ function rosterSaveActiveState(st, { markDirty = true } = {}) {
     roster.activeId = id;
   }
   lastKnownActiveUpdatedAt = now;
+  setTabBaseSnapshot(id, json);
   saveRoster(roster);
   broadcastRosterEvent("char-updated", id, now);
   if (markDirty && isSignedIn() && (nextEntry.userCreated || !isBlankCharacterEntry(nextEntry))) scheduleCloudPush(id);
@@ -5269,6 +5624,7 @@ function rosterLoadStateById(id) {
   roster.activeId = id;
   setTabActiveCharId(id);
   lastKnownActiveUpdatedAt = entry.updatedAt || 0;
+  setTabBaseSnapshot(id, entry.data);
   saveRoster(roster);
   try {
     const st = Object.assign(newState(), JSON.parse(entry.data));
@@ -5279,7 +5635,7 @@ function rosterLoadStateById(id) {
   }
 }
 
-function rosterCreateNew(stateObj, { ignoreLimit = false, userCreated = true } = {}) {
+function rosterCreateNew(stateObj, { ignoreLimit = false, userCreated = true, copiedFrom = "" } = {}) {
   const roster = loadRoster();
   const activeCount = Object.values(roster.chars).filter((c) => !c.deleted).length;
   if (!ignoreLimit && activeCount >= MAX_CHARS_PER_ACCOUNT) {
@@ -5290,6 +5646,7 @@ function rosterCreateNew(stateObj, { ignoreLimit = false, userCreated = true } =
   const sum = charSummaryFromState(st);
   const now = Date.now();
   const signedUid = isSignedIn() ? (getAuthUser()?.uid || "") : "";
+  const dataStr = JSON.stringify(st);
   const entry = {
     id,
     ...sum,
@@ -5298,15 +5655,18 @@ function rosterCreateNew(stateObj, { ignoreLimit = false, userCreated = true } =
     syncedUpdatedAt: 0,
     createdLocallyAt: now,
     userCreated: !!userCreated,
+    copiedFrom: copiedFrom || "",
+    baseData: "",
     updatedAt: now,
     dirty: true,
     deleted: false,
-    data: JSON.stringify(st),
+    data: dataStr,
   };
   roster.activeId = id;
   roster.chars[id] = entry;
   setTabActiveCharId(id);
   lastKnownActiveUpdatedAt = now;
+  setTabBaseSnapshot(id, dataStr);
   saveRoster(roster);
   broadcastRosterEvent("roster-changed", id, now);
   if (isSignedIn() && (entry.userCreated || !isBlankCharacterEntry(entry))) scheduleCloudPush(id);
@@ -5329,8 +5689,8 @@ function findRosterDuplicates() {
     return (e.campaignId ? 1000000 : 0) + (xp * 100) + (inv * 10) + ((e.updatedAt || 0) / 1e13);
   };
 
-  const realEntries = entries.filter((e) => !isBlankCharacterEntry(e));
-  const blankEntries = entries.filter((e) => isBlankCharacterEntry(e));
+  const realEntries = entries.filter((e) => !isBlankCharacterEntry(e) && !e.copiedFrom);
+  const blankEntries = entries.filter((e) => isBlankCharacterEntry(e) && !e.userCreated);
   const groups = [];
   const dupIds = new Set();
 
@@ -5420,7 +5780,7 @@ function rosterDuplicateById(id) {
   st.shareId = "";
   st.shareOwnerUid = "";
   st.name = st.name ? `${st.name} (Copy)` : "Unnamed (Copy)";
-  return rosterCreateNew(st, { ignoreLimit: true });
+  return rosterCreateNew(st, { ignoreLimit: true, userCreated: true, copiedFrom: id });
 }
 
 function rosterDeleteById(id) {
@@ -5556,6 +5916,7 @@ function fromUserCharDoc(doc) {
     updatedAt,
     syncedUpdatedAt: updatedAt,
     createdLocallyAt: 0,
+    baseData: f.data.stringValue,
     data: f.data.stringValue,
     dirty: false,
     deleted: false,
@@ -6202,35 +6563,83 @@ async function pushSingleUserChar(charId) {
       saveRoster(latest);
       if (deletedShareId) revokeCharacterShare(deletedShareId).catch(() => {});
     } else {
+      // S0-1: Read remote before writing so concurrent GM / peer-tab edits are 3-way merged instead of silently wiped!
+      let entryToPush = entry;
+      let conflictStashed = false;
+      try {
+        const getRes = await authFetch(url);
+        if (getRes.ok) {
+          const remDoc = fromUserCharDoc(await getRes.json());
+          if (remDoc && remDoc.data && remDoc.data !== entry.data && remDoc.updatedAt > (entry.syncedUpdatedAt || 0)) {
+            const baseRaw = entry.baseData || null;
+            const mRes = mergeCharacterStates(baseRaw, entry.data, remDoc.data);
+            if (mRes.conflicts.length) {
+              const c = pushSyncConflict({
+                charId, name: entry.name, species: entry.species, career: entry.career,
+                data: entry.data, updatedAt: entry.updatedAt,
+                reason: `Sync conflict — ${mRes.conflicts.join("; ")}`,
+              });
+              if (c) {
+                conflictStashed = true;
+                if (typeof window !== "undefined" && typeof window.__onSyncConflicts === "function") {
+                  window.__onSyncConflicts([c]);
+                }
+              }
+            }
+            const mSum = charSummaryFromState(mRes.merged);
+            entryToPush = Object.assign({}, entry, mSum, { data: mRes.mergedJson, updatedAt: Math.max(Date.now(), remDoc.updatedAt + 1) });
+          }
+        }
+      } catch { /* proceed with direct push if pre-read fails offline */ }
       const res = await authFetch(url, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toUserCharDoc(entry)),
+        body: JSON.stringify(toUserCharDoc(entryToPush)),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const latest = loadRoster();
       if (latest.chars[charId] && latest.chars[charId].updatedAt === entry.updatedAt) {
-        latest.chars[charId].dirty = false;
-        latest.chars[charId].syncedUpdatedAt = entry.updatedAt;
-        latest.chars[charId].ownerUid = user.uid;
-        latest.chars[charId].createdLocallyAt = 0;
+        const mergedDiff = entryToPush.data !== entry.data;
+        latest.chars[charId] = Object.assign({}, latest.chars[charId], charSummaryFromState(parseMergeState(entryToPush.data)), {
+          data: entryToPush.data,
+          baseData: entryToPush.data,
+          updatedAt: entryToPush.updatedAt,
+          dirty: false,
+          syncedUpdatedAt: entryToPush.updatedAt,
+          ownerUid: user.uid,
+          createdLocallyAt: 0,
+        });
         saveRoster(latest);
+        if (charId === rosterActiveId()) {
+          lastKnownActiveUpdatedAt = entryToPush.updatedAt;
+          setTabBaseSnapshot(charId, entryToPush.data);
+          if (mergedDiff && typeof window !== "undefined" && typeof window.__onLocalRosterActiveUpdated === "function") {
+            window.__onLocalRosterActiveUpdated(charId, entryToPush.data);
+          }
+        }
       }
-      syncLiveShareIfOwned(charId, entry.data).catch(() => {});
-      if (entry.campaignId && /^cmp_[a-z0-9]{8,20}$/.test(entry.campaignId)) {
-        const joinedEntry = loadPlayerJoinedCampaigns().find((j) => j.campaignId === entry.campaignId);
+      syncLiveShareIfOwned(charId, entryToPush.data).catch(() => {});
+      if (entryToPush.campaignId && /^cmp_[a-z0-9]{8,20}$/.test(entryToPush.campaignId)) {
+        const joinedEntry = loadPlayerJoinedCampaigns().find((j) => j.campaignId === entryToPush.campaignId);
         if (joinedEntry) {
           try {
-            const parsed = JSON.parse(entry.data || "{}");
+            const parsed = JSON.parse(entryToPush.data || "{}");
             const card = buildPartyCardFromState({
               charId,
               ownerUid: user.uid,
               playerLabel: joinedEntry.playerLabel || user.displayName || user.email?.split("@")[0] || "Player",
               stateObj: parsed,
             });
-            if (card) upsertPartyCard(entry.campaignId, card).catch(() => {});
+            if (card) upsertPartyCard(entryToPush.campaignId, card).catch(() => {});
           } catch { /* ignore */ }
         }
+      }
+      if (conflictStashed) {
+        syncState.status = "conflict";
+        syncState.lastSync = Date.now();
+        syncState.message = "Sync conflict stashed — review in Account";
+        updateSyncUiOnly();
+        return;
       }
     }
     syncState.status = "synced";
@@ -6278,33 +6687,39 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
         } else if (loc.deleted) {
           toPush.push(id);
         } else if (loc.dirty && rem.updatedAt > (loc.syncedUpdatedAt || 0) && rem.data !== loc.data) {
-          // True two-sided sync conflict between browsers/devices: stash displaced copy safely!
-          if (rem.updatedAt >= (loc.updatedAt || 0)) {
+          // S0-1: 3-way domain merge instead of last-writer-wins!
+          // Non-overlapping GM & Player edits merge cleanly; true same-field collisions go to Conflict Stash with exact diff.
+          const baseRaw = loc.baseData || null;
+          const mRes = mergeCharacterStates(baseRaw, loc.data, rem.data);
+          if (mRes.conflicts.length) {
             const c = pushSyncConflict({
               charId: id, name: loc.name, species: loc.species, career: loc.career,
               data: loc.data, updatedAt: loc.updatedAt,
-              reason: "Local unsynced edits were stashed because a newer cloud save arrived from another device/GM.",
+              reason: `Sync conflict — ${mRes.conflicts.join("; ")}`,
             });
             if (c) newConflicts.push(c);
-            const diffs = diffCharacterForNotifications(loc.data, rem.data, rem.name);
-            diffs.forEach((d) => {
-              const n = addPlayerNotif({ charId: id, charName: d.charName, kind: "gm", summary: d.summary });
-              if (n) newNotifs.push(n);
-            });
-            roster.chars[id] = rem;
-            anyChanged = true;
-            if (activeId === id) {
-              activeChanged = true;
-              lastKnownActiveUpdatedAt = rem.updatedAt || lastKnownActiveUpdatedAt;
-            }
-          } else {
-            const c = pushSyncConflict({
-              charId: id, name: rem.name, species: rem.species, career: rem.career,
-              data: rem.data, updatedAt: rem.updatedAt,
-              reason: "Cloud version was backed up here before pushing newer local edits from this browser.",
-            });
-            if (c) newConflicts.push(c);
-            toPush.push(id);
+          }
+          const diffs = diffCharacterForNotifications(loc.data, mRes.mergedJson, rem.name);
+          diffs.forEach((d) => {
+            const n = addPlayerNotif({ charId: id, charName: d.charName, kind: "gm", summary: d.summary });
+            if (n) newNotifs.push(n);
+          });
+          const mSum = charSummaryFromState(mRes.merged);
+          const nextTs = Math.max(Date.now(), rem.updatedAt + 1);
+          roster.chars[id] = Object.assign({}, loc, mSum, {
+            campaignId: rem.campaignId || loc.campaignId || "",
+            data: mRes.mergedJson,
+            baseData: rem.data,
+            syncedUpdatedAt: rem.updatedAt,
+            updatedAt: nextTs,
+            dirty: mRes.mergedJson !== rem.data,
+          });
+          anyChanged = true;
+          if (mRes.mergedJson !== rem.data) toPush.push(id);
+          if (activeId === id) {
+            activeChanged = true;
+            lastKnownActiveUpdatedAt = nextTs;
+            setTabBaseSnapshot(id, mRes.mergedJson);
           }
         } else if (rem.updatedAt > (loc.updatedAt || 0)) {
           if (rem.data !== loc.data) {
@@ -6314,16 +6729,18 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
               if (n) newNotifs.push(n);
             });
           }
-          roster.chars[id] = rem;
+          roster.chars[id] = Object.assign({}, rem, { copiedFrom: loc.copiedFrom || "" });
           anyChanged = true;
           if (activeId === id) {
             activeChanged = true;
             lastKnownActiveUpdatedAt = rem.updatedAt || lastKnownActiveUpdatedAt;
+            setTabBaseSnapshot(id, rem.data);
           }
         } else if ((loc.updatedAt || 0) > rem.updatedAt || loc.dirty) {
           toPush.push(id);
         } else if (!loc.syncedUpdatedAt) {
           loc.syncedUpdatedAt = rem.updatedAt;
+          if (!loc.baseData) loc.baseData = rem.data;
         }
       });
 
@@ -6383,8 +6800,8 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
             return;
           }
           // 4. Exact content duplicate of an existing cloud character -> merge silently onto cloud ID
-          //    (skip for explicitly user-created blank characters so "+ New Character" always gets its own slot)
-          const fpMatch = (!loc.userCreated || !isBlankCharacterEntry(loc))
+          //    (skip for explicitly user-created blank characters or intentional user copies!)
+          const fpMatch = (!loc.copiedFrom && (!loc.userCreated || !isBlankCharacterEntry(loc)))
             ? remoteFps.get(charContentFingerprint(loc.data))
             : null;
           if (fpMatch) {
@@ -6439,9 +6856,15 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
 
       await syncPlayerCampaigns().catch(() => {});
 
-      syncState.status = "synced";
-      syncState.lastSync = Date.now();
-      syncState.message = "";
+      if (newConflicts.length) {
+        syncState.status = "conflict";
+        syncState.lastSync = Date.now();
+        syncState.message = "Sync conflict stashed — review in Account";
+      } else {
+        syncState.status = "synced";
+        syncState.lastSync = Date.now();
+        syncState.message = "";
+      }
 
       if (newConflicts.length && typeof window !== "undefined" && typeof window.__onSyncConflicts === "function") {
         window.__onSyncConflicts(newConflicts);
@@ -8191,20 +8614,39 @@ async function gmSaveSlotCharacter(slotId, charId, stateObj) {
   if (!initialSlot) throw new Error("Player slot not found.");
   const slotUid = initialSlot.uid;
   const slotPlayerLabel = initialSlot.playerLabel || "";
-  const sum = charSummaryFromState(stateObj);
+  const baseChar = (initialSlot.chars || []).find((c) => c.id === charId) || initialSlot.chars?.[0] || null;
+  const baseRaw = baseChar?.data || "";
+  const url = `${userCharsBaseUrl(slotUid)}/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
+
+  // S0-1: Read fresh player doc before PATCHing so concurrent Player edits (Fortune, Conditions, Gear, Notes) are preserved via 3-way merge!
+  let finalState = stateObj;
+  try {
+    const getRes = await authFetch(url);
+    if (getRes.ok) {
+      const remDoc = fromUserCharDoc(await getRes.json());
+      if (remDoc && remDoc.data && baseRaw && remDoc.data !== baseRaw) {
+        // Preserve all non-overlapping Player edits while keeping GM's explicit reveal authoritative on direct same-field collisions
+        const mRes = mergeCharacterStates(baseRaw, remDoc.data, stateObj);
+        finalState = mRes.merged;
+      }
+    }
+  } catch { /* fallback to direct patch if pre-read unavailable */ }
+
+  const sum = charSummaryFromState(finalState);
   const now = Date.now();
+  const dataJson = JSON.stringify(finalState);
   const updated = {
     id: charId,
     ...sum,
     campaignId: cmp.id,
     ownerUid: slotUid,
     syncedUpdatedAt: now,
+    baseData: dataJson,
     updatedAt: now,
-    data: JSON.stringify(stateObj),
+    data: dataJson,
     dirty: false,
     deleted: false,
   };
-  const url = `${userCharsBaseUrl(slotUid)}/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
   const res = await authFetch(url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -8232,6 +8674,8 @@ async function gmSaveSlotCharacter(slotId, charId, stateObj) {
       roster.chars[charId] = Object.assign({}, roster.chars[charId], updated);
       saveRoster(roster);
       if (roster.activeId === charId) {
+        lastKnownActiveUpdatedAt = now;
+        setTabBaseSnapshot(charId, updated.data);
         safeLocalSet("dkl-character-v1", updated.data);
         if (typeof window !== "undefined" && typeof window.__onLocalRosterActiveUpdated === "function") {
           window.__onLocalRosterActiveUpdated(charId, updated.data);
@@ -8244,7 +8688,7 @@ async function gmSaveSlotCharacter(slotId, charId, stateObj) {
     charId,
     ownerUid: slotUid,
     playerLabel: slotPlayerLabel,
-    stateObj,
+    stateObj: finalState,
   });
   if (card) upsertPartyCard(cmp.id, card).catch(() => {});
   return updated;
@@ -8906,6 +9350,7 @@ let gmUi = {
   newCmpGm: "",
   newCmpError: "",
   editXp: null,
+  xpBusy: false,
   collapsedCards: {},
   gmRestoreExclude: {},
   gmCardRestoreSel: {},
@@ -8963,7 +9408,7 @@ function closeOverlayById(id) {
   else if (id === "feedback") { feedbackUi.open = false; feedbackUi.error = ""; }
   else if (id === "import") pendingImport = null;
   else if (id === "gmMore") gmUi.moreOpen = false;
-  else if (id === "vault") syncState.drawerOpen = false;
+  else if (id === "vault") { syncState.drawerOpen = false; syncState.frozenOrder = null; }
   else if (id === "lookup") { lookupFilter.open = false; lookupFilter.q = ""; }
   else if (id === "gmInspect") { gmUi.inspectSlotId = null; gmUi.inspectArchiveCharId = null; }
 }
@@ -8997,8 +9442,9 @@ function syncOverlayHistory({ popClosed = true } = {}) {
     } catch { /* ignore history restrictions on opaque origins */ }
   });
 }
-let toastState = { msg: "", kind: "info", timer: null };
+let toastState = { msg: "", kind: "info", actionAct: "", actionLabel: "", actionArg: "", timer: null };
 let gmPollTimer = null;
+let gmPollInFlight = false;
 let playerPollTimer = null;
 function updateWakeBtnDom() {
   const b = document.getElementById("wakeToggleBtn");
@@ -9092,21 +9538,28 @@ function shouldAutoReportToastError(msg) {
   }
   return true;
 }
-function showToast(msg, kind = "info") {
+function showToast(msg, kind = "info", opts = {}) {
   if (toastState.timer) { clearTimeout(toastState.timer); toastState.timer = null; }
   toastState.msg = String(msg || "");
   toastState.kind = kind;
+  toastState.actionAct = String(opts?.actionAct || "");
+  toastState.actionLabel = String(opts?.actionLabel || "");
+  toastState.actionArg = String(opts?.actionArg || "");
   renderToastIntoDom();
   if (kind === "error" && shouldAutoReportToastError(toastState.msg) && typeof reportAppError === "function") {
     const ctx = currentFeedbackContext();
     reportAppError({ source: "toast", message: toastState.msg, stack: "", screen: ctx.screen, platform: ctx.platform });
   }
   if (toastState.msg && typeof setTimeout === "function") {
+    const dur = toastState.actionAct ? 8000 : 4500;
     const t = setTimeout(() => {
       toastState.msg = "";
+      toastState.actionAct = "";
+      toastState.actionLabel = "";
+      toastState.actionArg = "";
       toastState.timer = null;
       renderToastIntoDom();
-    }, 4500);
+    }, dur);
     if (t && typeof t.unref === "function") t.unref();
     toastState.timer = t;
   }
@@ -9114,8 +9567,11 @@ function showToast(msg, kind = "info") {
 function renderToastIntoDom() {
   const el = document.getElementById("toastHost");
   if (!el) return;
+  const actBtn = (toastState.actionAct && toastState.actionLabel)
+    ? `<button type="button" class="btn sm toast-act-btn" data-act="${esc(toastState.actionAct)}" data-arg="${esc(toastState.actionArg)}">${esc(toastState.actionLabel)}</button>`
+    : "";
   el.innerHTML = toastState.msg
-    ? `<div class="toast-box toast-${esc(toastState.kind)}" role="status"><span>${esc(toastState.msg)}</span><button type="button" class="toast-close" data-act="dismissToast" aria-label="Dismiss">×</button></div>`
+    ? `<div class="toast-box toast-${esc(toastState.kind)}" role="status"><span>${esc(toastState.msg)}</span>${actBtn}<button type="button" class="toast-close" data-act="dismissToast" aria-label="Dismiss">×</button></div>`
     : "";
 }
 function currentFeedbackContext() {
@@ -9367,8 +9823,9 @@ function updatePlayerPolling() {
     if (syncState.status === "syncing") return;
     const activeTag = typeof document !== "undefined" ? document.activeElement?.tagName : "";
     if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
-  }, 15000);
+  }, 5000);
   if (t && typeof t.unref === "function") t.unref();
   playerPollTimer = t;
 }
@@ -9376,7 +9833,11 @@ function updateGmPolling() {
   if (gmPollTimer) { clearInterval(gmPollTimer); gmPollTimer = null; }
   if (appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher && typeof setInterval === "function") {
     const t = setInterval(() => {
-      if (appRole !== "gm" || !isSignedIn() || !getActiveGmCampaign()) return;
+      if (appRole !== "gm" || !isSignedIn() || !getActiveGmCampaign() || gmPollInFlight) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const activeTag = typeof document !== "undefined" ? (document.activeElement?.tagName || "") : "";
+      if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
+      gmPollInFlight = true;
       gmSyncAllVaults().then((changed) => {
         if (gmHubState.activeInvalidated) {
           if (loadGmCampaigns().length !== 1) gmUi.showSwitcher = true;
@@ -9384,8 +9845,8 @@ function updateGmPolling() {
           gmUi.inspectArchiveCharId = null;
         }
         if ((changed || gmHubState.activeInvalidated) && appRole === "gm") render();
-      });
-    }, 15000);
+      }).finally(() => { gmPollInFlight = false; });
+    }, 3000);
     if (t && typeof t.unref === "function") t.unref();
     gmPollTimer = t;
   }
@@ -10507,6 +10968,8 @@ function viewGear() {
     const mode = shopFilter.cashMode === "loss" ? "loss" : "add";
     const cashIn = (S.moneyAdded || []).map((m, i) => `<li class="gear-cash-row"><span class="ok tabular-nums"><b>+ ${fmtMoney(m.pennies)}</b></span><span class="grow small">${m.note ? esc(m.note) : `<span class="muted">Cash added</span>`}</span>${btn("removeMoney", "×", String(i), "sm")}</li>`).join("");
     const cashOut = (S.moneyLost || []).map((m, i) => `<li class="gear-cash-row"><span class="warn tabular-nums"><b>− ${fmtMoney(m.pennies)}</b></span><span class="grow small">${m.note ? esc(m.note) : `<span class="muted">Cash lost</span>`}</span>${btn("removeMoneyLost", "×", String(i), "sm")}</li>`).join("");
+    const shopPurchases = (S.inventory || []).filter((it) => it && !it.loot && (+it.price || 0) > 0)
+      .map((it) => `<li class="gear-cash-row"><span class="warn tabular-nums"><b>− ${fmtMoney(it.price)}</b></span><span class="grow small">Bought ${esc(it.name)} <span class="tag">Shop</span></span></li>`).join("");
     const formHtml = mode === "add"
       ? `<div class="row add-money">
           <label>GC <input type="number" inputmode="numeric" pattern="[0-9]*" data-bind="_addGC" data-num min="0" max="999999" value="${esc(S._addGC ?? "")}" size="3"></label>
@@ -10537,7 +11000,7 @@ function viewGear() {
     </div>
     <div class="box">
       <h3>Cash Log</h3>
-      ${cashIn || cashOut ? `<ul class="gear-cash-log">${cashIn}${cashOut}</ul>` : `<p class="small muted">No cash additions or losses logged yet.</p>`}
+      ${cashIn || cashOut || shopPurchases ? `<ul class="gear-cash-log">${cashIn}${cashOut}${shopPurchases}</ul>` : `<p class="small muted">No cash additions, purchases, or losses logged yet.</p>`}
     </div>`;
   }
 
@@ -12160,21 +12623,26 @@ async function awardXpToGmSlots(slotIds, amount, note) {
   const label = cleanNote || "GM Award";
   const ts = Date.now();
   const rows = gmPartyRows().filter((r) => slotIds.includes(r.slotId) && r.st && r.charId);
+  gmUi.xpBusy = true;
   let updated = 0;
   let failed = 0;
-  for (const r of rows) {
-    const st = Object.assign(newState(), JSON.parse(JSON.stringify(r.st)));
-    migrateState(st);
-    st.xp = st.xp || { total: 0, log: [] };
-    st.xp.log = st.xp.log || [];
-    st.xp.total = (st.xp.total || 0) + amt;
-    st.xp.log.push({ label, cost: 0, award: amt, source: "gm", ts });
-    try {
-      await gmSaveSlotCharacter(r.slotId, r.charId, st);
-      updated++;
-    } catch {
-      failed++;
+  try {
+    for (const r of rows) {
+      const st = Object.assign(newState(), JSON.parse(JSON.stringify(r.st)));
+      migrateState(st);
+      st.xp = st.xp || { total: 0, log: [] };
+      st.xp.log = st.xp.log || [];
+      st.xp.total = (st.xp.total || 0) + amt;
+      st.xp.log.push({ label, cost: 0, award: amt, source: "gm", ts });
+      try {
+        await gmSaveSlotCharacter(r.slotId, r.charId, st);
+        updated++;
+      } catch {
+        failed++;
+      }
     }
+  } finally {
+    gmUi.xpBusy = false;
   }
   if (failed > 0) showToast(`Awarded XP to ${updated}, failed to sync ${failed} vault(s).`, "error");
   else if (updated > 0) showToast(`Awarded +${amt} XP to ${updated} player character${updated === 1 ? "" : "s"}.`, "ok");
@@ -12660,7 +13128,7 @@ function renderGmXpCard(p) {
       <div class="gm-inline-xp">
         <input type="number" class="num" min="1" max="100000" step="5" inputmode="numeric" pattern="[0-9]*" data-gm-xp-amt="${esc(slotId)}" value="${esc(single.amt)}" placeholder="XP">
         <input type="text" data-gm-xp-note="${esc(slotId)}" value="${esc(single.note)}" placeholder="Reason (optional)">
-        ${btn("gmAwardSingleXp", "+ Give", slotId, "sm primary")}
+        ${btn("gmAwardSingleXp", gmUi.xpBusy ? "Saving…" : "+ Give", slotId, "sm primary", gmUi.xpBusy)}
       </div>
     </div>
     <div class="gm-section">
@@ -13502,7 +13970,7 @@ function viewGmApp() {
         <label class="gm-xp-recip-lbl">Recipient <select data-gm="xpTarget">${targetOpts}</select></label>
         <label class="gm-xp-amt-lbl">XP <input type="number" class="num" min="1" max="100000" step="5" inputmode="numeric" pattern="[0-9]*" data-gm="xpAmount" value="${esc(gmUi.xpAmount)}"></label>
         <label class="grow">Reason / Note <input type="text" data-gm="xpNote" value="${esc(gmUi.xpNote)}" placeholder="e.g. Session 4 — Jungle Ambush"></label>
-        ${btn("gmAwardXp", "+ Award XP", "", "primary")}
+        ${btn("gmAwardXp", gmUi.xpBusy ? "Awarding…" : "+ Award XP", "", "primary", gmUi.xpBusy)}
       </div>
     </details>` : "";
     return `<h1>GM View — XP &amp; Audit</h1>${topBar}${xpAwardBar}
@@ -13537,13 +14005,22 @@ function vaultBadgeLabel() {
   const c = ico("cloud");
   if (!isSignedIn()) return `${c}<span class="vault-hdr-lbl"> Sign In</span> (${count})`;
   if (syncState.status === "syncing") return `${c}<span class="vault-hdr-lbl"> Syncing…</span> (${count})`;
+  if (syncState.status === "conflict") return `${c}<span class="vault-hdr-lbl"> Conflict!</span> (${count})`;
   if (syncState.status === "offline") return `${c}<span class="vault-hdr-lbl"> Offline</span> (${count})`;
   if (syncState.status === "error") return `${c}<span class="vault-hdr-lbl"> Sync!</span> (${count})`;
   return `${c}<span class="vault-hdr-lbl"> Synced</span> (${count})`;
 }
 function renderVaultDrawer() {
   if (!syncState.drawerOpen) return "";
-  const list = rosterEntries();
+  const rawList = rosterEntries();
+  if (!Array.isArray(syncState.frozenOrder)) {
+    syncState.frozenOrder = rawList.map((c) => c.id);
+  }
+  const byId = new Map(rawList.map((c) => [c.id, c]));
+  const frozenSet = new Set(syncState.frozenOrder);
+  const newOnes = rawList.filter((c) => !frozenSet.has(c.id));
+  const kept = syncState.frozenOrder.map((id) => byId.get(id)).filter(Boolean);
+  const list = [...newOnes, ...kept];
   const atLimit = list.length >= MAX_CHARS_PER_ACCOUNT;
   const activeId = rosterActiveId();
   const user = getAuthUser();
@@ -13569,7 +14046,9 @@ function renderVaultDrawer() {
   }).join("");
   const statusLine = syncState.status === "syncing"
     ? `<span class="small muted">Syncing with Firebase…</span>`
-    : syncState.status === "error"
+    : syncState.status === "conflict"
+      ? `<span class="small warn">⚠ ${esc(syncState.message || "Sync conflict stashed — review above")}</span>`
+      : syncState.status === "error"
       ? `<span class="small warn">${esc(syncState.message)}</span>`
       : syncState.status === "offline"
         ? `<span class="small warn">Offline — edits saved locally and will sync when back online.</span>`
@@ -13708,11 +14187,18 @@ function renderVaultDrawerIntoDom() {
   const btnEl = document.getElementById("vaultToggleBtn");
   if (btnEl) {
     btnEl.innerHTML = vaultBadgeLabel();
-    btnEl.classList.toggle("connected", isSignedIn());
-    btnEl.classList.toggle("sync-err", syncState.status === "error" || syncState.status === "offline");
+    btnEl.classList.toggle("connected", isSignedIn() && syncState.status !== "conflict");
+    btnEl.classList.toggle("sync-err", syncState.status === "error" || syncState.status === "offline" || syncState.status === "conflict");
   }
   const el = document.getElementById("vaultDrawer");
-  if (el) el.innerHTML = renderVaultDrawer();
+  if (el) {
+    // S0-3: Never clobber focused input/select inside open Account modal during background sync!
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (syncState.drawerOpen && active && el.contains(active) && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) {
+      return;
+    }
+    el.innerHTML = renderVaultDrawer();
+  }
 }
 
 /* ---------- global skills & talents lookup ---------- */
@@ -15064,7 +15550,22 @@ const ACTIONS = {
     showToast(`Looted ${g.name}`, "ok");
   },
   toggleNavDone: () => { navShowCompleted = !navShowCompleted; },
-  toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
+  toggleVault: () => {
+    syncState.drawerOpen = !syncState.drawerOpen;
+    syncState.frozenOrder = syncState.drawerOpen ? rosterEntries().map((c) => c.id) : null;
+  },
+  reloadActiveChar: () => {
+    const id = rosterActiveId();
+    const fresh = id ? rosterLoadStateById(id) : null;
+    if (fresh) {
+      S = fresh;
+      toastState.msg = "";
+      toastState.actionAct = "";
+      toastState.actionLabel = "";
+      toastState.actionArg = "";
+      showToast("Reloaded latest character changes.", "ok");
+    }
+  },
   closeVaultBackdrop: (_, el, ev) => {
     if (!ev || ev.target === el) syncState.drawerOpen = false;
   },
@@ -16616,6 +17117,7 @@ const ACTIONS = {
     });
   },
   gmAwardXp: () => {
+    if (gmUi.xpBusy) return;
     const slotIds = gmUi.xpTarget === "all" ? loadGmParty().map((s) => s.slotId) : [gmUi.xpTarget];
     const amt = gmUi.xpAmount;
     const note = gmUi.xpNote;
@@ -16623,6 +17125,7 @@ const ACTIONS = {
     awardXpToGmSlots(slotIds, amt, note);
   },
   gmAwardSingleXp: (slotId) => {
+    if (gmUi.xpBusy) return;
     const box = gmUi.singleXpInputs[slotId] || { amt: "", note: "" };
     gmUi.singleXpInputs[slotId] = { amt: "", note: "" };
     awardXpToGmSlots([slotId], box.amt, box.note);
@@ -17827,7 +18330,10 @@ if (typeof window !== "undefined" && window.addEventListener) {
       if (document.visibilityState !== "visible") return;
       if (keepAwakeEnabled) applyKeepAwake(true, { quiet: true });
       if (!isSignedIn()) return;
-      if (appRole === "player" && !sharedView.shareId) {
+      if (appRole === "gm" && getActiveGmCampaign() && !gmUi.showSwitcher && !gmPollInFlight) {
+        gmPollInFlight = true;
+        gmSyncAllVaults().then((changed) => { if (changed && appRole === "gm") render(); }).finally(() => { gmPollInFlight = false; });
+      } else if (appRole === "player" && !sharedView.shareId) {
         syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
       }
     });
@@ -17860,6 +18366,16 @@ if (typeof window !== "undefined") {
   };
   window.__onCrossTabRosterChange = (info) => {
     if (!info) return;
+    // S0-3 & S1-2: In GM View, never show Player Roster toasts — refresh GM party state cleanly instead!
+    if (appRole === "gm") {
+      if (isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher && !gmPollInFlight) {
+        gmPollInFlight = true;
+        gmSyncAllVaults().then((changed) => {
+          if (changed && appRole === "gm") render();
+        }).finally(() => { gmPollInFlight = false; });
+      }
+      return;
+    }
     if (info.sameChar && info.type === "char-deleted") {
       const next = rosterLoadStateById(rosterActiveId());
       if (next) {
@@ -17873,7 +18389,17 @@ if (typeof window !== "undefined") {
       return;
     }
     if (info.sameChar && info.type === "char-updated") {
-      showToast("This character was updated in another tab. Re-open it from the Roster to reload the latest changes.", "info");
+      // S0-1 & S0-3: Auto-apply clean remote/cross-tab updates; if user has unsaved edits, offer inline Reload button!
+      if (typeof isTabStateClean === "function" && isTabStateClean(S)) {
+        const fresh = rosterLoadStateById(rosterActiveId());
+        if (fresh) {
+          S = fresh;
+          showToast("Character updated from another session.", "info");
+          if (appRole === "player") render();
+          return;
+        }
+      }
+      showToast("This character was updated in another tab.", "info", { actionAct: "reloadActiveChar", actionLabel: "Reload" });
       return;
     }
     if (!info.sameChar && syncState.drawerOpen && appRole === "player") {

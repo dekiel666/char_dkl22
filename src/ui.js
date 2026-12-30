@@ -217,6 +217,7 @@ let gmUi = {
   newCmpGm: "",
   newCmpError: "",
   editXp: null,
+  xpBusy: false,
   collapsedCards: {},
   gmRestoreExclude: {},
   gmCardRestoreSel: {},
@@ -274,7 +275,7 @@ function closeOverlayById(id) {
   else if (id === "feedback") { feedbackUi.open = false; feedbackUi.error = ""; }
   else if (id === "import") pendingImport = null;
   else if (id === "gmMore") gmUi.moreOpen = false;
-  else if (id === "vault") syncState.drawerOpen = false;
+  else if (id === "vault") { syncState.drawerOpen = false; syncState.frozenOrder = null; }
   else if (id === "lookup") { lookupFilter.open = false; lookupFilter.q = ""; }
   else if (id === "gmInspect") { gmUi.inspectSlotId = null; gmUi.inspectArchiveCharId = null; }
 }
@@ -308,8 +309,9 @@ function syncOverlayHistory({ popClosed = true } = {}) {
     } catch { /* ignore history restrictions on opaque origins */ }
   });
 }
-let toastState = { msg: "", kind: "info", timer: null };
+let toastState = { msg: "", kind: "info", actionAct: "", actionLabel: "", actionArg: "", timer: null };
 let gmPollTimer = null;
+let gmPollInFlight = false;
 let playerPollTimer = null;
 function updateWakeBtnDom() {
   const b = document.getElementById("wakeToggleBtn");
@@ -403,21 +405,28 @@ function shouldAutoReportToastError(msg) {
   }
   return true;
 }
-function showToast(msg, kind = "info") {
+function showToast(msg, kind = "info", opts = {}) {
   if (toastState.timer) { clearTimeout(toastState.timer); toastState.timer = null; }
   toastState.msg = String(msg || "");
   toastState.kind = kind;
+  toastState.actionAct = String(opts?.actionAct || "");
+  toastState.actionLabel = String(opts?.actionLabel || "");
+  toastState.actionArg = String(opts?.actionArg || "");
   renderToastIntoDom();
   if (kind === "error" && shouldAutoReportToastError(toastState.msg) && typeof reportAppError === "function") {
     const ctx = currentFeedbackContext();
     reportAppError({ source: "toast", message: toastState.msg, stack: "", screen: ctx.screen, platform: ctx.platform });
   }
   if (toastState.msg && typeof setTimeout === "function") {
+    const dur = toastState.actionAct ? 8000 : 4500;
     const t = setTimeout(() => {
       toastState.msg = "";
+      toastState.actionAct = "";
+      toastState.actionLabel = "";
+      toastState.actionArg = "";
       toastState.timer = null;
       renderToastIntoDom();
-    }, 4500);
+    }, dur);
     if (t && typeof t.unref === "function") t.unref();
     toastState.timer = t;
   }
@@ -425,8 +434,11 @@ function showToast(msg, kind = "info") {
 function renderToastIntoDom() {
   const el = document.getElementById("toastHost");
   if (!el) return;
+  const actBtn = (toastState.actionAct && toastState.actionLabel)
+    ? `<button type="button" class="btn sm toast-act-btn" data-act="${esc(toastState.actionAct)}" data-arg="${esc(toastState.actionArg)}">${esc(toastState.actionLabel)}</button>`
+    : "";
   el.innerHTML = toastState.msg
-    ? `<div class="toast-box toast-${esc(toastState.kind)}" role="status"><span>${esc(toastState.msg)}</span><button type="button" class="toast-close" data-act="dismissToast" aria-label="Dismiss">×</button></div>`
+    ? `<div class="toast-box toast-${esc(toastState.kind)}" role="status"><span>${esc(toastState.msg)}</span>${actBtn}<button type="button" class="toast-close" data-act="dismissToast" aria-label="Dismiss">×</button></div>`
     : "";
 }
 function currentFeedbackContext() {
@@ -678,8 +690,9 @@ function updatePlayerPolling() {
     if (syncState.status === "syncing") return;
     const activeTag = typeof document !== "undefined" ? document.activeElement?.tagName : "";
     if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
-  }, 15000);
+  }, 5000);
   if (t && typeof t.unref === "function") t.unref();
   playerPollTimer = t;
 }
@@ -687,7 +700,11 @@ function updateGmPolling() {
   if (gmPollTimer) { clearInterval(gmPollTimer); gmPollTimer = null; }
   if (appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher && typeof setInterval === "function") {
     const t = setInterval(() => {
-      if (appRole !== "gm" || !isSignedIn() || !getActiveGmCampaign()) return;
+      if (appRole !== "gm" || !isSignedIn() || !getActiveGmCampaign() || gmPollInFlight) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const activeTag = typeof document !== "undefined" ? (document.activeElement?.tagName || "") : "";
+      if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
+      gmPollInFlight = true;
       gmSyncAllVaults().then((changed) => {
         if (gmHubState.activeInvalidated) {
           if (loadGmCampaigns().length !== 1) gmUi.showSwitcher = true;
@@ -695,8 +712,8 @@ function updateGmPolling() {
           gmUi.inspectArchiveCharId = null;
         }
         if ((changed || gmHubState.activeInvalidated) && appRole === "gm") render();
-      });
-    }, 15000);
+      }).finally(() => { gmPollInFlight = false; });
+    }, 3000);
     if (t && typeof t.unref === "function") t.unref();
     gmPollTimer = t;
   }
@@ -1818,6 +1835,8 @@ function viewGear() {
     const mode = shopFilter.cashMode === "loss" ? "loss" : "add";
     const cashIn = (S.moneyAdded || []).map((m, i) => `<li class="gear-cash-row"><span class="ok tabular-nums"><b>+ ${fmtMoney(m.pennies)}</b></span><span class="grow small">${m.note ? esc(m.note) : `<span class="muted">Cash added</span>`}</span>${btn("removeMoney", "×", String(i), "sm")}</li>`).join("");
     const cashOut = (S.moneyLost || []).map((m, i) => `<li class="gear-cash-row"><span class="warn tabular-nums"><b>− ${fmtMoney(m.pennies)}</b></span><span class="grow small">${m.note ? esc(m.note) : `<span class="muted">Cash lost</span>`}</span>${btn("removeMoneyLost", "×", String(i), "sm")}</li>`).join("");
+    const shopPurchases = (S.inventory || []).filter((it) => it && !it.loot && (+it.price || 0) > 0)
+      .map((it) => `<li class="gear-cash-row"><span class="warn tabular-nums"><b>− ${fmtMoney(it.price)}</b></span><span class="grow small">Bought ${esc(it.name)} <span class="tag">Shop</span></span></li>`).join("");
     const formHtml = mode === "add"
       ? `<div class="row add-money">
           <label>GC <input type="number" inputmode="numeric" pattern="[0-9]*" data-bind="_addGC" data-num min="0" max="999999" value="${esc(S._addGC ?? "")}" size="3"></label>
@@ -1848,7 +1867,7 @@ function viewGear() {
     </div>
     <div class="box">
       <h3>Cash Log</h3>
-      ${cashIn || cashOut ? `<ul class="gear-cash-log">${cashIn}${cashOut}</ul>` : `<p class="small muted">No cash additions or losses logged yet.</p>`}
+      ${cashIn || cashOut || shopPurchases ? `<ul class="gear-cash-log">${cashIn}${cashOut}${shopPurchases}</ul>` : `<p class="small muted">No cash additions, purchases, or losses logged yet.</p>`}
     </div>`;
   }
 
@@ -3471,21 +3490,26 @@ async function awardXpToGmSlots(slotIds, amount, note) {
   const label = cleanNote || "GM Award";
   const ts = Date.now();
   const rows = gmPartyRows().filter((r) => slotIds.includes(r.slotId) && r.st && r.charId);
+  gmUi.xpBusy = true;
   let updated = 0;
   let failed = 0;
-  for (const r of rows) {
-    const st = Object.assign(newState(), JSON.parse(JSON.stringify(r.st)));
-    migrateState(st);
-    st.xp = st.xp || { total: 0, log: [] };
-    st.xp.log = st.xp.log || [];
-    st.xp.total = (st.xp.total || 0) + amt;
-    st.xp.log.push({ label, cost: 0, award: amt, source: "gm", ts });
-    try {
-      await gmSaveSlotCharacter(r.slotId, r.charId, st);
-      updated++;
-    } catch {
-      failed++;
+  try {
+    for (const r of rows) {
+      const st = Object.assign(newState(), JSON.parse(JSON.stringify(r.st)));
+      migrateState(st);
+      st.xp = st.xp || { total: 0, log: [] };
+      st.xp.log = st.xp.log || [];
+      st.xp.total = (st.xp.total || 0) + amt;
+      st.xp.log.push({ label, cost: 0, award: amt, source: "gm", ts });
+      try {
+        await gmSaveSlotCharacter(r.slotId, r.charId, st);
+        updated++;
+      } catch {
+        failed++;
+      }
     }
+  } finally {
+    gmUi.xpBusy = false;
   }
   if (failed > 0) showToast(`Awarded XP to ${updated}, failed to sync ${failed} vault(s).`, "error");
   else if (updated > 0) showToast(`Awarded +${amt} XP to ${updated} player character${updated === 1 ? "" : "s"}.`, "ok");
@@ -3971,7 +3995,7 @@ function renderGmXpCard(p) {
       <div class="gm-inline-xp">
         <input type="number" class="num" min="1" max="100000" step="5" inputmode="numeric" pattern="[0-9]*" data-gm-xp-amt="${esc(slotId)}" value="${esc(single.amt)}" placeholder="XP">
         <input type="text" data-gm-xp-note="${esc(slotId)}" value="${esc(single.note)}" placeholder="Reason (optional)">
-        ${btn("gmAwardSingleXp", "+ Give", slotId, "sm primary")}
+        ${btn("gmAwardSingleXp", gmUi.xpBusy ? "Saving…" : "+ Give", slotId, "sm primary", gmUi.xpBusy)}
       </div>
     </div>
     <div class="gm-section">
@@ -4813,7 +4837,7 @@ function viewGmApp() {
         <label class="gm-xp-recip-lbl">Recipient <select data-gm="xpTarget">${targetOpts}</select></label>
         <label class="gm-xp-amt-lbl">XP <input type="number" class="num" min="1" max="100000" step="5" inputmode="numeric" pattern="[0-9]*" data-gm="xpAmount" value="${esc(gmUi.xpAmount)}"></label>
         <label class="grow">Reason / Note <input type="text" data-gm="xpNote" value="${esc(gmUi.xpNote)}" placeholder="e.g. Session 4 — Jungle Ambush"></label>
-        ${btn("gmAwardXp", "+ Award XP", "", "primary")}
+        ${btn("gmAwardXp", gmUi.xpBusy ? "Awarding…" : "+ Award XP", "", "primary", gmUi.xpBusy)}
       </div>
     </details>` : "";
     return `<h1>GM View — XP &amp; Audit</h1>${topBar}${xpAwardBar}
@@ -4848,13 +4872,22 @@ function vaultBadgeLabel() {
   const c = ico("cloud");
   if (!isSignedIn()) return `${c}<span class="vault-hdr-lbl"> Sign In</span> (${count})`;
   if (syncState.status === "syncing") return `${c}<span class="vault-hdr-lbl"> Syncing…</span> (${count})`;
+  if (syncState.status === "conflict") return `${c}<span class="vault-hdr-lbl"> Conflict!</span> (${count})`;
   if (syncState.status === "offline") return `${c}<span class="vault-hdr-lbl"> Offline</span> (${count})`;
   if (syncState.status === "error") return `${c}<span class="vault-hdr-lbl"> Sync!</span> (${count})`;
   return `${c}<span class="vault-hdr-lbl"> Synced</span> (${count})`;
 }
 function renderVaultDrawer() {
   if (!syncState.drawerOpen) return "";
-  const list = rosterEntries();
+  const rawList = rosterEntries();
+  if (!Array.isArray(syncState.frozenOrder)) {
+    syncState.frozenOrder = rawList.map((c) => c.id);
+  }
+  const byId = new Map(rawList.map((c) => [c.id, c]));
+  const frozenSet = new Set(syncState.frozenOrder);
+  const newOnes = rawList.filter((c) => !frozenSet.has(c.id));
+  const kept = syncState.frozenOrder.map((id) => byId.get(id)).filter(Boolean);
+  const list = [...newOnes, ...kept];
   const atLimit = list.length >= MAX_CHARS_PER_ACCOUNT;
   const activeId = rosterActiveId();
   const user = getAuthUser();
@@ -4880,7 +4913,9 @@ function renderVaultDrawer() {
   }).join("");
   const statusLine = syncState.status === "syncing"
     ? `<span class="small muted">Syncing with Firebase…</span>`
-    : syncState.status === "error"
+    : syncState.status === "conflict"
+      ? `<span class="small warn">⚠ ${esc(syncState.message || "Sync conflict stashed — review above")}</span>`
+      : syncState.status === "error"
       ? `<span class="small warn">${esc(syncState.message)}</span>`
       : syncState.status === "offline"
         ? `<span class="small warn">Offline — edits saved locally and will sync when back online.</span>`
@@ -5019,11 +5054,18 @@ function renderVaultDrawerIntoDom() {
   const btnEl = document.getElementById("vaultToggleBtn");
   if (btnEl) {
     btnEl.innerHTML = vaultBadgeLabel();
-    btnEl.classList.toggle("connected", isSignedIn());
-    btnEl.classList.toggle("sync-err", syncState.status === "error" || syncState.status === "offline");
+    btnEl.classList.toggle("connected", isSignedIn() && syncState.status !== "conflict");
+    btnEl.classList.toggle("sync-err", syncState.status === "error" || syncState.status === "offline" || syncState.status === "conflict");
   }
   const el = document.getElementById("vaultDrawer");
-  if (el) el.innerHTML = renderVaultDrawer();
+  if (el) {
+    // S0-3: Never clobber focused input/select inside open Account modal during background sync!
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (syncState.drawerOpen && active && el.contains(active) && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) {
+      return;
+    }
+    el.innerHTML = renderVaultDrawer();
+  }
 }
 
 /* ---------- global skills & talents lookup ---------- */
@@ -6375,7 +6417,22 @@ const ACTIONS = {
     showToast(`Looted ${g.name}`, "ok");
   },
   toggleNavDone: () => { navShowCompleted = !navShowCompleted; },
-  toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
+  toggleVault: () => {
+    syncState.drawerOpen = !syncState.drawerOpen;
+    syncState.frozenOrder = syncState.drawerOpen ? rosterEntries().map((c) => c.id) : null;
+  },
+  reloadActiveChar: () => {
+    const id = rosterActiveId();
+    const fresh = id ? rosterLoadStateById(id) : null;
+    if (fresh) {
+      S = fresh;
+      toastState.msg = "";
+      toastState.actionAct = "";
+      toastState.actionLabel = "";
+      toastState.actionArg = "";
+      showToast("Reloaded latest character changes.", "ok");
+    }
+  },
   closeVaultBackdrop: (_, el, ev) => {
     if (!ev || ev.target === el) syncState.drawerOpen = false;
   },
@@ -7927,6 +7984,7 @@ const ACTIONS = {
     });
   },
   gmAwardXp: () => {
+    if (gmUi.xpBusy) return;
     const slotIds = gmUi.xpTarget === "all" ? loadGmParty().map((s) => s.slotId) : [gmUi.xpTarget];
     const amt = gmUi.xpAmount;
     const note = gmUi.xpNote;
@@ -7934,6 +7992,7 @@ const ACTIONS = {
     awardXpToGmSlots(slotIds, amt, note);
   },
   gmAwardSingleXp: (slotId) => {
+    if (gmUi.xpBusy) return;
     const box = gmUi.singleXpInputs[slotId] || { amt: "", note: "" };
     gmUi.singleXpInputs[slotId] = { amt: "", note: "" };
     awardXpToGmSlots([slotId], box.amt, box.note);
@@ -9138,7 +9197,10 @@ if (typeof window !== "undefined" && window.addEventListener) {
       if (document.visibilityState !== "visible") return;
       if (keepAwakeEnabled) applyKeepAwake(true, { quiet: true });
       if (!isSignedIn()) return;
-      if (appRole === "player" && !sharedView.shareId) {
+      if (appRole === "gm" && getActiveGmCampaign() && !gmUi.showSwitcher && !gmPollInFlight) {
+        gmPollInFlight = true;
+        gmSyncAllVaults().then((changed) => { if (changed && appRole === "gm") render(); }).finally(() => { gmPollInFlight = false; });
+      } else if (appRole === "player" && !sharedView.shareId) {
         syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
       }
     });
@@ -9171,6 +9233,16 @@ if (typeof window !== "undefined") {
   };
   window.__onCrossTabRosterChange = (info) => {
     if (!info) return;
+    // S0-3 & S1-2: In GM View, never show Player Roster toasts — refresh GM party state cleanly instead!
+    if (appRole === "gm") {
+      if (isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher && !gmPollInFlight) {
+        gmPollInFlight = true;
+        gmSyncAllVaults().then((changed) => {
+          if (changed && appRole === "gm") render();
+        }).finally(() => { gmPollInFlight = false; });
+      }
+      return;
+    }
     if (info.sameChar && info.type === "char-deleted") {
       const next = rosterLoadStateById(rosterActiveId());
       if (next) {
@@ -9184,7 +9256,17 @@ if (typeof window !== "undefined") {
       return;
     }
     if (info.sameChar && info.type === "char-updated") {
-      showToast("This character was updated in another tab. Re-open it from the Roster to reload the latest changes.", "info");
+      // S0-1 & S0-3: Auto-apply clean remote/cross-tab updates; if user has unsaved edits, offer inline Reload button!
+      if (typeof isTabStateClean === "function" && isTabStateClean(S)) {
+        const fresh = rosterLoadStateById(rosterActiveId());
+        if (fresh) {
+          S = fresh;
+          showToast("Character updated from another session.", "info");
+          if (appRole === "player") render();
+          return;
+        }
+      }
+      showToast("This character was updated in another tab.", "info", { actionAct: "reloadActiveChar", actionLabel: "Reload" });
       return;
     }
     if (!info.sameChar && syncState.drawerOpen && appRole === "player") {
