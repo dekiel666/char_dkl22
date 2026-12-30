@@ -5,8 +5,9 @@ rules_version = '2';
 // ===============================================================
 //
 // This security rules file protects the Authenticated Account & Campaign
-// Sync model, a developer-only In-App Feedback Tracker, and capability-URL
-// Live Read-Only Character View Sharing:
+// Sync model, a developer-only In-App Feedback Tracker, capability-URL
+// Live Read-Only Character View Sharing, and an automatic client-side
+// Error Logs collection:
 //
 // ---------------------------------------------------------------
 // RETIRED: LEGACY /vaults/{vaultId}
@@ -24,7 +25,7 @@ rules_version = '2';
 //   required for all account, character, campaign, member, join request,
 //   character archive, GM secret, party card, invite, and share write operations.
 //   Anonymous Firebase Auth sessions are explicitly blocked here and may
-//   ONLY create `/feedback` reports.
+//   ONLY create `/feedback` reports and `/errorLogs` entries.
 //   Strict PII separation on /users/{uid}; mutual-consent GM access
 //   to campaign-linked player characters; GM-approved campaign membership
 //   via invite-code gated join requests; permanent GM character archives
@@ -245,6 +246,32 @@ rules_version = '2';
 //        full schema + immutable ownerUid & charId.
 //      - delete: Non-anonymous owner (`resource.data.ownerUid == request.auth.uid`) + valid shareId.
 //
+// ---------------------------------------------------------------
+// AUTOMATIC CLIENT-SIDE ERROR LOGS (Hardened — Developer Read/Triage Only)
+// ---------------------------------------------------------------
+// 12. Collection: /errorLogs/{logId}
+//    Document ID (`logId`): ^err_[a-z0-9]{8,20}$
+//    Fields (exact 10 required fields; NO PII / NO email / NO uid fields allowed):
+//      - source:      string (required, 'onerror' | 'unhandledrejection' | 'sync' | 'toast', immutable)
+//      - message:     string (required, 1..400 chars)
+//      - stack:       string (required, 0..2000 chars)
+//      - screen:      string (required, 0..80 chars)
+//      - platform:    string (required, 0..80 chars)
+//      - appVersion:  string (required, 0..40 chars)
+//      - fingerprint: string (required, 0..120 chars)
+//      - status:      string (required, 'open' | 'resolved' | 'ignored')
+//      - createdAt:   int    (required, 1..9999999999999, immutable)
+//      - updatedAt:   int    (required, 1..9999999999999)
+//    Access:
+//      - get: STRICTLY app developer only (verified email dekiel666@gmail.com) + valid logId.
+//      - list: STRICTLY app developer only + explicit request.query.limit in 1..50.
+//      - create: Any authenticated user (`isAuthenticated()`, including Firebase Anonymous Auth
+//        so signed-out/login errors are captured automatically) + valid logId + full schema +
+//        status == 'open'.
+//      - update: STRICTLY app developer only + valid logId + full schema +
+//        immutable createdAt & source.
+//      - delete: STRICTLY app developer only + valid logId.
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -343,6 +370,10 @@ service cloud.firestore {
 
     function isValidShareId(id) {
       return id is string && id.matches('^shr_[a-zA-Z0-9_-]{12,24}$');
+    }
+
+    function isValidErrorLogId(id) {
+      return id is string && id.matches('^err_[a-z0-9]{8,20}$');
     }
 
     function campaignExists(campaignId) {
@@ -588,6 +619,23 @@ service cloud.firestore {
              data.career is string && data.career.size() <= 80 &&
              isValidEpochInt(data.updatedAt) &&
              data.data is string && data.data.size() >= 2 && data.data.size() <= 100000;
+    }
+
+    function isValidErrorLog(data) {
+      return hasExactFields(data, [
+               'source', 'message', 'stack', 'screen', 'platform',
+               'appVersion', 'fingerprint', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.source is string && data.source in ['onerror', 'unhandledrejection', 'sync', 'toast'] &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+             data.stack is string && data.stack.size() <= 2000 &&
+             data.screen is string && data.screen.size() <= 80 &&
+             data.platform is string && data.platform.size() <= 80 &&
+             data.appVersion is string && data.appVersion.size() <= 40 &&
+             data.fingerprint is string && data.fingerprint.size() <= 120 &&
+             data.status is string && data.status in ['open', 'resolved', 'ignored'] &&
+             isValidEpochInt(data.createdAt) &&
+             isValidEpochInt(data.updatedAt);
     }
 
     // Campaign membership transition helper (player self-join removed; GM approval required)
@@ -1027,6 +1075,38 @@ service cloud.firestore {
       allow delete: if isNonAnonymousUser() &&
                        isValidShareId(shareId) &&
                        resource.data.ownerUid == request.auth.uid;
+    }
+
+    // ===============================================================
+    // 12. /errorLogs/{logId} — Automatic Client-Side Error Logs (Hardened)
+    // ===============================================================
+
+    match /errorLogs/{logId} {
+      // Strictly app developer only with explicit bounded query limit (do not reference logId in list rules).
+      allow list: if isAppDeveloper() &&
+                     request.query.limit is int &&
+                     request.query.limit > 0 &&
+                     request.query.limit <= 50;
+
+      allow get: if isAppDeveloper() && isValidErrorLogId(logId);
+
+      // Any authenticated user (including Firebase Anonymous Auth sessions so
+      // signed-out/login errors are captured automatically) may create a new
+      // error log with strict schema validation and initial 'open' status.
+      allow create: if isAuthenticated() &&
+                       isValidErrorLogId(logId) &&
+                       isValidErrorLog(request.resource.data) &&
+                       request.resource.data.status == 'open';
+
+      // Only the verified app developer may triage/update error logs; createdAt & source immutable.
+      allow update: if isAppDeveloper() &&
+                       isValidErrorLogId(logId) &&
+                       isValidErrorLog(request.resource.data) &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.source == resource.data.source;
+
+      // Only the verified app developer may delete error logs.
+      allow delete: if isAppDeveloper() && isValidErrorLogId(logId);
     }
   }
 }

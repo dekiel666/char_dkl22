@@ -1668,6 +1668,117 @@ if (!isMainThread) {
         Object.entries(fb14Res).forEach(([k, v]) => {
           if (!v) failures.push(`fb14: failed check ${k}`);
         });
+
+        // New Feedback Batch: Campaign second-char checkbox (fb_g6rv7r6fjx56) & Auto /errorLogs (fb_hy3bnt9tctt1)
+        const fbNewRes = await probe.w.eval(`(async () => {
+          const origFetch = window.fetch;
+          const origConfirm = window.confirm;
+          window.confirm = () => true;
+
+          // 1. fb_g6rv7r6fjx56: Clicking second character checkbox inside Account modal fires change & adds char to campaign
+          appRole = "player"; step = "sheet";
+          saveRoster({ activeId: null, chars: {} });
+          const c1 = rosterCreateNew(migrateState(Object.assign(newState(), { species: "human", career: "Soldier", name: "FirstHero" })));
+          const id1 = rosterActiveId();
+          const c2 = rosterCreateNew(migrateState(Object.assign(newState(), { species: "dwarf", career: "Slayer", name: "SecondHero" })));
+          const id2 = rosterActiveId();
+          S = c2;
+          saveAuthSession({ uid: "uMulti", email: "m@test.com", displayName: "M", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          savePlayerJoinedCampaigns([{
+            campaignId: "cmp_multi0001", name: "MultiCmp", gmName: "GM", inviteCode: "WFRP-MULT-1111",
+            charIds: [id1], playerLabel: "M", setupLocks: {}, unlockRequests: {}, partyCards: [],
+          }]);
+          let patchedMemberIds = null;
+          let pushedChar2 = false;
+          window.fetch = async (url, opts) => {
+            const u = String(url);
+            if (u.includes("/members/uMulti") && (!opts || !opts.method)) {
+              return { ok: true, status: 200, json: async () => ({
+                name: "projects/char-dkl22-vault/databases/(default)/documents/campaigns/cmp_multi0001/members/uMulti",
+                fields: {
+                  uid: { stringValue: "uMulti" }, playerLabel: { stringValue: "M" },
+                  charIds: { arrayValue: { values: [{ stringValue: id1 }] } },
+                  inviteCode: { stringValue: "WFRP-MULT-1111" },
+                  joinedAt: { integerValue: "1000" }, updatedAt: { integerValue: "1000" },
+                },
+              }) };
+            }
+            if (u.includes("/members/uMulti") && opts?.method === "PATCH") {
+              const b = JSON.parse(opts.body || "{}");
+              patchedMemberIds = (b.fields?.charIds?.arrayValue?.values || []).map((v) => v.stringValue);
+              return { ok: true, status: 200, json: async () => b };
+            }
+            if (u.includes("/characters/" + id2) && opts?.method === "PATCH") {
+              pushedChar2 = true;
+              return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+            }
+            if (u.includes(":runQuery")) return { ok: true, status: 200, json: async () => [] };
+            return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+          };
+          syncState.drawerOpen = true;
+          render();
+          const chk2 = document.querySelector('input[type="checkbox"][data-act-change="playerToggleCmpChar"][data-arg="cmp_multi0001|' + id2 + '"]');
+          if (chk2) chk2.click();
+          await new Promise((r) => setTimeout(r, 40));
+          const fbCheckboxAddsSecondChar = !!chk2
+            && Array.isArray(patchedMemberIds)
+            && patchedMemberIds.includes(id1)
+            && patchedMemberIds.includes(id2)
+            && pushedChar2;
+          syncState.drawerOpen = false;
+
+          // 2. fb_hy3bnt9tctt1: Automatic error reporting to /errorLogs with redaction & dedup
+          errorLogSession.seen.clear();
+          errorLogSession.sent = 0;
+          errorLogSession.lastAt = 0;
+          errorLogSession.inFlight = false;
+          const errPosts = [];
+          window.fetch = async (url, opts) => {
+            if (String(url).includes("/errorLogs/") && opts?.method === "PATCH") {
+              errPosts.push({ url: String(url), body: JSON.parse(opts.body || "{}") });
+            }
+            return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+          };
+          await reportAppError({
+            source: "onerror",
+            message: "TypeError for dekiel666@gmail.com?key=SECRET999",
+            stack: "Error: boom at app.js:42",
+            screen: "player:sheet",
+            platform: "Android App",
+          });
+          // Same error again -> deduplicated!
+          await reportAppError({
+            source: "onerror",
+            message: "TypeError for dekiel666@gmail.com?key=SECRET999",
+            stack: "Error: boom at app.js:42",
+            screen: "player:sheet",
+            platform: "Android App",
+          });
+          const flds = errPosts[0]?.body?.fields || {};
+          const fbAutoErrorLogs = errPosts.length === 1
+            && errPosts[0].url.includes("/errorLogs/err_")
+            && flds.source?.stringValue === "onerror"
+            && flds.status?.stringValue === "open"
+            && flds.message?.stringValue?.includes("[email]")
+            && flds.message?.stringValue?.includes("key=[redacted]")
+            && !flds.message?.stringValue?.includes("SECRET999");
+
+          // Validation toast does NOT spam /errorLogs; real runtime error toast DOES
+          errorLogSession.lastAt = 0;
+          showToast("Enter a campaign name.", "error");
+          await new Promise((r) => setTimeout(r, 25));
+          const noValidationSpam = errPosts.length === 1;
+          showToast("Failed to sync Wounds: HTTP 500", "error");
+          await new Promise((r) => setTimeout(r, 25));
+          const toastReportsRealErr = errPosts.length === 2 && errPosts[1].body?.fields?.source?.stringValue === "toast";
+
+          window.confirm = origConfirm;
+          window.fetch = origFetch;
+          return { fbCheckboxAddsSecondChar, fbAutoErrorLogs, noValidationSpam, toastReportsRealErr };
+        })()`);
+        Object.entries(fbNewRes).forEach(([k, v]) => {
+          if (!v) failures.push(`fbNew: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

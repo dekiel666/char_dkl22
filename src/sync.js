@@ -41,6 +41,7 @@ const CONFLICT_STASH_KEY = "dkl-sync-conflicts-v1";
 const NOTIFS_KEY = "dkl-notifs-v1";
 const ANON_FB_KEY = "dkl-anon-fb-v1";
 const MAX_CHARS_PER_ACCOUNT = 10;
+const APP_VERSION = "2.2.0";
 const ARCHIVE_RESTORE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const ROLE_KEY = "dkl-role-v1";
 const GM_CAMPAIGNS_KEY = "dkl-gm-campaigns-v2";
@@ -2280,11 +2281,13 @@ async function syncPlayerCampaigns() {
 
 async function setSingleCharacterCampaignId(charId, campaignId) {
   const roster = loadRoster();
-  if (!charId || !roster.chars[charId] || roster.chars[charId].deleted) return;
-  if ((roster.chars[charId].campaignId || "") === (campaignId || "")) return;
-  roster.chars[charId].campaignId = campaignId || "";
-  roster.chars[charId].updatedAt = Date.now();
-  roster.chars[charId].dirty = true;
+  const entry = charId ? roster.chars[charId] : null;
+  if (!entry || entry.deleted) return;
+  const nextCid = campaignId || "";
+  if ((entry.campaignId || "") === nextCid && !entry.dirty && entry.syncedUpdatedAt) return;
+  entry.campaignId = nextCid;
+  entry.updatedAt = Date.now();
+  entry.dirty = true;
   saveRoster(roster);
   await pushSingleUserChar(charId);
 }
@@ -3996,6 +3999,156 @@ async function deleteFeedbackReport(id) {
   const url = `${FIRESTORE_ROOT}/feedback/${encodeURIComponent(id)}?key=${FIREBASE_API_KEY}`;
   const res = await authFetch(url, { method: "DELETE" });
   if (!res.ok && res.status !== 404) throw new Error(`Failed to delete report (HTTP ${res.status})`);
+}
+
+/* ---------- Automatic App Error Logs (/errorLogs — separate from /feedback) ---------- */
+const VALID_ERROR_SOURCES = ["onerror", "unhandledrejection", "sync", "toast"];
+const errorLogSession = {
+  sent: 0,
+  lastAt: 0,
+  inFlight: false,
+  seen: new Set(),
+};
+
+function sanitizeErrorText(raw, maxLen = 400) {
+  return String(raw || "")
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted]")
+    .replace(/([?&](?:key|token|id_token|access_token)=)[^&\s]+/gi, "$1[redacted]")
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function toErrorLogDoc(r) {
+  const now = Date.now();
+  const source = VALID_ERROR_SOURCES.includes(r.source) ? r.source : "toast";
+  const status = ["open", "resolved", "ignored"].includes(r.status) ? r.status : "open";
+  const msg = sanitizeErrorText(r.message || "Unknown error", 400) || "Unknown error";
+  return {
+    fields: {
+      source: fsStr(source),
+      message: fsStr(msg),
+      stack: fsStr(sanitizeErrorText(r.stack || "", 2000)),
+      screen: fsStr(String(r.screen || "").trim().slice(0, 80)),
+      platform: fsStr(String(r.platform || "").trim().slice(0, 80)),
+      appVersion: fsStr(String(r.appVersion || APP_VERSION).trim().slice(0, 40)),
+      fingerprint: fsStr(String(r.fingerprint || "").trim().slice(0, 120)),
+      status: fsStr(status),
+      createdAt: fsInt(r.createdAt || now),
+      updatedAt: fsInt(r.updatedAt || now),
+    },
+  };
+}
+
+function fromErrorLogDoc(doc) {
+  const f = doc?.fields || {};
+  const id = String(doc?.name || "").split("/").pop();
+  if (!id || !/^err_[a-z0-9]{8,20}$/.test(id)) return null;
+  return {
+    id,
+    source: VALID_ERROR_SOURCES.includes(readFsStr(f, "source")) ? readFsStr(f, "source") : "toast",
+    message: readFsStr(f, "message"),
+    stack: readFsStr(f, "stack"),
+    screen: readFsStr(f, "screen"),
+    platform: readFsStr(f, "platform"),
+    appVersion: readFsStr(f, "appVersion"),
+    fingerprint: readFsStr(f, "fingerprint"),
+    status: readFsStr(f, "status") || "open",
+    createdAt: readFsInt(f, "createdAt") || 1,
+    updatedAt: readFsInt(f, "updatedAt") || 1,
+  };
+}
+
+async function reportAppError({ source = "toast", message = "", stack = "", screen = "", platform = "" } = {}) {
+  try {
+    if (typeof fetch !== "function") return null;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
+    const cleanMsg = sanitizeErrorText(message, 400);
+    if (!cleanMsg) return null;
+    if (/\/errorLogs\b/i.test(cleanMsg) || /\/errorLogs\b/i.test(String(stack || ""))) return null;
+    const cleanSrc = VALID_ERROR_SOURCES.includes(source) ? source : "toast";
+    const fp = `${cleanSrc}|${String(screen || "").slice(0, 30)}|${cleanMsg.slice(0, 80)}`.slice(0, 120);
+    const now = Date.now();
+    if (errorLogSession.seen.has(fp)) return null;
+    if (errorLogSession.sent >= 10) return null;
+    if (errorLogSession.inFlight || (now - errorLogSession.lastAt) < 1500) return null;
+    errorLogSession.seen.add(fp);
+    errorLogSession.inFlight = true;
+    errorLogSession.lastAt = now;
+    try {
+      const token = await getFeedbackSubmitToken();
+      const id = randomId("err_", 12);
+      const rec = {
+        id,
+        source: cleanSrc,
+        message: cleanMsg,
+        stack: sanitizeErrorText(stack, 2000),
+        screen: String(screen || "").trim().slice(0, 80),
+        platform: String(platform || "").trim().slice(0, 80),
+        appVersion: APP_VERSION,
+        fingerprint: fp,
+        status: "open",
+        createdAt: now,
+        updatedAt: now,
+      };
+      const url = `${FIRESTORE_ROOT}/errorLogs/${encodeURIComponent(id)}?key=${FIREBASE_API_KEY}`;
+      const res = await fetch(url, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(toErrorLogDoc(rec)),
+      });
+      if (!res.ok) return null;
+      errorLogSession.sent += 1;
+      return rec;
+    } finally {
+      errorLogSession.inFlight = false;
+    }
+  } catch {
+    errorLogSession.inFlight = false;
+    return null;
+  }
+}
+
+async function listErrorLogs(limit = 50) {
+  if (!isSignedIn()) throw new Error("Sign in as the developer account first to view error logs.");
+  const n = Math.max(1, Math.min(50, +limit || 50));
+  const url = `${FIRESTORE_ROOT}/errorLogs?pageSize=${n}&key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url);
+  if (res.status === 403) throw new Error("Developer account sign-in required to read error logs.");
+  if (!res.ok) throw new Error(`Failed to load error logs (HTTP ${res.status})`);
+  const body = await res.json();
+  return (body.documents || [])
+    .map(fromErrorLogDoc)
+    .filter(Boolean)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+async function updateErrorLog(log, { status }) {
+  if (!isSignedIn()) throw new Error("Sign in as the developer account first.");
+  if (!log || !log.id) throw new Error("Invalid error log.");
+  const next = {
+    ...log,
+    status: ["open", "resolved", "ignored"].includes(status) ? status : log.status,
+    updatedAt: Date.now(),
+  };
+  const url = `${FIRESTORE_ROOT}/errorLogs/${encodeURIComponent(log.id)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toErrorLogDoc(next)),
+  });
+  if (!res.ok) throw new Error(`Failed to update error log (HTTP ${res.status})`);
+  return next;
+}
+
+async function deleteErrorLog(id) {
+  if (!isSignedIn()) throw new Error("Sign in as the developer account first.");
+  const url = `${FIRESTORE_ROOT}/errorLogs/${encodeURIComponent(id)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw new Error(`Failed to delete error log (HTTP ${res.status})`);
 }
 
 function updateSyncUiOnly() {

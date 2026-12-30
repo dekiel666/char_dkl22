@@ -18,6 +18,7 @@
    getGmCombatTracker, updateGmCombatTracker, randomId,
    loadSyncConflicts, dismissSyncConflict, restoreSyncConflict,
    loadPlayerNotifs, markAllNotifsRead, clearPlayerNotifs, unreadNotifCount,
+   reportAppError, listErrorLogs, updateErrorLog, deleteErrorLog,
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, getActiveGmCampaignId, setActiveGmCampaignId, isGmUnlocked,
    createGmCampaign, regenerateGmInviteCode, deleteGmCampaign,
    gmHubState, syncGmCampaignsFromCloud,
@@ -228,6 +229,7 @@ let devUi = {
   resetCmpId: "",
   resetCmpPass: "",
   feedback: { items: [], filter: "open", loading: false, loaded: false, error: "" },
+  errorLogs: { items: [], filter: "open", loading: false, loaded: false, error: "" },
 };
 let feedbackUi = { open: false, kind: "bug", title: "", details: "", author: "", busy: false, error: "" };
 let shareUi = { open: false, source: "player", slotId: "", charId: "", name: "", shareId: "", shareOwnerUid: "", busy: false, error: "" };
@@ -316,11 +318,27 @@ function renderPartyFriendsCardsHtml(partyCards, activeCharId = "") {
     </div>`;
   }).join("")}</div>`;
 }
+function shouldAutoReportToastError(msg) {
+  const s = String(msg || "").trim();
+  if (!s || s.length < 4) return false;
+  // Skip expected user-input validation hints (only auto-report real runtime/network/app errors)
+  if (/^(?:Enter |Please |Complete this step|Not enough |Select |Tick |Invalid (?:email|password|height|age)|Height |Age |2d10 |Maximum \d+ characters|You already have|Create a character|Sign in first|Google Sign-In was cancelled)/i.test(s)) {
+    return false;
+  }
+  if (/already listed|already selected|cannot contain HTML|must be between|must be a whole/i.test(s)) {
+    return false;
+  }
+  return true;
+}
 function showToast(msg, kind = "info") {
   if (toastState.timer) { clearTimeout(toastState.timer); toastState.timer = null; }
   toastState.msg = String(msg || "");
   toastState.kind = kind;
   renderToastIntoDom();
+  if (kind === "error" && shouldAutoReportToastError(toastState.msg) && typeof reportAppError === "function") {
+    const ctx = currentFeedbackContext();
+    reportAppError({ source: "toast", message: toastState.msg, stack: "", screen: ctx.screen, platform: ctx.platform });
+  }
   if (toastState.msg && typeof setTimeout === "function") {
     const t = setTimeout(() => {
       toastState.msg = "";
@@ -356,7 +374,7 @@ function renderModalIntoDom() {
   const el = document.getElementById("appModal");
   if (!el) return;
   if (portraitModal.open && portraitModal.src) {
-    el.innerHTML = `<div class="modal-backdrop" data-act="closePortraitModalBackdrop" role="dialog" aria-modal="true" aria-label="Character Portrait">
+    el.innerHTML = `<div class="modal-backdrop" data-backdrop-close="portrait" role="dialog" aria-modal="true" aria-label="Character Portrait">
       <div class="modal-card portrait-modal-card">
         <div class="fb-modal-head">
           <div>
@@ -387,7 +405,7 @@ function renderModalIntoDom() {
           <div class="small">${esc(n.summary)}</div>
         </div>`).join("")
       : `<p class="small muted" style="margin:8px 0">No GM changes or campaign notifications yet. When your GM awards XP, changes wounds/conditions, reveals mutations, or updates gear, updates appear here automatically.</p>`;
-    el.innerHTML = `<div class="modal-backdrop" data-act="closeNotifBackdrop" role="dialog" aria-modal="true" aria-label="Campaign Notifications">
+    el.innerHTML = `<div class="modal-backdrop" data-backdrop-close="notif" role="dialog" aria-modal="true" aria-label="Campaign Notifications">
       <div class="modal-card fb-modal-card">
         <div class="fb-modal-head">
           <h3>${ico("bell")} Campaign Notifications</h3>
@@ -407,7 +425,7 @@ function renderModalIntoDom() {
     const cmp = joined.find((j) => j.campaignId === partyUi.campaignId) || joined[0];
     const cards = cmp?.partyCards || [];
     const sharedAmbs = [...new Set(cards.map((c) => (c.partyAmbition || "").trim()).filter(Boolean))];
-    el.innerHTML = `<div class="modal-backdrop" data-act="closePartyBackdrop" role="dialog" aria-modal="true" aria-label="Campaign Party">
+    el.innerHTML = `<div class="modal-backdrop" data-backdrop-close="party" role="dialog" aria-modal="true" aria-label="Campaign Party">
       <div class="modal-card party-modal-card">
         <div class="fb-modal-head">
           <div>
@@ -3114,8 +3132,53 @@ function viewDevApp() {
               ${r.resolution ? `<div class="small ok">Resolution: ${esc(r.resolution)}</div>` : ""}
             </div>`).join("")
           : `<p class="small muted">No ${fb.filter === "all" ? "" : `${fb.filter} `}reports right now.</p>`;
+  const elg = devUi.errorLogs || { items: [], filter: "open", loading: false, loaded: false, error: "" };
+  const errOpenCnt = elg.items.filter((x) => x.status === "open").length;
+  const errDoneCnt = elg.items.filter((x) => x.status !== "open").length;
+  const errShown = elg.filter === "all"
+    ? elg.items
+    : elg.filter === "done"
+      ? elg.items.filter((x) => x.status !== "open")
+      : elg.items.filter((x) => x.status === "open");
+  const errRows = elg.loading
+    ? `<p class="small muted">Loading automatic error logs from Firebase…</p>`
+    : elg.error
+      ? `<p class="small warn">${esc(elg.error)}</p>`
+      : !elg.loaded
+        ? `<p class="small muted">Click <b>↻ Load Error Logs</b> to fetch automatic client error reports from <code>/errorLogs</code>.</p>`
+        : errShown.length
+          ? errShown.map((r) => `<div class="dev-fb-item${r.status !== "open" ? " is-done" : ""}">
+              <div class="dev-fb-top">
+                <div class="dev-fb-title">
+                  <span class="tag fb-bug-tag">${esc(r.source)}</span>
+                  <b>${esc(r.message)}</b>
+                  <span class="tag">${esc(r.status)}</span>
+                </div>
+                <div class="dev-fb-ctl">
+                  ${r.status === "open"
+                    ? `${btn("devMarkErrorLog", "✓ Resolved", `${r.id}|resolved`, "sm primary")} ${btn("devMarkErrorLog", "Ignore", `${r.id}|ignored`, "sm")}`
+                    : btn("devMarkErrorLog", "↺ Reopen", `${r.id}|open`, "sm")}
+                  ${btn("devDeleteErrorLog", "×", r.id, "sm")}
+                </div>
+              </div>
+              <div class="small muted dev-fb-meta">v${esc(r.appVersion || "?")} · <code>${esc(r.screen || "—")}</code> · ${esc(r.platform || "—")} · ${esc(fmtShortTime(r.createdAt))}</div>
+              ${r.stack ? `<pre class="small dev-fb-details" style="overflow-x:auto;margin-top:5px">${esc(r.stack)}</pre>` : ""}
+            </div>`).join("")
+          : `<p class="small muted">No ${elg.filter === "all" ? "" : `${elg.filter} `}automatic error logs right now.</p>`;
   const rawVal = devUi.rawJson || JSON.stringify(S, null, 2);
   return `<h1>⚙ Developer View</h1>
+    <div class="box">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+        <h3 style="margin:0">${ico("bug")} Automatic App Error Logs (${errOpenCnt} open)</h3>
+        ${btn("devLoadErrorLogs", elg.loading ? "Loading…" : "↻ Load Error Logs", "", "sm primary", elg.loading)}
+      </div>
+      <div class="row" style="gap:6px;margin-bottom:10px">
+        <button type="button" class="chip-btn${elg.filter === "open" ? " active" : ""}" data-act="devErrorLogFilter" data-arg="open">Open (${errOpenCnt})</button>
+        <button type="button" class="chip-btn${elg.filter === "done" ? " active" : ""}" data-act="devErrorLogFilter" data-arg="done">Resolved (${errDoneCnt})</button>
+        <button type="button" class="chip-btn${elg.filter === "all" ? " active" : ""}" data-act="devErrorLogFilter" data-arg="all">All (${elg.items.length})</button>
+      </div>
+      <div class="dev-fb-list">${errRows}</div>
+    </div>
     <div class="box">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
         <h3 style="margin:0">${ico("feedback")} Bug Reports &amp; Improvement Ideas (${fbOpenCnt} open)</h3>
@@ -4617,10 +4680,12 @@ function renderVaultDrawer() {
       const linkedSet = new Set(Array.isArray(j.charIds) ? j.charIds : (j.charId ? [j.charId] : []));
       const charChecks = list.map((c) => {
         const isIn = linkedSet.has(c.id);
+        const busyKey = `${j.campaignId}|${c.id}`;
+        const isBusy = syncState.busyCmpChar === busyKey;
         const otherCmp = !isIn && c.campaignId && c.campaignId !== j.campaignId ? joinedByCmp.get(c.campaignId) : null;
         return `<label class="chk small joined-char-chk">
-          <input type="checkbox" data-act-change="playerToggleCmpChar" data-arg="${esc(j.campaignId)}|${esc(c.id)}" ${isIn ? "checked" : ""}>
-          <span><b>${esc(c.name || "(Unnamed)")}</b>${c.career ? ` <span class="muted">· ${esc(c.career)}</span>` : ""}${otherCmp ? ` <span class="tag">in ${esc(otherCmp.name)}</span>` : ""}</span>
+          <input type="checkbox" data-act-change="playerToggleCmpChar" data-arg="${esc(busyKey)}" ${isIn ? "checked" : ""} ${isBusy ? "disabled" : ""}>
+          <span><b>${esc(c.name || "(Unnamed)")}</b>${c.career ? ` <span class="muted">· ${esc(c.career)}</span>` : ""}${otherCmp ? ` <span class="tag">in ${esc(otherCmp.name)}</span>` : ""}${isBusy ? ` <span class="tag">Saving…</span>` : ""}</span>
         </label>`;
       }).join("");
       const partyCnt = Array.isArray(j.partyCards) ? j.partyCards.length : 0;
@@ -4705,7 +4770,7 @@ function renderVaultDrawer() {
       </div>
     </div>`).join("")}</div>
   </div>` : "";
-  return `<div class="vault-modal-backdrop" data-act="closeVaultBackdrop" role="dialog" aria-modal="true" aria-label="Characters and Firebase Account">
+  return `<div class="vault-modal-backdrop" data-backdrop-close="vault" role="dialog" aria-modal="true" aria-label="Characters and Firebase Account">
     <div class="vault-drawer-wrap">
       <div class="vault-panel">
         <div class="vault-panel-head">
@@ -6156,10 +6221,13 @@ const ACTIONS = {
         }
       }
     }
+    syncState.busyCmpChar = `${campaignId}|${charId}`;
     playerToggleCampaignChar(campaignId, charId, checked).then(() => {
+      syncState.busyCmpChar = "";
       showToast(checked ? "Character added to campaign." : "Character left campaign — full editing restored & snapshot archived for GM.", "ok");
       render();
     }).catch((err) => {
+      syncState.busyCmpChar = "";
       showToast(err.message || String(err), "error");
       render();
     });
@@ -6863,6 +6931,7 @@ const ACTIONS = {
       devUi.lockPass = "";
       devUi.rawJson = "";
       ACTIONS.devLoadFeedback();
+      ACTIONS.devLoadErrorLogs();
       render();
     });
   },
@@ -8059,6 +8128,48 @@ const ACTIONS = {
       render();
     });
   },
+  devLoadErrorLogs: () => {
+    devUi.errorLogs.loading = true;
+    devUi.errorLogs.error = "";
+    render();
+    listErrorLogs(50).then((items) => {
+      devUi.errorLogs.items = items;
+      devUi.errorLogs.loading = false;
+      devUi.errorLogs.loaded = true;
+      render();
+    }).catch((err) => {
+      devUi.errorLogs.loading = false;
+      devUi.errorLogs.error = err.message || String(err);
+      render();
+    });
+  },
+  devErrorLogFilter: (f) => {
+    devUi.errorLogs.filter = ["open", "done", "all"].includes(f) ? f : "open";
+  },
+  devMarkErrorLog: (arg) => {
+    const [id, status] = String(arg || "").split("|");
+    const rec = devUi.errorLogs.items.find((x) => x.id === id);
+    if (!rec) return;
+    updateErrorLog(rec, { status }).then((updated) => {
+      devUi.errorLogs.items = devUi.errorLogs.items.map((x) => (x.id === id ? updated : x));
+      showToast(`Error log marked ${status}.`, "ok");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
+  devDeleteErrorLog: (id) => {
+    if (!confirm("Delete this automatic error log permanently?")) return;
+    deleteErrorLog(id).then(() => {
+      devUi.errorLogs.items = devUi.errorLogs.items.filter((x) => x.id !== id);
+      showToast("Error log deleted.", "info");
+      render();
+    }).catch((err) => {
+      showToast(err.message || String(err), "error");
+      render();
+    });
+  },
 };
 function bytesToBase64(bytes) {
   let bin = "";
@@ -8094,6 +8205,15 @@ function setMenuOpen(open) {
   document.querySelector("header .menu-toggle")?.setAttribute("aria-expanded", String(open));
 }
 document.addEventListener("click", (ev) => {
+  const backdropKind = ev.target?.dataset?.backdropClose;
+  if (backdropKind) {
+    if (backdropKind === "vault") syncState.drawerOpen = false;
+    else if (backdropKind === "portrait") portraitModal.open = false;
+    else if (backdropKind === "notif") notifUi.open = false;
+    else if (backdropKind === "party") partyUi.open = false;
+    render();
+    return;
+  }
   const el = ev.target.closest("[data-act]");
   if (el?.dataset.act === "toggleMenu") {
     setMenuOpen(!document.querySelector("header .actions")?.classList.contains("open"));
@@ -8476,6 +8596,21 @@ if (typeof window !== "undefined" && window.addEventListener) {
   window.addEventListener("hashchange", onHashNav);
   window.addEventListener("popstate", onHashNav);
   window.addEventListener("resize", () => syncHeaderHeightVar());
+  window.addEventListener("error", (ev) => {
+    if (typeof reportAppError !== "function") return;
+    const msg = ev?.message || ev?.error?.message || "Uncaught script error";
+    const stack = ev?.error?.stack || (ev?.filename ? `${ev.filename}:${ev.lineno || 0}:${ev.colno || 0}` : "");
+    const ctx = currentFeedbackContext();
+    reportAppError({ source: "onerror", message: msg, stack, screen: ctx.screen, platform: ctx.platform });
+  });
+  window.addEventListener("unhandledrejection", (ev) => {
+    if (typeof reportAppError !== "function") return;
+    const reason = ev?.reason;
+    const msg = (reason && typeof reason === "object" && reason.message) ? reason.message : String(reason || "Unhandled promise rejection");
+    const stack = (reason && typeof reason === "object" && reason.stack) ? reason.stack : "";
+    const ctx = currentFeedbackContext();
+    reportAppError({ source: "unhandledrejection", message: msg, stack, screen: ctx.screen, platform: ctx.platform });
+  });
   window.addEventListener("online", () => {
     if (!isSignedIn()) return;
     if (appRole === "gm") {
