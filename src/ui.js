@@ -285,6 +285,29 @@ function syncOverlayHistory({ popClosed = true } = {}) {
   if (/[?#&](code|id_token|oauth_error|error)=/.test(href)) return;
   const openNow = OVERLAY_ORDER.filter(isOverlayCurrentlyOpen);
   const removed = overlayStack.filter((id) => !openNow.includes(id));
+  const added = openNow.filter((id) => !overlayStack.includes(id));
+  const hash = window.location.hash || currentRouteHash();
+
+  // Direct overlay swap (e.g. Account drawer -> Party modal, or Share -> Account):
+  // replace the synthetic history entry in-place so we NEVER fire an async history.back() popstate that closes the new modal!
+  if (removed.length && added.length) {
+    overlayStack = overlayStack.filter((id) => openNow.includes(id));
+    const curOv = window.history.state && window.history.state.__overlay;
+    const replaceFirst = !!(curOv && removed.includes(curOv));
+    added.forEach((id, idx) => {
+      overlayStack.push(id);
+      const nextState = { __overlay: id, __overlayDepth: overlayStack.length };
+      try {
+        if (replaceFirst && idx === 0 && typeof window.history.replaceState === "function") {
+          window.history.replaceState(nextState, "", hash);
+        } else {
+          window.history.pushState(nextState, "", hash);
+        }
+      } catch { /* ignore history restrictions on opaque origins */ }
+    });
+    return;
+  }
+
   if (removed.length) {
     overlayStack = overlayStack.filter((id) => openNow.includes(id));
     if (popClosed && !suppressHashPush) {
@@ -299,15 +322,15 @@ function syncOverlayHistory({ popClosed = true } = {}) {
       }
     }
   }
-  const added = openNow.filter((id) => !overlayStack.includes(id));
-  if (added.length) suppressOverlayPop = 0;
-  added.forEach((id) => {
-    overlayStack.push(id);
-    try {
-      const hash = window.location.hash || currentRouteHash();
-      window.history.pushState({ __overlay: id, __overlayDepth: overlayStack.length }, "", hash);
-    } catch { /* ignore history restrictions on opaque origins */ }
-  });
+  if (added.length) {
+    suppressOverlayPop = 0;
+    added.forEach((id) => {
+      overlayStack.push(id);
+      try {
+        window.history.pushState({ __overlay: id, __overlayDepth: overlayStack.length }, "", hash);
+      } catch { /* ignore history restrictions on opaque origins */ }
+    });
+  }
 }
 let toastState = { msg: "", kind: "info", actionAct: "", actionLabel: "", actionArg: "", timer: null };
 let gmPollTimer = null;
@@ -2393,17 +2416,31 @@ function readonlyLivePlaySummary(D) {
     ${conds || crits ? `<div class="live-cond-chips">${conds}${crits}</div>` : ""}
   </div>`;
 }
+function sheetPartyBtnHtml(readonly) {
+  if (readonly || !isSignedIn()) return "";
+  const cid = rosterActiveId();
+  const joined = loadPlayerJoinedCampaigns();
+  const myCmp = joined.find((j) => (j.charIds || []).includes(cid)) || (joined.length === 1 ? joined[0] : null);
+  if (!myCmp) return "";
+  const cnt = (myCmp.partyCards || []).length;
+  return btn("openPartyModal", `${ico("users")} Party${cnt ? ` (${cnt})` : ""}`, myCmp.campaignId, "sm m-party-btn no-print");
+}
+
 /** Phone layout of the sheet; the desktop `.sheet` stays the print source. */
 function sheetMobile(D, { readonly = false } = {}) {
   const c = D.career;
   const lv = D.level;
   const sec = (key, title, body, extra = "") => uiDetails(`sheet.${key}`, `<span>${title}</span>${extra ? `<span class="m-cnt">${extra}</span>` : ""}`,
     `<div class="m-sec-body">${body}</div>`, { cls: "m-sec" });
+  const mobileHeadActions = readonly ? "" : `<div class="m-head-actions no-print">
+      ${sheetPartyBtnHtml(readonly)}
+      <button type="button" class="btn sm m-share-btn no-print${S.shareId ? " is-shared" : ""}" data-act="openSharePlayer" title="${S.shareId ? "Manage live share link" : "Share read-only sheet"}">${ico("share")} Share</button>
+    </div>`;
   const head = `<div class="m-head">
     <div class="w m-head-id">
       ${renderPortraitThumb(S, "sheet-m", { editable: !readonly })}
       <div class="m-head-name"><span class="lbl">Name</span><b class="m-name">${esc(S.name || "—")}</b></div>
-      ${readonly ? "" : `<button type="button" class="btn sm m-share-btn no-print${S.shareId ? " is-shared" : ""}" data-act="openSharePlayer" title="${S.shareId ? "Manage live share link" : "Share read-only sheet"}">${ico("share")} Share</button>`}
+      ${mobileHeadActions}
     </div>
     <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
     <div><span class="lbl">Class</span>${esc(c.class)}</div>
@@ -2610,14 +2647,7 @@ function viewSheet({ readonly = false } = {}) {
       ${need ? `<div class="trap-enc-bar"><div class="trap-enc-fill" style="width:${tickPct}%"></div></div>` : ""}
     </div>`;
   const desktopHeadActions = readonly ? "" : `<div class="sheet-head-actions no-print">
-      ${(() => {
-        const cid = rosterActiveId();
-        const joined = isSignedIn() ? loadPlayerJoinedCampaigns() : [];
-        const myCmp = joined.find((j) => (j.charIds || []).includes(cid)) || (joined.length === 1 ? joined[0] : null);
-        if (!myCmp) return "";
-        const cnt = (myCmp.partyCards || []).length;
-        return btn("openPartyModal", `${ico("users")} Party${cnt ? ` (${cnt})` : ""}`, myCmp.campaignId, "sm");
-      })()}
+      ${sheetPartyBtnHtml(readonly)}
       ${btn("openSharePlayer", `${ico("share")} ${S.shareId ? "Share (Live)" : "Share View"}`, "", S.shareId ? "sm is-shared" : "sm")}
     </div>`;
   return `<div class="sheet">
@@ -6073,6 +6103,7 @@ const ACTIONS = {
   },
   openPartyModal: (campaignId) => {
     syncState.drawerOpen = false;
+    syncState.frozenOrder = null;
     partyUi = { open: true, campaignId: campaignId || "" };
   },
   closePartyModal: () => { partyUi.open = false; },

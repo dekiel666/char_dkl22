@@ -2220,8 +2220,26 @@ if (!isMainThread) {
           const cashLogHtml = document.getElementById("main").textContent;
           const s14ShopCashLogOk = purseVal === 468 && cashLogHtml.includes("Bought Candle (dozen)");
 
+          // 8. Party button on mobile Character Sheet + vault -> party overlay swap stays open without auto-closing!
+          const partyCid = rosterActiveId();
+          savePlayerJoinedCampaigns([{
+            campaignId: "cmp_mpty0001", name: "Reikland Party", gmName: "GM", inviteCode: "WFRP-MPTY-1111",
+            charIds: [partyCid], playerLabel: "P1", setupLocks: {}, unlockRequests: {},
+            partyCards: [{ charId: partyCid, ownerUid: "u_ms", playerLabel: "P1", name: "QA-SYNC-Char2", species: "Human", career: "Soldier", curWounds: 12, maxWounds: 14, updatedAt: 1000 }],
+          }]);
+          appRole = "player"; step = "sheet";
+          render();
+          const mobilePartyBtnOk = !!document.querySelector('.sheet-mobile button[data-act="openPartyModal"]');
+          // Open Account modal first, then click Party from inside Account modal — Party modal MUST stay open!
+          ACTIONS.toggleVault(); render();
+          const vaultBtnInModal = document.querySelector('#vaultDrawer button[data-act="openPartyModal"]');
+          if (vaultBtnInModal) vaultBtnInModal.click();
+          await new Promise((r) => setTimeout(r, 30));
+          const partySwapStayedOpen = partyUi.open && !syncState.drawerOpen && !!document.querySelector("#appModal .party-modal-card");
+          ACTIONS.closePartyModal(); render();
+
           window.fetch = origFetch;
-          return { s01NonOverlapOk, s01ConflictDiffOk, s01SyncConflictStashed, s03SuppressedInGm, s03ReloadToastBtn, s11RapidXpOk, s13CopyNoDupWarn, s14ShopCashLogOk };
+          return { s01NonOverlapOk, s01ConflictDiffOk, s01SyncConflictStashed, s03SuppressedInGm, s03ReloadToastBtn, s11RapidXpOk, s13CopyNoDupWarn, s14ShopCashLogOk, mobilePartyBtnOk, partySwapStayedOpen };
         })()`);
         Object.entries(multiSyncRes).forEach(([k, v]) => {
           if (!v) failures.push(`multiSync: failed check ${k}`);
