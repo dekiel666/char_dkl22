@@ -24,14 +24,14 @@
     <button type="button" id="switchRoleBtn" class="btn role-btn not-pick" data-act="switchRole" title="Switch Player / GM Role" aria-label="Switch role">⇄<span class="role-hdr-lbl"> Role</span></button>
     <button type="button" class="btn menu-toggle not-pick" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">⋯</button>
   </div>
-  <div class="actions not-pick">
-    <button type="button" class="btn player-only" data-act="newChar">New</button>
-    <button type="button" class="btn player-only" data-act="saveJson">Save JSON</button>
-    <button type="button" class="btn player-only" data-act="loadJson">Load JSON</button>
-    <button type="button" class="btn player-only" data-act="print">Print sheet</button>
-    <button type="button" class="btn mobile-util-item" id="menuWakeBtn" data-act="toggleKeepAwake">Keep Screen Awake</button>
-    <button type="button" class="btn mobile-util-item" id="menuThemeBtn" data-act="toggleTheme">Light / Dark Mode</button>
-    <button type="button" class="btn mobile-util-item" data-act="openFeedback">Feedback / Bug Report</button>
+  <div class="actions not-pick" role="menu" aria-label="Character actions">
+    <button type="button" role="menuitem" class="btn player-only" data-act="newChar">New</button>
+    <button type="button" role="menuitem" class="btn player-only" data-act="saveJson">Save JSON</button>
+    <button type="button" role="menuitem" class="btn player-only" data-act="loadJson">Load JSON</button>
+    <button type="button" role="menuitem" class="btn player-only" data-act="print">Print sheet</button>
+    <button type="button" role="menuitem" class="btn mobile-util-item" id="menuWakeBtn" data-act="toggleKeepAwake">Keep Screen Awake</button>
+    <button type="button" role="menuitem" class="btn mobile-util-item" id="menuThemeBtn" data-act="toggleTheme">Light / Dark Mode</button>
+    <button type="button" role="menuitem" class="btn mobile-util-item" data-act="openFeedback">Feedback / Bug Report</button>
   </div>
 </header>
 <input type="file" id="fileIn" class="sr-file-in" accept=".json,application/json">

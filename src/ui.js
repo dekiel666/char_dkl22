@@ -75,7 +75,7 @@ function ico(name, cls = "") {
   const path = WH_ICONS[name] || "";
   return `<svg class="wh-ico${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 }
-function renderPortraitThumb(st, sizeCls = "md", { editable = false, placeholder = false } = {}) {
+function renderPortraitThumb(st, sizeCls = "md", { editable = false, placeholder = false, interactive = true } = {}) {
   const src = st && isSafePortraitDataUrl(st.portrait) ? st.portrait : "";
   const inner = src
     ? `<img src="${esc(src)}" alt="${esc(st.name || "Character")} portrait" class="portrait-img">`
@@ -83,6 +83,9 @@ function renderPortraitThumb(st, sizeCls = "md", { editable = false, placeholder
   const sub = st
     ? [st.species && SPECIES[st.species] ? SPECIES[st.species].short : (st.species || ""), st.career || ""].filter(Boolean).join(" · ")
     : "";
+  if (src && !interactive) {
+    return `<span class="portrait-frame ${sizeCls}" aria-hidden="true">${inner}</span>`;
+  }
   if (src) {
     return `<button type="button" class="portrait-frame ${sizeCls}${editable ? " editable" : " viewable"}" data-act="openPortraitModal" data-portrait-src="${esc(src)}" data-portrait-name="${esc(st.name || "Character")}" data-portrait-sub="${esc(sub)}" data-portrait-edit="${editable ? "1" : "0"}" title="${editable ? "View or change portrait" : "View large portrait"}" aria-label="${editable ? "View or change character portrait" : "View large character portrait"}">${inner}${editable ? `<span class="portrait-cam no-print">${ico("camera")}</span>` : ""}</button>`;
   }
@@ -181,7 +184,7 @@ function loadUndoStackForChar(charId) {
 }
 loadUndoStackForChar(typeof rosterActiveId === "function" ? rosterActiveId() : "");
 let shopFilter = { q: "", table: "", cat: "All", all: false, tab: "market", affordable: false, customOpen: false, cashMode: "add", noteKey: "", restoreSel: {}, restoreReason: "" };
-let careerFilter = { cls: "All", q: "" };
+let careerFilter = { cls: "All", q: "", open: false };
 let lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
 let sheetUi = { mobileTab: "combat", skillQ: "", trainedOnly: false };
 let navShowCompleted = false;
@@ -219,7 +222,7 @@ let gmUi = {
   gmCardRestoreSel: {},
   moreOpen: false,
   combatSortByInit: true,
-  partyLoot: { gc: "", ss: "", dd: "", note: "", splitEqually: true },
+  partyLoot: { gc: "", ss: "", dd: "", note: "", splitEqually: true, itemName: "", itemEnc: "", itemLoc: "Carried", itemNote: "" },
   npcDraft: { name: "", init: "30", wounds: "12", tb: "3", note: "" },
 };
 const GM_QUICK_CONDS = ["Bleeding", "Prone", "Stunned", "Fatigued", "Poisoned", "Ablaze", "Blinded", "Entangled", "Surprised", "Unconscious"];
@@ -1102,7 +1105,7 @@ function viewCareer() {
   const cq = careerFilter.q.trim().toLowerCase();
   const filteredCareers = avail.filter((x) => (careerFilter.cls === "All" || x.class === careerFilter.cls)
     && (!cq || x.name.toLowerCase().includes(cq) || x.summary.toLowerCase().includes(cq) || x.levels[0].title.toLowerCase().includes(cq)));
-  const browser = section("career.browser", "Browse Careers", `
+  const browser = `<details class="box sec career-browser-sec" data-ephemeral-ui="careerBrowser"${careerFilter.open ? " open" : ""}><summary><span class="sec-t">Browse Careers</span><span class="m-cnt">${filteredCareers.length}</span></summary><div class="sec-body">
     <div class="shop-chips">${clsList.map((cls) => `<button type="button" class="chip-btn${careerFilter.cls === cls ? " active" : ""}" data-act="careerClass" data-arg="${esc(cls)}">${esc(cls)}</button>`).join("")}</div>
     <div class="shop-controls"><input placeholder="Filter careers…" value="${esc(careerFilter.q)}" data-career="q"></div>
     <div class="career-browser-grid">${filteredCareers.map((x) => {
@@ -1115,7 +1118,7 @@ function viewCareer() {
         <p class="small muted">${esc(x.summary)}</p>
         <div class="cb-scheme">${schemeChars.map((ch) => `<span class="tag">★ ${ch}</span>`).join("")}</div>
       </div>`;
-    }).join("") || `<p class="small muted">No matching careers for this species.</p>`}</div>`, { count: `${filteredCareers.length}`, open: false, mobileOpen: false });
+    }).join("") || `<p class="small muted">No matching careers for this species.</p>`}</div></div></details>`;
   const c = findCareer(S.career);
   let bonusBox = "";
   const need = bonusTrappingsNeeded(S);
@@ -1332,7 +1335,7 @@ function viewSkills() {
     <div class="skills-cols">
       ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: spSkillsDone ? "5/5 ✔ · Edit" : `${S.speciesSkills.length}/5`, open: !spSkillsDone, mobileOpen: !spSkillsDone })}
       ${section("skills.career", "Career Skills — assign 8 Advances", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (used / 8) * 100)}%"></div></div><p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
-        <div class="tbl-scroll"><table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Val</th></tr>${careerRows}</table></div>`, { count: carSkillsDone ? "8/8 ✔ · Edit" : `${used}/8`, open: !carSkillsDone, mobileOpen: !carSkillsDone })}
+        <div class="tbl-scroll"><table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th class="sk-val-col" title="Total">#</th></tr>${careerRows}</table></div>`, { count: carSkillsDone ? "8/8 ✔ · Edit" : `${used}/8`, open: !carSkillsDone, mobileOpen: !carSkillsDone })}
     </div>`;
 }
 
@@ -2548,8 +2551,9 @@ function viewSheet({ readonly = false } = {}) {
   };
   const basicSkills = skFilterFn(D.skills.filter((s) => !s.advanced));
   const advancedSkills = skFilterFn(D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career)));
-  const basicCols = skillColumns(basicSkills, 3);
-  const advancedCols = skillColumns(advancedSkills, 3);
+  const basicColCount = (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 1100px)").matches) ? 1 : 3;
+  const basicCols = skillColumns(basicSkills, basicColCount);
+  const advancedCols = skillColumns(advancedSkills, basicColCount);
   const { locs, rows: armour, shieldAp } = armourByLocation();
   const { items, total, containers } = encTotals();
   const M = magicProfile(S, D);
@@ -3845,10 +3849,13 @@ function renderGmPartyOverviewTab(activeParty) {
     return `${ambitionsBox}<div class="box"><p class="muted">No character characteristics/skills available yet. Ensure players have completed Characteristics and click <b>↻ Sync All Vaults</b>.</p></div>`;
   }
   const renderRows = (list, showWorst) => list.map((s, i) => `<tr>
-    <td class="muted tabular-nums gm-num-cell">${i + 1}</td>
-    <td class="gm-skill-cell"><b>${esc(s.name)}</b>${s.advanced ? ` <span class="tag">adv</span>` : ""}</td>
-    <td class="tabular-nums gm-pct-cell"><b class="${showWorst ? "warn" : "ok"} gm-num-nowrap">${s.best.value}%</b><div class="small muted gm-ov-sub" title="${esc(s.best.name)}">${esc(s.best.name)}</div></td>
-    ${showWorst ? `<td class="tabular-nums gm-pct-cell"><span class="gm-num-nowrap">${s.worst.value}%</span><div class="small muted gm-ov-sub" title="${esc(s.worst.name)}">${esc(s.worst.name)}</div></td>` : ""}
+    <td class="muted tabular-nums gm-num-cell gm-rank-col">${i + 1}</td>
+    <td class="gm-skill-cell"><span class="gm-ov-rank-mob muted tabular-nums">#${i + 1} </span><b>${esc(s.name)}</b>${s.advanced ? ` <span class="tag">adv</span>` : ""}</td>
+    <td class="tabular-nums gm-pct-cell">
+      <div class="gm-ov-val-line"><b class="${showWorst ? "warn" : "ok"} gm-num-nowrap">${s.best.value}%</b><span class="small muted gm-ov-sub" title="${esc(s.best.name)}">${esc(s.best.name)}</span></div>
+      ${showWorst ? `<div class="gm-ov-low-mob small"><span class="muted">Low</span> <span class="gm-num-nowrap">${s.worst.value}%</span> <span class="muted gm-ov-sub" title="${esc(s.worst.name)}">${esc(s.worst.name)}</span></div>` : ""}
+    </td>
+    ${showWorst ? `<td class="tabular-nums gm-pct-cell gm-low-col"><span class="gm-num-nowrap">${s.worst.value}%</span><div class="small muted gm-ov-sub" title="${esc(s.worst.name)}">${esc(s.worst.name)}</div></td>` : ""}
     <td class="tabular-nums muted gm-num-cell">${s.avg}%</td>
   </tr>`).join("");
   const advRows = advancedSkills.length
@@ -3863,15 +3870,15 @@ function renderGmPartyOverviewTab(activeParty) {
       <h3>Top 10 Skills Overall</h3>
       <p class="small muted">Strongest party skills ranked by highest member score (excluding Languages).</p>
       <div class="tbl-scroll"><table class="grid compact gm-party-tbl">
-        <tr><th class="gm-num-cell">#</th><th>Skill</th><th class="gm-num-cell">Best</th><th class="gm-num-cell">Avg</th></tr>
+        <tr><th class="gm-num-cell gm-rank-col">#</th><th>Skill</th><th class="gm-num-cell">Best</th><th class="gm-num-cell">Avg</th></tr>
         ${renderRows(top10, false)}
       </table></div>
     </div>
     <div class="box">
       <h3>Lowest 10 Skills Overall</h3>
       <p class="small muted">Party weak spots — Basic skills with the lowest best-in-party score.</p>
-      <div class="tbl-scroll"><table class="grid compact gm-party-tbl">
-        <tr><th class="gm-num-cell">#</th><th>Skill</th><th class="gm-num-cell">Best</th><th class="gm-num-cell">Low</th><th class="gm-num-cell">Avg</th></tr>
+      <div class="tbl-scroll"><table class="grid compact gm-party-tbl gm-party-low-tbl">
+        <tr><th class="gm-num-cell gm-rank-col">#</th><th>Skill</th><th class="gm-num-cell">Best<span class="gm-ov-low-hdr"> / Low</span></th><th class="gm-num-cell gm-low-col">Low</th><th class="gm-num-cell">Avg</th></tr>
         ${renderRows(lowest10, true)}
       </table></div>
     </div>
@@ -3879,8 +3886,8 @@ function renderGmPartyOverviewTab(activeParty) {
   <div class="box" style="margin-top:12px">
     <h3>Advanced Skills Possessed by Party (${advancedSkills.length})</h3>
     <p class="small muted">All Advanced skills trained by at least one party member (alphabetical, excluding spoken Languages).</p>
-    <div class="tbl-scroll"><table class="grid compact gm-party-tbl">
-      <tr><th>Advanced Skill</th><th>Possessed By</th><th class="gm-num-cell">Best</th></tr>
+    <div class="tbl-scroll"><table class="grid compact gm-party-tbl gm-party-adv-tbl">
+      <tr><th class="gm-adv-skill-th">Skill</th><th>Possessed By</th><th class="gm-num-cell">Best</th></tr>
       ${advRows}
     </table></div>
   </div>`;
@@ -4168,7 +4175,7 @@ function renderGmCombatTab(activeParty, topBar) {
       </div>
     </div>
     ${order.length ? `<div class="gm-init-seq" style="margin-top:8px">${order.map((entry, idx) =>
-      `<span class="gm-init-chip${idx === safeIdx ? " is-active-turn" : ""}${entry.kind === "npc" ? " is-npc" : ""}"><span class="gm-init-rank">#${idx + 1}</span>${entry.kind === "pc" ? renderPortraitThumb(entry.st, "xs") : `<span class="tag gm-npc-tag">NPC</span>`}<span class="gm-init-name" title="${esc(entry.name)}">${esc(entry.name)}</span><b class="gm-init-val tabular-nums">I ${entry.init}</b></span>`
+      `<span class="gm-init-chip${idx === safeIdx ? " is-active-turn" : ""}${entry.kind === "npc" ? " is-npc" : ""}"><span class="gm-init-rank">#${idx + 1}</span>${entry.kind === "pc" ? renderPortraitThumb(entry.st, "xs", { interactive: false }) : `<span class="tag gm-npc-tag">NPC</span>`}<span class="gm-init-name" title="${esc(entry.name)}">${esc(entry.name)}</span><b class="gm-init-val tabular-nums">I ${entry.init}</b></span>`
     ).join("")}</div>` : ""}
   </div>`;
   const npcForm = `<details class="box gm-collapse-box gm-npc-add-box"${tracker.npcs.length || !activeParty.length ? " open" : ""}>
@@ -4778,9 +4785,15 @@ function viewGmApp() {
         <div class="gm-party-loot-actions">
           <label class="chk small" style="margin:0"><input type="checkbox" data-gm-loot="splitEqually"${pl.splitEqually !== false ? " checked" : ""}> Split equally across ${activeParty.length} PC${activeParty.length === 1 ? "" : "s"}</label>
           <div class="row" style="gap:6px">
-            ${btn("gmGearStagePartyCoins", "+ Stage for Party", "", "sm")}
+            ${btn("gmGearStagePartyCoins", "+ Stage Coins", "", "sm")}
             ${btn("gmGearRevealAll", totalPendingPartyGear ? `Reveal All Pending (${totalPendingPartyGear})` : "Reveal All Pending", "", "sm primary", !totalPendingPartyGear)}
           </div>
+        </div>
+        <div class="gm-gear-add-bar gm-party-item-bar">
+          <input type="text" class="gm-gear-name-in" list="dl-gm-gear-catalog" data-gm-loot="itemName" value="${esc(pl.itemName || "")}" placeholder="Give item to all ${activeParty.length} PCs (catalog or custom)…">
+          <input type="number" class="num" min="0" max="99" step="any" inputmode="decimal" data-gm-loot="itemEnc" value="${esc(pl.itemEnc || "")}" placeholder="Enc">
+          <input type="text" class="gm-gear-note-in" data-gm-loot="itemNote" value="${esc(pl.itemNote || "")}" placeholder="Item note (optional)…">
+          ${btn("gmGearStagePartyItem", "+ Stage Item for Party", "", "sm")}
         </div>
       </div>
     </details>` : "";
@@ -5819,6 +5832,102 @@ function applyWithMagicPrune(changeLabel, mutateFn) {
   }
   return true;
 }
+async function revealGmGearForSlot(slotId, { quiet = false } = {}) {
+  const row = gmPartyRows().find((r) => r.slotId === slotId);
+  if (!row || !row.st || !row.charId || !row.secretKey) return false;
+  const rec = getGmGearRecord(row.secretKey);
+  if (!rec.adds.length && !rec.removals.length && !rec.coins.length) return false;
+  const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
+
+  const remRank = (k) => {
+    if (k.startsWith("buy:")) return [1, -(+k.slice(4) || 0)];
+    if (k.startsWith("custom:")) return [2, -(+k.slice(7) || 0)];
+    return [0, 0];
+  };
+  const sortedRems = rec.removals.slice().sort((a, b) => {
+    const [ga, ia] = remRank(a.key);
+    const [gb, ib] = remRank(b.key);
+    return (ga - gb) || (ia - ib);
+  });
+  let removedApplied = 0;
+  sortedRems.forEach((rem) => {
+    const liveItems = inventoryItems(st);
+    let target = liveItems.find((it) => it.key === rem.key && it.name === rem.name);
+    if (!target) target = liveItems.find((it) => it.name === rem.name);
+    if (!target) return;
+    const beforeLen = (st.discardedLog || []).length;
+    discardGearByKey(st, target.key);
+    removedApplied += 1;
+    if ((st.discardedLog || []).length > beforeLen) {
+      const entry = st.discardedLog[st.discardedLog.length - 1];
+      entry.removedByGm = true;
+      entry.gmReason = String(rem.reason || "Removed by GM").trim();
+      delete entry.restoreRequest;
+    }
+  });
+
+  let addedApplied = 0;
+  rec.adds.forEach((a) => {
+    const cleanName = String(a.name || "").trim();
+    if (!cleanName) return;
+    const catMatch = findGear(cleanName);
+    const encVal = Number.isFinite(+a.enc) ? Math.max(0, Math.trunc(+a.enc)) : (catMatch ? encOf(catMatch.name) : 0);
+    let newKey = "";
+    if (catMatch) {
+      st.inventory = st.inventory || [];
+      st.inventory.push({ name: catMatch.name, price: 0, enc: encVal, loot: true });
+      newKey = `buy:${st.inventory.length - 1}`;
+    } else {
+      st.customItems = st.customItems || [];
+      st.customItems.push({ name: cleanName, enc: encVal, category: "trap" });
+      newKey = `custom:${st.customItems.length - 1}`;
+    }
+    const validLocs = ownedStorageLocations(st);
+    let loc = validLocs.includes(a.loc) ? a.loc : "Carried";
+    if (loc === "Worn" && catMatch && /WEAPON|AMMUNITION/i.test(catMatch.table)) loc = "Carried";
+    st.itemLoc = st.itemLoc || {};
+    if (loc !== "Carried") st.itemLoc[newKey] = loc;
+    if (a.note) {
+      st.itemNotes = st.itemNotes || {};
+      st.itemNotes[newKey] = String(a.note).trim();
+    }
+    addedApplied += 1;
+  });
+
+  let coinsDelta = 0;
+  let coinsCount = 0;
+  rec.coins.forEach((c) => {
+    const dp = Math.trunc(+c.deltaPennies || 0);
+    if (!dp) return;
+    const noteTxt = c.note ? `GM: ${String(c.note).trim()}` : "GM adjustment";
+    if (dp > 0) {
+      st.moneyAdded = st.moneyAdded || [];
+      st.moneyAdded.push({ pennies: dp, note: noteTxt });
+    } else {
+      st.moneyLost = st.moneyLost || [];
+      st.moneyLost.push({ pennies: Math.abs(dp), note: noteTxt });
+    }
+    coinsDelta += dp;
+    coinsCount += 1;
+  });
+
+  migrateState(st);
+  try {
+    await gmSaveSlotCharacter(slotId, row.charId, st);
+    updateGmGearRecord(row.secretKey, (r) => { r.adds = []; r.removals = []; r.coins = []; });
+    if (!quiet) {
+      const parts = [];
+      if (addedApplied) parts.push(`+${addedApplied} item${addedApplied === 1 ? "" : "s"}`);
+      if (removedApplied) parts.push(`−${removedApplied} item${removedApplied === 1 ? "" : "s"}`);
+      if (coinsCount) parts.push(`${coinsDelta >= 0 ? "+" : "−"}${fmtMoney(Math.abs(coinsDelta))}`);
+      showToast(`Synced ${parts.join(", ") || "changes"} to ${st.name || "Character"}.`, "ok");
+    }
+    return true;
+  } catch (err) {
+    if (!quiet) showToast(`Failed to sync gear: ${err.message || err}`, "error");
+    throw err;
+  }
+}
 const ACTIONS = {
   go: (k) => {
     step = k;
@@ -6320,6 +6429,8 @@ const ACTIONS = {
     navShowCompleted = false;
     liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
     syncState.drawerOpen = false;
+    syncHashFromState({ push: true });
+    window.scrollTo(0, 0);
   },
   rosterDup: (id) => {
     let copy;
@@ -6745,8 +6856,12 @@ const ACTIONS = {
     const list = rosterEntries();
     const hasStarted = !!(S && (S.name || S.species || S.career));
     if (hasStarted && list.length < MAX_CHARS_PER_ACCOUNT) {
-      const created = rosterCreateNew();
-      S = created.state;
+      try {
+        S = rosterCreateNew(newState());
+      } catch (err) {
+        showToast(err.message || String(err), "error");
+        return;
+      }
       undoStack.length = 0;
     } else if (!hasStarted) {
       S = newState();
@@ -6754,6 +6869,8 @@ const ACTIONS = {
     }
     step = "species";
     safeSessionSet(STEP_KEY, step);
+    navShowCompleted = false;
+    liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
     syncHashFromState({ push: true });
     window.scrollTo(0, 0);
   },
@@ -7158,8 +7275,11 @@ const ACTIONS = {
       }
       undoStack.length = 0;
       step = "species";
+      safeSessionSet(STEP_KEY, "species");
       navShowCompleted = false;
       liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
+      syncHashFromState({ push: true });
+      window.scrollTo(0, 0);
     }
   },
   saveJson: () => {
@@ -7486,6 +7606,30 @@ const ACTIONS = {
       ? `Staged ${fmtMoney(totalPennies)} split across ${stagedCount} PC${stagedCount === 1 ? "" : "s"} (click Reveal All Pending to sync).`
       : `Staged ${fmtMoney(totalPennies)} each for ${stagedCount} PC${stagedCount === 1 ? "" : "s"} (click Reveal All Pending to sync).`, "ok");
   },
+  gmGearStagePartyItem: () => {
+    const active = gmPartyRows().filter((p) => p.st && p.D && p.secretKey);
+    if (!active.length) { showToast("No active characters to give items to.", "error"); return; }
+    const pl = gmUi.partyLoot || {};
+    const name = String(pl.itemName || "").trim().slice(0, 120);
+    if (!name) { showToast("Enter an item name to give to the party.", "error"); return; }
+    const catMatch = findGear(name);
+    const encRaw = String(pl.itemEnc ?? "").trim();
+    let encVal = catMatch ? encOf(catMatch.name) : 0;
+    if (encRaw !== "") {
+      const pEnc = parseAmount(encRaw, { min: 0, max: 99, integer: true, label: "Encumbrance" });
+      if (!pEnc.ok) { showToast(pEnc.error, "error"); return; }
+      encVal = pEnc.value;
+    }
+    const note = String(pl.itemNote || "").trim().slice(0, 200);
+    const finalName = catMatch ? catMatch.name : name;
+    active.forEach((p) => {
+      updateGmGearRecord(p.secretKey, (rec) => {
+        rec.adds.push({ name: finalName, enc: encVal, loc: "Carried", note, catalog: !!catMatch, ts: Date.now() });
+      });
+    });
+    gmUi.partyLoot = Object.assign({}, pl, { itemName: "", itemEnc: "", itemNote: "" });
+    showToast(`Staged "${finalName}" for all ${active.length} PC${active.length === 1 ? "" : "s"} (click Reveal All Pending to sync).`, "ok");
+  },
   gmGearRevealAll: () => {
     const active = gmPartyRows().filter((p) => {
       if (!p.st || !p.D || !p.secretKey) return false;
@@ -7493,7 +7637,21 @@ const ACTIONS = {
       return (r.adds.length + r.removals.length + r.coins.length) > 0;
     });
     if (!active.length) return;
-    active.forEach((p) => { ACTIONS.gmRevealGear(p.slotId); });
+    (async () => {
+      let okCount = 0;
+      let errMsg = "";
+      for (const p of active) {
+        try {
+          const done = await revealGmGearForSlot(p.slotId, { quiet: true });
+          if (done) okCount += 1;
+        } catch (err) {
+          errMsg = err?.message || String(err);
+        }
+      }
+      if (errMsg) showToast(`Synced ${okCount}/${active.length} characters (error: ${errMsg}).`, "error");
+      else if (okCount) showToast(`Synced pending secret gear & coins to ${okCount} character${okCount === 1 ? "" : "s"}.`, "ok");
+      render();
+    })();
   },
   gmCombatTurn: (dirStr) => {
     const dir = parseInt(dirStr, 10) || 1;
@@ -8147,100 +8305,7 @@ const ACTIONS = {
     showToast("Pending secret gear & coin changes discarded.", "info");
   },
   gmRevealGear: (slotId) => {
-    const row = gmPartyRows().find((r) => r.slotId === slotId);
-    if (!row || !row.st || !row.charId || !row.secretKey) return;
-    const rec = getGmGearRecord(row.secretKey);
-    if (!rec.adds.length && !rec.removals.length && !rec.coins.length) return;
-    const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
-
-    // 1. Apply removals safely: start: keys first, then buy: & custom: sorted highest-index first so splices never shift earlier targets
-    const remRank = (k) => {
-      if (k.startsWith("buy:")) return [1, -(+k.slice(4) || 0)];
-      if (k.startsWith("custom:")) return [2, -(+k.slice(7) || 0)];
-      return [0, 0];
-    };
-    const sortedRems = rec.removals.slice().sort((a, b) => {
-      const [ga, ia] = remRank(a.key);
-      const [gb, ib] = remRank(b.key);
-      return (ga - gb) || (ia - ib);
-    });
-    let removedApplied = 0;
-    sortedRems.forEach((rem) => {
-      const liveItems = inventoryItems(st);
-      let target = liveItems.find((it) => it.key === rem.key && it.name === rem.name);
-      if (!target) target = liveItems.find((it) => it.name === rem.name);
-      if (!target) return;
-      const beforeLen = (st.discardedLog || []).length;
-      discardGearByKey(st, target.key);
-      removedApplied += 1;
-      if ((st.discardedLog || []).length > beforeLen) {
-        const entry = st.discardedLog[st.discardedLog.length - 1];
-        entry.removedByGm = true;
-        entry.gmReason = String(rem.reason || "Removed by GM").trim();
-        delete entry.restoreRequest;
-      }
-    });
-
-    // 2. Apply additions cleanly (catalog -> looted inventory entry; custom -> customItems)
-    let addedApplied = 0;
-    rec.adds.forEach((a) => {
-      const cleanName = String(a.name || "").trim();
-      if (!cleanName) return;
-      const catMatch = findGear(cleanName);
-      const encVal = Number.isFinite(+a.enc) ? Math.max(0, Math.trunc(+a.enc)) : (catMatch ? encOf(catMatch.name) : 0);
-      let newKey = "";
-      if (catMatch) {
-        st.inventory = st.inventory || [];
-        st.inventory.push({ name: catMatch.name, price: 0, enc: encVal, loot: true });
-        newKey = `buy:${st.inventory.length - 1}`;
-      } else {
-        st.customItems = st.customItems || [];
-        st.customItems.push({ name: cleanName, enc: encVal, category: "trap" });
-        newKey = `custom:${st.customItems.length - 1}`;
-      }
-      const validLocs = ownedStorageLocations(st);
-      let loc = validLocs.includes(a.loc) ? a.loc : "Carried";
-      if (loc === "Worn" && catMatch && /WEAPON|AMMUNITION/i.test(catMatch.table)) loc = "Carried";
-      st.itemLoc = st.itemLoc || {};
-      if (loc !== "Carried") st.itemLoc[newKey] = loc;
-      if (a.note) {
-        st.itemNotes = st.itemNotes || {};
-        st.itemNotes[newKey] = String(a.note).trim();
-      }
-      addedApplied += 1;
-    });
-
-    // 3. Apply secret coin additions/deductions cleanly to Purse & Cash Log
-    let coinsDelta = 0;
-    let coinsCount = 0;
-    rec.coins.forEach((c) => {
-      const dp = Math.trunc(+c.deltaPennies || 0);
-      if (!dp) return;
-      const noteTxt = c.note ? `GM: ${String(c.note).trim()}` : "GM adjustment";
-      if (dp > 0) {
-        st.moneyAdded = st.moneyAdded || [];
-        st.moneyAdded.push({ pennies: dp, note: noteTxt });
-      } else {
-        st.moneyLost = st.moneyLost || [];
-        st.moneyLost.push({ pennies: Math.abs(dp), note: noteTxt });
-      }
-      coinsDelta += dp;
-      coinsCount += 1;
-    });
-
-    migrateState(st);
-    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
-      updateGmGearRecord(row.secretKey, (r) => { r.adds = []; r.removals = []; r.coins = []; });
-      const parts = [];
-      if (addedApplied) parts.push(`+${addedApplied} item${addedApplied === 1 ? "" : "s"}`);
-      if (removedApplied) parts.push(`−${removedApplied} item${removedApplied === 1 ? "" : "s"}`);
-      if (coinsCount) parts.push(`${coinsDelta >= 0 ? "+" : "−"}${fmtMoney(Math.abs(coinsDelta))}`);
-      showToast(`Synced ${parts.join(", ") || "changes"} to ${st.name || "Character"}.`, "ok");
-      render();
-    }).catch((err) => {
-      showToast(`Failed to sync gear: ${err.message || err}`, "error");
-      render();
-    });
+    revealGmGearForSlot(slotId, { quiet: false }).then(() => { render(); }).catch(() => { render(); });
   },
   gmToggleRestoreReqItem: (k) => {
     if (!k) return;
@@ -8737,6 +8802,10 @@ function applyBind(el) {
   if (el.dataset.bind.startsWith("careerSkillChoice") || el.dataset.bind.startsWith("speciesSkills")) onCareerSkillChoiceChanged();
 }
 document.addEventListener("toggle", (ev) => {
+  if (ev.target?.dataset?.ephemeralUi === "careerBrowser") {
+    careerFilter.open = !!ev.target.open;
+    return;
+  }
   const gmKey = ev.target?.dataset?.gmCard;
   if (gmKey) {
     gmUi.collapsedCards[gmKey] = !ev.target.open;

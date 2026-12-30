@@ -1990,6 +1990,107 @@ if (!isMainThread) {
         Object.entries(uxV3Res).forEach(([k, v]) => {
           if (!v) failures.push(`uxV3: failed check ${k}`);
         });
+
+        // Android UX Verification v4 follow-up checks (F0-1, F0-2, F1-1, F1-2, F2-2, F2-3)
+        const uxV4Res = await probe.w.eval(`(async () => {
+          const origFetch = window.fetch;
+          // 1. F0-1: User-created blank character survives syncAccountNow() and uploads to cloud instead of being wiped
+          const pushedIds = [];
+          const existingHero = Object.assign(newState(), { species: "human", career: "Soldier", name: "Existing Hero" });
+          const existingDoc = {
+            name: "projects/char-dkl22-vault/databases/(default)/documents/users/u_f01/characters/ch_existing001",
+            fields: {
+              name: { stringValue: "Existing Hero" },
+              species: { stringValue: "Human" },
+              career: { stringValue: "Soldier" },
+              campaignId: { stringValue: "" },
+              updatedAt: { integerValue: "5000" },
+              data: { stringValue: JSON.stringify(existingHero) },
+            },
+          };
+          window.fetch = async (url, opts) => {
+            const m = (opts && opts.method) || "GET";
+            const u = String(url || "");
+            if (m === "GET" && u.includes("/users/u_f01/characters")) {
+              return { ok: true, status: 200, json: async () => ({ documents: [existingDoc] }) };
+            }
+            if (m === "PATCH" && u.includes("/users/u_f01/characters/")) {
+              const cid = decodeURIComponent(u.split("/characters/")[1].split("?")[0]);
+              pushedIds.push(cid);
+              return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+            }
+            return { ok: true, status: 200, json: async () => ({ documents: [] }) };
+          };
+          saveAuthSession({ uid: "u_f01", email: "f01@test.dev", displayName: "F01", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          saveRoster({
+            activeId: "ch_existing001",
+            syncedUid: "u_f01",
+            chars: {
+              ch_existing001: { id: "ch_existing001", name: "Existing Hero", species: "Human", career: "Soldier", campaignId: "", ownerUid: "u_f01", syncedUpdatedAt: 5000, updatedAt: 5000, dirty: false, deleted: false, data: JSON.stringify(existingHero) },
+            },
+          });
+          initialSyncCompletedUid = "u_f01";
+          appRole = "player"; step = "sheet"; syncState.drawerOpen = true;
+          ACTIONS.rosterNew();
+          render();
+          const newId = rosterActiveId();
+          const f01NavigatedToSpecies = step === "species" && !syncState.drawerOpen && newId !== "ch_existing001";
+          await syncAccountNow();
+          const afterEntries = rosterEntries();
+          const f01SurvivedSync = afterEntries.some((c) => c.id === newId) && rosterActiveId() === newId && pushedIds.includes(newId);
+
+          // 2. F0-2: #pick -> + New Character transitions cleanly to Step 1 with zero TypeError
+          appRole = null;
+          S = existingHero;
+          render();
+          ACTIONS.pickNewChar();
+          render();
+          const f02PickNewCharOk = appRole === "player" && step === "species" && !!S && typeof S.name === "string" && document.getElementById("main").textContent.includes("1. Species");
+
+          // 3. F1-2: Step 3 Browse Careers starts collapsed even if old localStorage had career.browser=true
+          localStorage.setItem(UI_OPEN_KEY, JSON.stringify({ "career.browser": true }));
+          S.species = "human";
+          careerFilter.open = false;
+          step = "career";
+          render();
+          const browserDetails = document.querySelector("details.career-browser-sec");
+          const f12BrowseCollapsed = !!browserDetails && !browserDetails.open;
+
+          // 4. F1-1 & F2-2: GM Reveal All Pending updates ALL PCs in local GM state + Give Item to All Party
+          const pcA = Object.assign(newState(), { name: "Alpha", species: "human", career: "Soldier", charMethod: "P", points: { WS: 12, BS: 10, S: 12, T: 12, I: 10, Ag: 10, Dex: 10, Int: 10, WP: 10, Fel: 4 } });
+          const pcB = Object.assign(newState(), { name: "Beta", species: "human", career: "Soldier", charMethod: "P", points: { WS: 10, BS: 10, S: 10, T: 10, I: 12, Ag: 10, Dex: 10, Int: 10, WP: 10, Fel: 8 } });
+          saveGmCampaigns([{
+            id: "cmp_f11", name: "RevealAllCmp", gmName: "GM", gmUids: ["u_f01"], inviteCode: "WFRP-F111",
+            memberUids: ["pA", "pB"],
+            party: [
+              { slotId: "pA:cA", uid: "pA", charId: "cA", playerLabel: "PA", selectedCharId: "cA", chars: [{ id: "cA", name: "Alpha", data: JSON.stringify(pcA) }] },
+              { slotId: "pB:cB", uid: "pB", charId: "cB", playerLabel: "PB", selectedCharId: "cB", chars: [{ id: "cB", name: "Beta", data: JSON.stringify(pcB) }] },
+            ],
+            secretDamage: {}, hiddenTalents: {}, corruptionData: {}, gearData: {}, combatTracker: { round: 1, turnIdx: 0, npcs: [] },
+          }]);
+          setActiveGmCampaignId("cmp_f11");
+          gmHubState.verified = true; gmHubState.status = "synced";
+          appRole = "gm"; gmUi.showSwitcher = false; gmUi.tab = "gear";
+          gmUi.partyLoot = { gc: "2", ss: "0", dd: "0", note: "Treasure", splitEqually: true, itemName: "Rope", itemEnc: "1", itemLoc: "Carried", itemNote: "50ft" };
+          ACTIONS.gmGearStagePartyCoins();
+          ACTIONS.gmGearStagePartyItem();
+          ACTIONS.gmGearRevealAll();
+          await new Promise((r) => setTimeout(r, 40));
+          const rowsAfter = gmPartyRows();
+          const f11BothUpdated = rowsAfter.length === 2
+            && purseTotal(rowsAfter[0].st) === 240
+            && purseTotal(rowsAfter[1].st) === 240
+            && inventoryItems(rowsAfter[0].st).some((it) => it.name.includes("Rope"))
+            && inventoryItems(rowsAfter[1].st).some((it) => it.name.includes("Rope"))
+            && getGmGearRecord("pA:cA").adds.length === 0
+            && getGmGearRecord("pB:cB").adds.length === 0;
+
+          window.fetch = origFetch;
+          return { f01NavigatedToSpecies, f01SurvivedSync, f02PickNewCharOk, f12BrowseCollapsed, f11BothUpdated };
+        })()`);
+        Object.entries(uxV4Res).forEach(([k, v]) => {
+          if (!v) failures.push(`uxV4: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

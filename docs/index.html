@@ -181,7 +181,7 @@ h4 { font-size: 0.8438rem; margin: 10px 0 4px; font-weight: 700; color: var(--he
 .portrait-frame.sheet-d { width: 72px; height: 72px; grid-row: 1 / span 2; align-self: center; }
 .portrait-frame.sheet-m { width: 58px; height: 58px; }
 .portrait-frame.lg { width: 82px; height: 82px; }
-.portrait-frame.gm { width: 40px; height: 40px; border-radius: var(--radius-sm); border-width: 1.5px; }
+.portrait-frame.gm { width: 44px; height: 44px; border-radius: var(--radius-sm); border-width: 1.5px; }
 .portrait-frame.xs { width: 22px; height: 22px; border-radius: 50%; border-width: 1.5px; }
 .portrait-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .portrait-empty { display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; }
@@ -201,8 +201,8 @@ h4 { font-size: 0.8438rem; margin: 10px 0 4px; font-weight: 700; color: var(--he
 }
 .portrait-editor-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .portrait-editor-meta { flex: 1 1 200px; min-width: 0; }
-.m-head-id { display: flex; align-items: center; gap: 10px; }
-.m-head-name { flex: 1 1 auto; min-width: 0; }
+.m-head-id { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.m-head-name { flex: 1 1 110px; min-width: 0; }
 .warn { color: var(--warn); }
 .big { font-size: 1.375rem; }
 .any { white-space: nowrap; }
@@ -457,7 +457,7 @@ nav#nav {
 .step:hover { background: var(--card-sub); }
 .step.active { background: var(--accent-btn); color: #fff; font-weight: 700; box-shadow: 0 2px 6px rgba(154, 31, 31, 0.25); }
 .step.active .done { color: #d8f8df; }
-.step.active .badge { background: #fff; color: var(--accent); }
+.step.active .badge { background: #fff; color: var(--accent-btn); }
 .step-lbl { min-width: 0; }
 .step .done { font-size: 0.6875rem; color: var(--ok); font-weight: 700; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-sep { margin: 8px 4px 4px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 0.625rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
@@ -663,10 +663,14 @@ main {
 .gm-sticky-turn-ctl { display: inline-flex; gap: 6px; flex-shrink: 0; }
 .gm-party-loot-bar { margin-bottom: 10px; }
 .gm-party-loot-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.gm-party-item-bar { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .gm-num-cell, .gm-num-nowrap { white-space: nowrap; }
 .gm-pct-cell { white-space: nowrap; }
+.gm-ov-val-line { display: flex; flex-direction: column; gap: 1px; }
+.gm-ov-rank-mob, .gm-ov-low-mob, .gm-ov-low-hdr { display: none; }
 .gm-ov-sub { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.7188rem; line-height: 1.25; }
-.gm-skill-cell { overflow-wrap: normal; word-break: normal; }
+.gm-skill-cell { overflow-wrap: break-word; word-break: normal; }
+table.career-skills-tbl th.sk-val-col, table.career-skills-tbl td.sk-roll { white-space: nowrap; min-width: 34px; text-align: center; }
 .danger-zone { margin-top: 14px; border: 1.5px solid rgba(180, 43, 28, 0.45); background: var(--warn-soft); border-radius: var(--radius-md); padding: 8px 12px; }
 .danger-zone-summary { cursor: pointer; font-weight: 700; color: var(--warn); min-height: 36px; display: flex; align-items: center; gap: 6px; list-style: none; user-select: none; }
 .danger-zone-summary::-webkit-details-marker { display: none; }
@@ -2105,12 +2109,12 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   .vault-char-list { max-height: none; overflow-y: visible; }
 }
 
-/* ---------- Touch Targets & Scroll-Strip Fade Hints (U1-3: >=44px all, 48px primary) ---------- */
-@media (pointer: coarse), (max-width: 1024px) {
+/* ---------- Touch Targets & Scroll-Strip Fade Hints (U1-3, F1-4: >=44px all, 48px primary) ---------- */
+@media (pointer: coarse), (max-width: 1024px), (max-height: 520px) {
   .btn, .btn.sm { min-height: 44px; min-width: 44px; }
   .chip-btn, .chip-btn.sm { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .step, .m-stab, .gear-tab, .gear-kpi { min-height: 44px; }
-  select, .cond-select, .trap-move, .m-bag .trap-move { min-height: 44px; }
+  input:not([type=checkbox]):not([type=radio]), select, .cond-select, .trap-move, .m-bag .trap-move, .sheet-sk-in, .ch-tile input.num { min-height: 44px; }
   .toast-close { min-width: 44px; min-height: 44px; }
   .portrait-btn { min-width: 44px; min-height: 44px; }
   header .header-right .btn, .menu-toggle { min-height: 44px; min-width: 44px; }
@@ -2172,6 +2176,14 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   .gm-xp-award-fields { flex-direction: column; align-items: stretch; }
   .gm-xp-recip-lbl, .gm-xp-amt-lbl { width: 100%; flex: 1 1 100%; }
   .gm-xp-recip-lbl select { width: 100%; max-width: 100%; text-overflow: ellipsis; padding-right: 28px; }
+  .gm-party-tbl th { white-space: nowrap; }
+  .gm-rank-col, .gm-low-col { display: none; }
+  .gm-ov-rank-mob { display: inline; font-size: 0.75rem; }
+  .gm-ov-low-hdr { display: inline; }
+  .gm-ov-low-mob { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px; margin-top: 3px; padding-top: 3px; border-top: 1px dashed var(--line); }
+  .gm-party-tbl .gm-skill-cell { min-width: 112px; width: 48%; }
+  .gm-party-tbl .gm-ov-sub { max-width: 96px; }
+  .gm-party-adv-tbl .gm-adv-skill-th, .gm-party-adv-tbl .gm-skill-cell { min-width: 108px; width: 38%; }
 }
 @media screen and (max-width: 700px) {
 
@@ -2304,7 +2316,7 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 
   .ch-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
   .ch-tile { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 5px 4px; font-size: 0.7813rem; }
-  .ch-tile input.num { min-height: 38px; padding: 4px 2px; border-color: transparent; }
+  .ch-tile input.num { min-height: 44px; padding: 4px 2px; border-color: transparent; }
   .methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; margin-bottom: 8px; }
   .methods .btn { padding: 9px 8px; font-size: 0.8438rem; white-space: normal; }
 
@@ -2475,7 +2487,7 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   .m-sec-body { padding: 0 12px 12px; }
 
   .sheet-sk-filter { margin-bottom: 8px; }
-  .sheet-sk-in { flex: 1 1 130px; width: auto; min-height: 36px; font-size: 0.875rem; }
+  .sheet-sk-in { flex: 1 1 130px; width: auto; min-height: 44px; font-size: 0.875rem; }
   .m-sk { display: grid; grid-template-columns: minmax(0, 1fr) 42px 34px 48px; gap: 4px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); font-size: 0.9063rem; font-variant-numeric: tabular-nums; }
   .m-sk > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .m-sk:last-child { border-bottom: 0; }
@@ -2658,6 +2670,9 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
     min-height: 44px;
     font-size: 0.875rem;
     padding: 6px 32px 6px 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     appearance: none;
     -webkit-appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23888' d='M2 4l4 4 4-4z'/%3E%3C/svg%3E");
@@ -2810,14 +2825,14 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
     <button type="button" id="switchRoleBtn" class="btn role-btn not-pick" data-act="switchRole" title="Switch Player / GM Role" aria-label="Switch role">⇄<span class="role-hdr-lbl"> Role</span></button>
     <button type="button" class="btn menu-toggle not-pick" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">⋯</button>
   </div>
-  <div class="actions not-pick">
-    <button type="button" class="btn player-only" data-act="newChar">New</button>
-    <button type="button" class="btn player-only" data-act="saveJson">Save JSON</button>
-    <button type="button" class="btn player-only" data-act="loadJson">Load JSON</button>
-    <button type="button" class="btn player-only" data-act="print">Print sheet</button>
-    <button type="button" class="btn mobile-util-item" id="menuWakeBtn" data-act="toggleKeepAwake">Keep Screen Awake</button>
-    <button type="button" class="btn mobile-util-item" id="menuThemeBtn" data-act="toggleTheme">Light / Dark Mode</button>
-    <button type="button" class="btn mobile-util-item" data-act="openFeedback">Feedback / Bug Report</button>
+  <div class="actions not-pick" role="menu" aria-label="Character actions">
+    <button type="button" role="menuitem" class="btn player-only" data-act="newChar">New</button>
+    <button type="button" role="menuitem" class="btn player-only" data-act="saveJson">Save JSON</button>
+    <button type="button" role="menuitem" class="btn player-only" data-act="loadJson">Load JSON</button>
+    <button type="button" role="menuitem" class="btn player-only" data-act="print">Print sheet</button>
+    <button type="button" role="menuitem" class="btn mobile-util-item" id="menuWakeBtn" data-act="toggleKeepAwake">Keep Screen Awake</button>
+    <button type="button" role="menuitem" class="btn mobile-util-item" id="menuThemeBtn" data-act="toggleTheme">Light / Dark Mode</button>
+    <button type="button" role="menuitem" class="btn mobile-util-item" data-act="openFeedback">Feedback / Bug Report</button>
   </div>
 </header>
 <input type="file" id="fileIn" class="sr-file-in" accept=".json,application/json">
@@ -5084,6 +5099,7 @@ function rosterSaveActiveState(st, { markDirty = true } = {}) {
     ownerUid: prev?.ownerUid || signedUid,
     syncedUpdatedAt: prev?.syncedUpdatedAt || 0,
     createdLocallyAt: prev?.createdLocallyAt || 0,
+    userCreated: !!prev?.userCreated,
     updatedAt: now,
     dirty: markDirty,
     deleted: false,
@@ -5096,7 +5112,7 @@ function rosterSaveActiveState(st, { markDirty = true } = {}) {
   lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
   broadcastRosterEvent("char-updated", id, now);
-  if (markDirty && isSignedIn() && !isBlankCharacterEntry(nextEntry)) scheduleCloudPush(id);
+  if (markDirty && isSignedIn() && (nextEntry.userCreated || !isBlankCharacterEntry(nextEntry))) scheduleCloudPush(id);
 }
 
 function rosterReadStateById(id) {
@@ -5263,7 +5279,7 @@ function rosterLoadStateById(id) {
   }
 }
 
-function rosterCreateNew(stateObj, { ignoreLimit = false } = {}) {
+function rosterCreateNew(stateObj, { ignoreLimit = false, userCreated = true } = {}) {
   const roster = loadRoster();
   const activeCount = Object.values(roster.chars).filter((c) => !c.deleted).length;
   if (!ignoreLimit && activeCount >= MAX_CHARS_PER_ACCOUNT) {
@@ -5281,6 +5297,7 @@ function rosterCreateNew(stateObj, { ignoreLimit = false } = {}) {
     ownerUid: signedUid,
     syncedUpdatedAt: 0,
     createdLocallyAt: now,
+    userCreated: !!userCreated,
     updatedAt: now,
     dirty: true,
     deleted: false,
@@ -5292,7 +5309,7 @@ function rosterCreateNew(stateObj, { ignoreLimit = false } = {}) {
   lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
   broadcastRosterEvent("roster-changed", id, now);
-  if (isSignedIn() && !isBlankCharacterEntry(entry)) scheduleCloudPush(id);
+  if (isSignedIn() && (entry.userCreated || !isBlankCharacterEntry(entry))) scheduleCloudPush(id);
   return st;
 }
 
@@ -6153,7 +6170,7 @@ async function pushSingleUserChar(charId) {
   const roster = loadRoster();
   const entry = roster.chars[charId];
   if (!entry) return;
-  if (!entry.deleted && isBlankCharacterEntry(entry)) return;
+  if (!entry.deleted && isBlankCharacterEntry(entry) && !entry.userCreated) return;
   syncState.status = "syncing";
   syncState.message = "";
   updateSyncUiOnly();
@@ -6338,8 +6355,9 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
             delete roster.chars[loc.id];
             return;
           }
-          // 1. Never push empty/blank placeholder characters to cloud
-          if (isBlankCharacterEntry(loc)) {
+          // 1. Never push untouched auto-boot blank placeholder characters to cloud
+          //    (but ALWAYS preserve and upload characters explicitly created by the user!)
+          if (isBlankCharacterEntry(loc) && !loc.userCreated && !(loc.syncedUpdatedAt > 0)) {
             if (remoteDocs.length) dropLocalAndSwitch(loc.id);
             return;
           }
@@ -6351,7 +6369,7 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
           // 3. Previously synced character that is now GONE from cloud -> another device deleted it!
           //    NEVER resurrect it into Firebase! (Stash dirty local edits in Conflict Stash instead.)
           const wasPreviouslySynced = (loc.syncedUpdatedAt || 0) > 0
-            || (!loc.createdLocallyAt && (prevSyncedSameUser || loc.ownerUid === user.uid || !loc.dirty));
+            || (!loc.createdLocallyAt && !loc.userCreated && (prevSyncedSameUser || loc.ownerUid === user.uid || !loc.dirty));
           if (wasPreviouslySynced) {
             if (loc.dirty) {
               const c = pushSyncConflict({
@@ -6364,8 +6382,11 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
             dropLocalAndSwitch(loc.id);
             return;
           }
-          // 4. Exact content duplicate of an existing cloud character -> merge silently onto cloud ID!
-          const fpMatch = remoteFps.get(charContentFingerprint(loc.data));
+          // 4. Exact content duplicate of an existing cloud character -> merge silently onto cloud ID
+          //    (skip for explicitly user-created blank characters so "+ New Character" always gets its own slot)
+          const fpMatch = (!loc.userCreated || !isBlankCharacterEntry(loc))
+            ? remoteFps.get(charContentFingerprint(loc.data))
+            : null;
           if (fpMatch) {
             dropLocalAndSwitch(loc.id, fpMatch.id);
             return;
@@ -6393,7 +6414,7 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
 
       // Only replace an untouched boot placeholder (never replace a user-created or dirty character)
       const activeEntry = activeId ? roster.chars[activeId] : null;
-      if (activeEntry && isBlankCharacterEntry(activeEntry) && remoteDocs.length) {
+      if (activeEntry && isBlankCharacterEntry(activeEntry) && !activeEntry.userCreated && remoteDocs.length) {
         const newestRemote = remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
         if (newestRemote && newestRemote.id !== activeId) {
           delete roster.chars[activeId];
@@ -8166,38 +8187,49 @@ async function gmDeleteCampaignArchive(charId) {
 async function gmSaveSlotCharacter(slotId, charId, stateObj) {
   const cmp = getActiveGmCampaign();
   if (!cmp) throw new Error("No active campaign.");
-  const party = (cmp.party || []).slice();
-  const slot = party.find((s) => s.slotId === slotId);
-  if (!slot) throw new Error("Player slot not found.");
+  const initialSlot = (cmp.party || []).find((s) => s.slotId === slotId);
+  if (!initialSlot) throw new Error("Player slot not found.");
+  const slotUid = initialSlot.uid;
+  const slotPlayerLabel = initialSlot.playerLabel || "";
   const sum = charSummaryFromState(stateObj);
+  const now = Date.now();
   const updated = {
     id: charId,
     ...sum,
     campaignId: cmp.id,
-    updatedAt: Date.now(),
+    ownerUid: slotUid,
+    syncedUpdatedAt: now,
+    updatedAt: now,
     data: JSON.stringify(stateObj),
     dirty: false,
     deleted: false,
   };
-  const url = `${userCharsBaseUrl(slot.uid)}/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
+  const url = `${userCharsBaseUrl(slotUid)}/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
   const res = await authFetch(url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(toUserCharDoc(updated)),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  slot.chars = [updated];
-  slot.selectedCharId = charId;
-  slot.lastSync = updated.updatedAt;
-  slot.status = "synced";
-  slot.error = "";
-  updateActiveGmCampaign((c) => { c.party = party; }, { syncSecrets: false });
+  // Mutate ONLY this slot against the latest campaign state (never overwrite concurrent slot updates!)
+  updateActiveGmCampaign((c) => {
+    const freshParty = Array.isArray(c.party) ? c.party.slice() : [];
+    const target = freshParty.find((s) => s.slotId === slotId);
+    if (target) {
+      target.chars = [updated];
+      target.selectedCharId = charId;
+      target.lastSync = updated.updatedAt;
+      target.status = "synced";
+      target.error = "";
+    }
+    c.party = freshParty;
+  }, { syncSecrets: false });
   // Mirror into local roster AND active in-memory character if GM is also the owner (same-session sync fix)
   const me = getAuthUser();
-  if (me && me.uid === slot.uid) {
+  if (me && me.uid === slotUid) {
     const roster = loadRoster();
     if (roster.chars[charId]) {
-      roster.chars[charId] = updated;
+      roster.chars[charId] = Object.assign({}, roster.chars[charId], updated);
       saveRoster(roster);
       if (roster.activeId === charId) {
         safeLocalSet("dkl-character-v1", updated.data);
@@ -8210,8 +8242,8 @@ async function gmSaveSlotCharacter(slotId, charId, stateObj) {
   syncLiveShareIfOwned(charId, updated.data).catch(() => {});
   const card = buildPartyCardFromState({
     charId,
-    ownerUid: slot.uid,
-    playerLabel: slot.playerLabel || "",
+    ownerUid: slotUid,
+    playerLabel: slotPlayerLabel,
     stateObj,
   });
   if (card) upsertPartyCard(cmp.id, card).catch(() => {});
@@ -8732,7 +8764,7 @@ function ico(name, cls = "") {
   const path = WH_ICONS[name] || "";
   return `<svg class="wh-ico${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 }
-function renderPortraitThumb(st, sizeCls = "md", { editable = false, placeholder = false } = {}) {
+function renderPortraitThumb(st, sizeCls = "md", { editable = false, placeholder = false, interactive = true } = {}) {
   const src = st && isSafePortraitDataUrl(st.portrait) ? st.portrait : "";
   const inner = src
     ? `<img src="${esc(src)}" alt="${esc(st.name || "Character")} portrait" class="portrait-img">`
@@ -8740,6 +8772,9 @@ function renderPortraitThumb(st, sizeCls = "md", { editable = false, placeholder
   const sub = st
     ? [st.species && SPECIES[st.species] ? SPECIES[st.species].short : (st.species || ""), st.career || ""].filter(Boolean).join(" · ")
     : "";
+  if (src && !interactive) {
+    return `<span class="portrait-frame ${sizeCls}" aria-hidden="true">${inner}</span>`;
+  }
   if (src) {
     return `<button type="button" class="portrait-frame ${sizeCls}${editable ? " editable" : " viewable"}" data-act="openPortraitModal" data-portrait-src="${esc(src)}" data-portrait-name="${esc(st.name || "Character")}" data-portrait-sub="${esc(sub)}" data-portrait-edit="${editable ? "1" : "0"}" title="${editable ? "View or change portrait" : "View large portrait"}" aria-label="${editable ? "View or change character portrait" : "View large character portrait"}">${inner}${editable ? `<span class="portrait-cam no-print">${ico("camera")}</span>` : ""}</button>`;
   }
@@ -8838,7 +8873,7 @@ function loadUndoStackForChar(charId) {
 }
 loadUndoStackForChar(typeof rosterActiveId === "function" ? rosterActiveId() : "");
 let shopFilter = { q: "", table: "", cat: "All", all: false, tab: "market", affordable: false, customOpen: false, cashMode: "add", noteKey: "", restoreSel: {}, restoreReason: "" };
-let careerFilter = { cls: "All", q: "" };
+let careerFilter = { cls: "All", q: "", open: false };
 let lookupFilter = { q: "", type: "all", ownedOnly: false, open: false };
 let sheetUi = { mobileTab: "combat", skillQ: "", trainedOnly: false };
 let navShowCompleted = false;
@@ -8876,7 +8911,7 @@ let gmUi = {
   gmCardRestoreSel: {},
   moreOpen: false,
   combatSortByInit: true,
-  partyLoot: { gc: "", ss: "", dd: "", note: "", splitEqually: true },
+  partyLoot: { gc: "", ss: "", dd: "", note: "", splitEqually: true, itemName: "", itemEnc: "", itemLoc: "Carried", itemNote: "" },
   npcDraft: { name: "", init: "30", wounds: "12", tb: "3", note: "" },
 };
 const GM_QUICK_CONDS = ["Bleeding", "Prone", "Stunned", "Fatigued", "Poisoned", "Ablaze", "Blinded", "Entangled", "Surprised", "Unconscious"];
@@ -9759,7 +9794,7 @@ function viewCareer() {
   const cq = careerFilter.q.trim().toLowerCase();
   const filteredCareers = avail.filter((x) => (careerFilter.cls === "All" || x.class === careerFilter.cls)
     && (!cq || x.name.toLowerCase().includes(cq) || x.summary.toLowerCase().includes(cq) || x.levels[0].title.toLowerCase().includes(cq)));
-  const browser = section("career.browser", "Browse Careers", `
+  const browser = `<details class="box sec career-browser-sec" data-ephemeral-ui="careerBrowser"${careerFilter.open ? " open" : ""}><summary><span class="sec-t">Browse Careers</span><span class="m-cnt">${filteredCareers.length}</span></summary><div class="sec-body">
     <div class="shop-chips">${clsList.map((cls) => `<button type="button" class="chip-btn${careerFilter.cls === cls ? " active" : ""}" data-act="careerClass" data-arg="${esc(cls)}">${esc(cls)}</button>`).join("")}</div>
     <div class="shop-controls"><input placeholder="Filter careers…" value="${esc(careerFilter.q)}" data-career="q"></div>
     <div class="career-browser-grid">${filteredCareers.map((x) => {
@@ -9772,7 +9807,7 @@ function viewCareer() {
         <p class="small muted">${esc(x.summary)}</p>
         <div class="cb-scheme">${schemeChars.map((ch) => `<span class="tag">★ ${ch}</span>`).join("")}</div>
       </div>`;
-    }).join("") || `<p class="small muted">No matching careers for this species.</p>`}</div>`, { count: `${filteredCareers.length}`, open: false, mobileOpen: false });
+    }).join("") || `<p class="small muted">No matching careers for this species.</p>`}</div></div></details>`;
   const c = findCareer(S.career);
   let bonusBox = "";
   const need = bonusTrappingsNeeded(S);
@@ -9989,7 +10024,7 @@ function viewSkills() {
     <div class="skills-cols">
       ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: spSkillsDone ? "5/5 ✔ · Edit" : `${S.speciesSkills.length}/5`, open: !spSkillsDone, mobileOpen: !spSkillsDone })}
       ${section("skills.career", "Career Skills — assign 8 Advances", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (used / 8) * 100)}%"></div></div><p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
-        <div class="tbl-scroll"><table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Val</th></tr>${careerRows}</table></div>`, { count: carSkillsDone ? "8/8 ✔ · Edit" : `${used}/8`, open: !carSkillsDone, mobileOpen: !carSkillsDone })}
+        <div class="tbl-scroll"><table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th class="sk-val-col" title="Total">#</th></tr>${careerRows}</table></div>`, { count: carSkillsDone ? "8/8 ✔ · Edit" : `${used}/8`, open: !carSkillsDone, mobileOpen: !carSkillsDone })}
     </div>`;
 }
 
@@ -11205,8 +11240,9 @@ function viewSheet({ readonly = false } = {}) {
   };
   const basicSkills = skFilterFn(D.skills.filter((s) => !s.advanced));
   const advancedSkills = skFilterFn(D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career)));
-  const basicCols = skillColumns(basicSkills, 3);
-  const advancedCols = skillColumns(advancedSkills, 3);
+  const basicColCount = (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 1100px)").matches) ? 1 : 3;
+  const basicCols = skillColumns(basicSkills, basicColCount);
+  const advancedCols = skillColumns(advancedSkills, basicColCount);
   const { locs, rows: armour, shieldAp } = armourByLocation();
   const { items, total, containers } = encTotals();
   const M = magicProfile(S, D);
@@ -12502,10 +12538,13 @@ function renderGmPartyOverviewTab(activeParty) {
     return `${ambitionsBox}<div class="box"><p class="muted">No character characteristics/skills available yet. Ensure players have completed Characteristics and click <b>↻ Sync All Vaults</b>.</p></div>`;
   }
   const renderRows = (list, showWorst) => list.map((s, i) => `<tr>
-    <td class="muted tabular-nums gm-num-cell">${i + 1}</td>
-    <td class="gm-skill-cell"><b>${esc(s.name)}</b>${s.advanced ? ` <span class="tag">adv</span>` : ""}</td>
-    <td class="tabular-nums gm-pct-cell"><b class="${showWorst ? "warn" : "ok"} gm-num-nowrap">${s.best.value}%</b><div class="small muted gm-ov-sub" title="${esc(s.best.name)}">${esc(s.best.name)}</div></td>
-    ${showWorst ? `<td class="tabular-nums gm-pct-cell"><span class="gm-num-nowrap">${s.worst.value}%</span><div class="small muted gm-ov-sub" title="${esc(s.worst.name)}">${esc(s.worst.name)}</div></td>` : ""}
+    <td class="muted tabular-nums gm-num-cell gm-rank-col">${i + 1}</td>
+    <td class="gm-skill-cell"><span class="gm-ov-rank-mob muted tabular-nums">#${i + 1} </span><b>${esc(s.name)}</b>${s.advanced ? ` <span class="tag">adv</span>` : ""}</td>
+    <td class="tabular-nums gm-pct-cell">
+      <div class="gm-ov-val-line"><b class="${showWorst ? "warn" : "ok"} gm-num-nowrap">${s.best.value}%</b><span class="small muted gm-ov-sub" title="${esc(s.best.name)}">${esc(s.best.name)}</span></div>
+      ${showWorst ? `<div class="gm-ov-low-mob small"><span class="muted">Low</span> <span class="gm-num-nowrap">${s.worst.value}%</span> <span class="muted gm-ov-sub" title="${esc(s.worst.name)}">${esc(s.worst.name)}</span></div>` : ""}
+    </td>
+    ${showWorst ? `<td class="tabular-nums gm-pct-cell gm-low-col"><span class="gm-num-nowrap">${s.worst.value}%</span><div class="small muted gm-ov-sub" title="${esc(s.worst.name)}">${esc(s.worst.name)}</div></td>` : ""}
     <td class="tabular-nums muted gm-num-cell">${s.avg}%</td>
   </tr>`).join("");
   const advRows = advancedSkills.length
@@ -12520,15 +12559,15 @@ function renderGmPartyOverviewTab(activeParty) {
       <h3>Top 10 Skills Overall</h3>
       <p class="small muted">Strongest party skills ranked by highest member score (excluding Languages).</p>
       <div class="tbl-scroll"><table class="grid compact gm-party-tbl">
-        <tr><th class="gm-num-cell">#</th><th>Skill</th><th class="gm-num-cell">Best</th><th class="gm-num-cell">Avg</th></tr>
+        <tr><th class="gm-num-cell gm-rank-col">#</th><th>Skill</th><th class="gm-num-cell">Best</th><th class="gm-num-cell">Avg</th></tr>
         ${renderRows(top10, false)}
       </table></div>
     </div>
     <div class="box">
       <h3>Lowest 10 Skills Overall</h3>
       <p class="small muted">Party weak spots — Basic skills with the lowest best-in-party score.</p>
-      <div class="tbl-scroll"><table class="grid compact gm-party-tbl">
-        <tr><th class="gm-num-cell">#</th><th>Skill</th><th class="gm-num-cell">Best</th><th class="gm-num-cell">Low</th><th class="gm-num-cell">Avg</th></tr>
+      <div class="tbl-scroll"><table class="grid compact gm-party-tbl gm-party-low-tbl">
+        <tr><th class="gm-num-cell gm-rank-col">#</th><th>Skill</th><th class="gm-num-cell">Best<span class="gm-ov-low-hdr"> / Low</span></th><th class="gm-num-cell gm-low-col">Low</th><th class="gm-num-cell">Avg</th></tr>
         ${renderRows(lowest10, true)}
       </table></div>
     </div>
@@ -12536,8 +12575,8 @@ function renderGmPartyOverviewTab(activeParty) {
   <div class="box" style="margin-top:12px">
     <h3>Advanced Skills Possessed by Party (${advancedSkills.length})</h3>
     <p class="small muted">All Advanced skills trained by at least one party member (alphabetical, excluding spoken Languages).</p>
-    <div class="tbl-scroll"><table class="grid compact gm-party-tbl">
-      <tr><th>Advanced Skill</th><th>Possessed By</th><th class="gm-num-cell">Best</th></tr>
+    <div class="tbl-scroll"><table class="grid compact gm-party-tbl gm-party-adv-tbl">
+      <tr><th class="gm-adv-skill-th">Skill</th><th>Possessed By</th><th class="gm-num-cell">Best</th></tr>
       ${advRows}
     </table></div>
   </div>`;
@@ -12825,7 +12864,7 @@ function renderGmCombatTab(activeParty, topBar) {
       </div>
     </div>
     ${order.length ? `<div class="gm-init-seq" style="margin-top:8px">${order.map((entry, idx) =>
-      `<span class="gm-init-chip${idx === safeIdx ? " is-active-turn" : ""}${entry.kind === "npc" ? " is-npc" : ""}"><span class="gm-init-rank">#${idx + 1}</span>${entry.kind === "pc" ? renderPortraitThumb(entry.st, "xs") : `<span class="tag gm-npc-tag">NPC</span>`}<span class="gm-init-name" title="${esc(entry.name)}">${esc(entry.name)}</span><b class="gm-init-val tabular-nums">I ${entry.init}</b></span>`
+      `<span class="gm-init-chip${idx === safeIdx ? " is-active-turn" : ""}${entry.kind === "npc" ? " is-npc" : ""}"><span class="gm-init-rank">#${idx + 1}</span>${entry.kind === "pc" ? renderPortraitThumb(entry.st, "xs", { interactive: false }) : `<span class="tag gm-npc-tag">NPC</span>`}<span class="gm-init-name" title="${esc(entry.name)}">${esc(entry.name)}</span><b class="gm-init-val tabular-nums">I ${entry.init}</b></span>`
     ).join("")}</div>` : ""}
   </div>`;
   const npcForm = `<details class="box gm-collapse-box gm-npc-add-box"${tracker.npcs.length || !activeParty.length ? " open" : ""}>
@@ -13435,9 +13474,15 @@ function viewGmApp() {
         <div class="gm-party-loot-actions">
           <label class="chk small" style="margin:0"><input type="checkbox" data-gm-loot="splitEqually"${pl.splitEqually !== false ? " checked" : ""}> Split equally across ${activeParty.length} PC${activeParty.length === 1 ? "" : "s"}</label>
           <div class="row" style="gap:6px">
-            ${btn("gmGearStagePartyCoins", "+ Stage for Party", "", "sm")}
+            ${btn("gmGearStagePartyCoins", "+ Stage Coins", "", "sm")}
             ${btn("gmGearRevealAll", totalPendingPartyGear ? `Reveal All Pending (${totalPendingPartyGear})` : "Reveal All Pending", "", "sm primary", !totalPendingPartyGear)}
           </div>
+        </div>
+        <div class="gm-gear-add-bar gm-party-item-bar">
+          <input type="text" class="gm-gear-name-in" list="dl-gm-gear-catalog" data-gm-loot="itemName" value="${esc(pl.itemName || "")}" placeholder="Give item to all ${activeParty.length} PCs (catalog or custom)…">
+          <input type="number" class="num" min="0" max="99" step="any" inputmode="decimal" data-gm-loot="itemEnc" value="${esc(pl.itemEnc || "")}" placeholder="Enc">
+          <input type="text" class="gm-gear-note-in" data-gm-loot="itemNote" value="${esc(pl.itemNote || "")}" placeholder="Item note (optional)…">
+          ${btn("gmGearStagePartyItem", "+ Stage Item for Party", "", "sm")}
         </div>
       </div>
     </details>` : "";
@@ -14476,6 +14521,102 @@ function applyWithMagicPrune(changeLabel, mutateFn) {
   }
   return true;
 }
+async function revealGmGearForSlot(slotId, { quiet = false } = {}) {
+  const row = gmPartyRows().find((r) => r.slotId === slotId);
+  if (!row || !row.st || !row.charId || !row.secretKey) return false;
+  const rec = getGmGearRecord(row.secretKey);
+  if (!rec.adds.length && !rec.removals.length && !rec.coins.length) return false;
+  const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
+
+  const remRank = (k) => {
+    if (k.startsWith("buy:")) return [1, -(+k.slice(4) || 0)];
+    if (k.startsWith("custom:")) return [2, -(+k.slice(7) || 0)];
+    return [0, 0];
+  };
+  const sortedRems = rec.removals.slice().sort((a, b) => {
+    const [ga, ia] = remRank(a.key);
+    const [gb, ib] = remRank(b.key);
+    return (ga - gb) || (ia - ib);
+  });
+  let removedApplied = 0;
+  sortedRems.forEach((rem) => {
+    const liveItems = inventoryItems(st);
+    let target = liveItems.find((it) => it.key === rem.key && it.name === rem.name);
+    if (!target) target = liveItems.find((it) => it.name === rem.name);
+    if (!target) return;
+    const beforeLen = (st.discardedLog || []).length;
+    discardGearByKey(st, target.key);
+    removedApplied += 1;
+    if ((st.discardedLog || []).length > beforeLen) {
+      const entry = st.discardedLog[st.discardedLog.length - 1];
+      entry.removedByGm = true;
+      entry.gmReason = String(rem.reason || "Removed by GM").trim();
+      delete entry.restoreRequest;
+    }
+  });
+
+  let addedApplied = 0;
+  rec.adds.forEach((a) => {
+    const cleanName = String(a.name || "").trim();
+    if (!cleanName) return;
+    const catMatch = findGear(cleanName);
+    const encVal = Number.isFinite(+a.enc) ? Math.max(0, Math.trunc(+a.enc)) : (catMatch ? encOf(catMatch.name) : 0);
+    let newKey = "";
+    if (catMatch) {
+      st.inventory = st.inventory || [];
+      st.inventory.push({ name: catMatch.name, price: 0, enc: encVal, loot: true });
+      newKey = `buy:${st.inventory.length - 1}`;
+    } else {
+      st.customItems = st.customItems || [];
+      st.customItems.push({ name: cleanName, enc: encVal, category: "trap" });
+      newKey = `custom:${st.customItems.length - 1}`;
+    }
+    const validLocs = ownedStorageLocations(st);
+    let loc = validLocs.includes(a.loc) ? a.loc : "Carried";
+    if (loc === "Worn" && catMatch && /WEAPON|AMMUNITION/i.test(catMatch.table)) loc = "Carried";
+    st.itemLoc = st.itemLoc || {};
+    if (loc !== "Carried") st.itemLoc[newKey] = loc;
+    if (a.note) {
+      st.itemNotes = st.itemNotes || {};
+      st.itemNotes[newKey] = String(a.note).trim();
+    }
+    addedApplied += 1;
+  });
+
+  let coinsDelta = 0;
+  let coinsCount = 0;
+  rec.coins.forEach((c) => {
+    const dp = Math.trunc(+c.deltaPennies || 0);
+    if (!dp) return;
+    const noteTxt = c.note ? `GM: ${String(c.note).trim()}` : "GM adjustment";
+    if (dp > 0) {
+      st.moneyAdded = st.moneyAdded || [];
+      st.moneyAdded.push({ pennies: dp, note: noteTxt });
+    } else {
+      st.moneyLost = st.moneyLost || [];
+      st.moneyLost.push({ pennies: Math.abs(dp), note: noteTxt });
+    }
+    coinsDelta += dp;
+    coinsCount += 1;
+  });
+
+  migrateState(st);
+  try {
+    await gmSaveSlotCharacter(slotId, row.charId, st);
+    updateGmGearRecord(row.secretKey, (r) => { r.adds = []; r.removals = []; r.coins = []; });
+    if (!quiet) {
+      const parts = [];
+      if (addedApplied) parts.push(`+${addedApplied} item${addedApplied === 1 ? "" : "s"}`);
+      if (removedApplied) parts.push(`−${removedApplied} item${removedApplied === 1 ? "" : "s"}`);
+      if (coinsCount) parts.push(`${coinsDelta >= 0 ? "+" : "−"}${fmtMoney(Math.abs(coinsDelta))}`);
+      showToast(`Synced ${parts.join(", ") || "changes"} to ${st.name || "Character"}.`, "ok");
+    }
+    return true;
+  } catch (err) {
+    if (!quiet) showToast(`Failed to sync gear: ${err.message || err}`, "error");
+    throw err;
+  }
+}
 const ACTIONS = {
   go: (k) => {
     step = k;
@@ -14977,6 +15118,8 @@ const ACTIONS = {
     navShowCompleted = false;
     liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
     syncState.drawerOpen = false;
+    syncHashFromState({ push: true });
+    window.scrollTo(0, 0);
   },
   rosterDup: (id) => {
     let copy;
@@ -15402,8 +15545,12 @@ const ACTIONS = {
     const list = rosterEntries();
     const hasStarted = !!(S && (S.name || S.species || S.career));
     if (hasStarted && list.length < MAX_CHARS_PER_ACCOUNT) {
-      const created = rosterCreateNew();
-      S = created.state;
+      try {
+        S = rosterCreateNew(newState());
+      } catch (err) {
+        showToast(err.message || String(err), "error");
+        return;
+      }
       undoStack.length = 0;
     } else if (!hasStarted) {
       S = newState();
@@ -15411,6 +15558,8 @@ const ACTIONS = {
     }
     step = "species";
     safeSessionSet(STEP_KEY, step);
+    navShowCompleted = false;
+    liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
     syncHashFromState({ push: true });
     window.scrollTo(0, 0);
   },
@@ -15815,8 +15964,11 @@ const ACTIONS = {
       }
       undoStack.length = 0;
       step = "species";
+      safeSessionSet(STEP_KEY, "species");
       navShowCompleted = false;
       liveUi = { condTip: null, showCritForm: false, showPurseForm: false };
+      syncHashFromState({ push: true });
+      window.scrollTo(0, 0);
     }
   },
   saveJson: () => {
@@ -16143,6 +16295,30 @@ const ACTIONS = {
       ? `Staged ${fmtMoney(totalPennies)} split across ${stagedCount} PC${stagedCount === 1 ? "" : "s"} (click Reveal All Pending to sync).`
       : `Staged ${fmtMoney(totalPennies)} each for ${stagedCount} PC${stagedCount === 1 ? "" : "s"} (click Reveal All Pending to sync).`, "ok");
   },
+  gmGearStagePartyItem: () => {
+    const active = gmPartyRows().filter((p) => p.st && p.D && p.secretKey);
+    if (!active.length) { showToast("No active characters to give items to.", "error"); return; }
+    const pl = gmUi.partyLoot || {};
+    const name = String(pl.itemName || "").trim().slice(0, 120);
+    if (!name) { showToast("Enter an item name to give to the party.", "error"); return; }
+    const catMatch = findGear(name);
+    const encRaw = String(pl.itemEnc ?? "").trim();
+    let encVal = catMatch ? encOf(catMatch.name) : 0;
+    if (encRaw !== "") {
+      const pEnc = parseAmount(encRaw, { min: 0, max: 99, integer: true, label: "Encumbrance" });
+      if (!pEnc.ok) { showToast(pEnc.error, "error"); return; }
+      encVal = pEnc.value;
+    }
+    const note = String(pl.itemNote || "").trim().slice(0, 200);
+    const finalName = catMatch ? catMatch.name : name;
+    active.forEach((p) => {
+      updateGmGearRecord(p.secretKey, (rec) => {
+        rec.adds.push({ name: finalName, enc: encVal, loc: "Carried", note, catalog: !!catMatch, ts: Date.now() });
+      });
+    });
+    gmUi.partyLoot = Object.assign({}, pl, { itemName: "", itemEnc: "", itemNote: "" });
+    showToast(`Staged "${finalName}" for all ${active.length} PC${active.length === 1 ? "" : "s"} (click Reveal All Pending to sync).`, "ok");
+  },
   gmGearRevealAll: () => {
     const active = gmPartyRows().filter((p) => {
       if (!p.st || !p.D || !p.secretKey) return false;
@@ -16150,7 +16326,21 @@ const ACTIONS = {
       return (r.adds.length + r.removals.length + r.coins.length) > 0;
     });
     if (!active.length) return;
-    active.forEach((p) => { ACTIONS.gmRevealGear(p.slotId); });
+    (async () => {
+      let okCount = 0;
+      let errMsg = "";
+      for (const p of active) {
+        try {
+          const done = await revealGmGearForSlot(p.slotId, { quiet: true });
+          if (done) okCount += 1;
+        } catch (err) {
+          errMsg = err?.message || String(err);
+        }
+      }
+      if (errMsg) showToast(`Synced ${okCount}/${active.length} characters (error: ${errMsg}).`, "error");
+      else if (okCount) showToast(`Synced pending secret gear & coins to ${okCount} character${okCount === 1 ? "" : "s"}.`, "ok");
+      render();
+    })();
   },
   gmCombatTurn: (dirStr) => {
     const dir = parseInt(dirStr, 10) || 1;
@@ -16804,100 +16994,7 @@ const ACTIONS = {
     showToast("Pending secret gear & coin changes discarded.", "info");
   },
   gmRevealGear: (slotId) => {
-    const row = gmPartyRows().find((r) => r.slotId === slotId);
-    if (!row || !row.st || !row.charId || !row.secretKey) return;
-    const rec = getGmGearRecord(row.secretKey);
-    if (!rec.adds.length && !rec.removals.length && !rec.coins.length) return;
-    const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(row.st))));
-
-    // 1. Apply removals safely: start: keys first, then buy: & custom: sorted highest-index first so splices never shift earlier targets
-    const remRank = (k) => {
-      if (k.startsWith("buy:")) return [1, -(+k.slice(4) || 0)];
-      if (k.startsWith("custom:")) return [2, -(+k.slice(7) || 0)];
-      return [0, 0];
-    };
-    const sortedRems = rec.removals.slice().sort((a, b) => {
-      const [ga, ia] = remRank(a.key);
-      const [gb, ib] = remRank(b.key);
-      return (ga - gb) || (ia - ib);
-    });
-    let removedApplied = 0;
-    sortedRems.forEach((rem) => {
-      const liveItems = inventoryItems(st);
-      let target = liveItems.find((it) => it.key === rem.key && it.name === rem.name);
-      if (!target) target = liveItems.find((it) => it.name === rem.name);
-      if (!target) return;
-      const beforeLen = (st.discardedLog || []).length;
-      discardGearByKey(st, target.key);
-      removedApplied += 1;
-      if ((st.discardedLog || []).length > beforeLen) {
-        const entry = st.discardedLog[st.discardedLog.length - 1];
-        entry.removedByGm = true;
-        entry.gmReason = String(rem.reason || "Removed by GM").trim();
-        delete entry.restoreRequest;
-      }
-    });
-
-    // 2. Apply additions cleanly (catalog -> looted inventory entry; custom -> customItems)
-    let addedApplied = 0;
-    rec.adds.forEach((a) => {
-      const cleanName = String(a.name || "").trim();
-      if (!cleanName) return;
-      const catMatch = findGear(cleanName);
-      const encVal = Number.isFinite(+a.enc) ? Math.max(0, Math.trunc(+a.enc)) : (catMatch ? encOf(catMatch.name) : 0);
-      let newKey = "";
-      if (catMatch) {
-        st.inventory = st.inventory || [];
-        st.inventory.push({ name: catMatch.name, price: 0, enc: encVal, loot: true });
-        newKey = `buy:${st.inventory.length - 1}`;
-      } else {
-        st.customItems = st.customItems || [];
-        st.customItems.push({ name: cleanName, enc: encVal, category: "trap" });
-        newKey = `custom:${st.customItems.length - 1}`;
-      }
-      const validLocs = ownedStorageLocations(st);
-      let loc = validLocs.includes(a.loc) ? a.loc : "Carried";
-      if (loc === "Worn" && catMatch && /WEAPON|AMMUNITION/i.test(catMatch.table)) loc = "Carried";
-      st.itemLoc = st.itemLoc || {};
-      if (loc !== "Carried") st.itemLoc[newKey] = loc;
-      if (a.note) {
-        st.itemNotes = st.itemNotes || {};
-        st.itemNotes[newKey] = String(a.note).trim();
-      }
-      addedApplied += 1;
-    });
-
-    // 3. Apply secret coin additions/deductions cleanly to Purse & Cash Log
-    let coinsDelta = 0;
-    let coinsCount = 0;
-    rec.coins.forEach((c) => {
-      const dp = Math.trunc(+c.deltaPennies || 0);
-      if (!dp) return;
-      const noteTxt = c.note ? `GM: ${String(c.note).trim()}` : "GM adjustment";
-      if (dp > 0) {
-        st.moneyAdded = st.moneyAdded || [];
-        st.moneyAdded.push({ pennies: dp, note: noteTxt });
-      } else {
-        st.moneyLost = st.moneyLost || [];
-        st.moneyLost.push({ pennies: Math.abs(dp), note: noteTxt });
-      }
-      coinsDelta += dp;
-      coinsCount += 1;
-    });
-
-    migrateState(st);
-    gmSaveSlotCharacter(slotId, row.charId, st).then(() => {
-      updateGmGearRecord(row.secretKey, (r) => { r.adds = []; r.removals = []; r.coins = []; });
-      const parts = [];
-      if (addedApplied) parts.push(`+${addedApplied} item${addedApplied === 1 ? "" : "s"}`);
-      if (removedApplied) parts.push(`−${removedApplied} item${removedApplied === 1 ? "" : "s"}`);
-      if (coinsCount) parts.push(`${coinsDelta >= 0 ? "+" : "−"}${fmtMoney(Math.abs(coinsDelta))}`);
-      showToast(`Synced ${parts.join(", ") || "changes"} to ${st.name || "Character"}.`, "ok");
-      render();
-    }).catch((err) => {
-      showToast(`Failed to sync gear: ${err.message || err}`, "error");
-      render();
-    });
+    revealGmGearForSlot(slotId, { quiet: false }).then(() => { render(); }).catch(() => { render(); });
   },
   gmToggleRestoreReqItem: (k) => {
     if (!k) return;
@@ -17394,6 +17491,10 @@ function applyBind(el) {
   if (el.dataset.bind.startsWith("careerSkillChoice") || el.dataset.bind.startsWith("speciesSkills")) onCareerSkillChoiceChanged();
 }
 document.addEventListener("toggle", (ev) => {
+  if (ev.target?.dataset?.ephemeralUi === "careerBrowser") {
+    careerFilter.open = !!ev.target.open;
+    return;
+  }
   const gmKey = ev.target?.dataset?.gmCard;
   if (gmKey) {
     gmUi.collapsedCards[gmKey] = !ev.target.open;

@@ -833,6 +833,7 @@ function rosterSaveActiveState(st, { markDirty = true } = {}) {
     ownerUid: prev?.ownerUid || signedUid,
     syncedUpdatedAt: prev?.syncedUpdatedAt || 0,
     createdLocallyAt: prev?.createdLocallyAt || 0,
+    userCreated: !!prev?.userCreated,
     updatedAt: now,
     dirty: markDirty,
     deleted: false,
@@ -845,7 +846,7 @@ function rosterSaveActiveState(st, { markDirty = true } = {}) {
   lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
   broadcastRosterEvent("char-updated", id, now);
-  if (markDirty && isSignedIn() && !isBlankCharacterEntry(nextEntry)) scheduleCloudPush(id);
+  if (markDirty && isSignedIn() && (nextEntry.userCreated || !isBlankCharacterEntry(nextEntry))) scheduleCloudPush(id);
 }
 
 function rosterReadStateById(id) {
@@ -1012,7 +1013,7 @@ function rosterLoadStateById(id) {
   }
 }
 
-function rosterCreateNew(stateObj, { ignoreLimit = false } = {}) {
+function rosterCreateNew(stateObj, { ignoreLimit = false, userCreated = true } = {}) {
   const roster = loadRoster();
   const activeCount = Object.values(roster.chars).filter((c) => !c.deleted).length;
   if (!ignoreLimit && activeCount >= MAX_CHARS_PER_ACCOUNT) {
@@ -1030,6 +1031,7 @@ function rosterCreateNew(stateObj, { ignoreLimit = false } = {}) {
     ownerUid: signedUid,
     syncedUpdatedAt: 0,
     createdLocallyAt: now,
+    userCreated: !!userCreated,
     updatedAt: now,
     dirty: true,
     deleted: false,
@@ -1041,7 +1043,7 @@ function rosterCreateNew(stateObj, { ignoreLimit = false } = {}) {
   lastKnownActiveUpdatedAt = now;
   saveRoster(roster);
   broadcastRosterEvent("roster-changed", id, now);
-  if (isSignedIn() && !isBlankCharacterEntry(entry)) scheduleCloudPush(id);
+  if (isSignedIn() && (entry.userCreated || !isBlankCharacterEntry(entry))) scheduleCloudPush(id);
   return st;
 }
 
@@ -1902,7 +1904,7 @@ async function pushSingleUserChar(charId) {
   const roster = loadRoster();
   const entry = roster.chars[charId];
   if (!entry) return;
-  if (!entry.deleted && isBlankCharacterEntry(entry)) return;
+  if (!entry.deleted && isBlankCharacterEntry(entry) && !entry.userCreated) return;
   syncState.status = "syncing";
   syncState.message = "";
   updateSyncUiOnly();
@@ -2087,8 +2089,9 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
             delete roster.chars[loc.id];
             return;
           }
-          // 1. Never push empty/blank placeholder characters to cloud
-          if (isBlankCharacterEntry(loc)) {
+          // 1. Never push untouched auto-boot blank placeholder characters to cloud
+          //    (but ALWAYS preserve and upload characters explicitly created by the user!)
+          if (isBlankCharacterEntry(loc) && !loc.userCreated && !(loc.syncedUpdatedAt > 0)) {
             if (remoteDocs.length) dropLocalAndSwitch(loc.id);
             return;
           }
@@ -2100,7 +2103,7 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
           // 3. Previously synced character that is now GONE from cloud -> another device deleted it!
           //    NEVER resurrect it into Firebase! (Stash dirty local edits in Conflict Stash instead.)
           const wasPreviouslySynced = (loc.syncedUpdatedAt || 0) > 0
-            || (!loc.createdLocallyAt && (prevSyncedSameUser || loc.ownerUid === user.uid || !loc.dirty));
+            || (!loc.createdLocallyAt && !loc.userCreated && (prevSyncedSameUser || loc.ownerUid === user.uid || !loc.dirty));
           if (wasPreviouslySynced) {
             if (loc.dirty) {
               const c = pushSyncConflict({
@@ -2113,8 +2116,11 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
             dropLocalAndSwitch(loc.id);
             return;
           }
-          // 4. Exact content duplicate of an existing cloud character -> merge silently onto cloud ID!
-          const fpMatch = remoteFps.get(charContentFingerprint(loc.data));
+          // 4. Exact content duplicate of an existing cloud character -> merge silently onto cloud ID
+          //    (skip for explicitly user-created blank characters so "+ New Character" always gets its own slot)
+          const fpMatch = (!loc.userCreated || !isBlankCharacterEntry(loc))
+            ? remoteFps.get(charContentFingerprint(loc.data))
+            : null;
           if (fpMatch) {
             dropLocalAndSwitch(loc.id, fpMatch.id);
             return;
@@ -2142,7 +2148,7 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
 
       // Only replace an untouched boot placeholder (never replace a user-created or dirty character)
       const activeEntry = activeId ? roster.chars[activeId] : null;
-      if (activeEntry && isBlankCharacterEntry(activeEntry) && remoteDocs.length) {
+      if (activeEntry && isBlankCharacterEntry(activeEntry) && !activeEntry.userCreated && remoteDocs.length) {
         const newestRemote = remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
         if (newestRemote && newestRemote.id !== activeId) {
           delete roster.chars[activeId];
@@ -3915,38 +3921,49 @@ async function gmDeleteCampaignArchive(charId) {
 async function gmSaveSlotCharacter(slotId, charId, stateObj) {
   const cmp = getActiveGmCampaign();
   if (!cmp) throw new Error("No active campaign.");
-  const party = (cmp.party || []).slice();
-  const slot = party.find((s) => s.slotId === slotId);
-  if (!slot) throw new Error("Player slot not found.");
+  const initialSlot = (cmp.party || []).find((s) => s.slotId === slotId);
+  if (!initialSlot) throw new Error("Player slot not found.");
+  const slotUid = initialSlot.uid;
+  const slotPlayerLabel = initialSlot.playerLabel || "";
   const sum = charSummaryFromState(stateObj);
+  const now = Date.now();
   const updated = {
     id: charId,
     ...sum,
     campaignId: cmp.id,
-    updatedAt: Date.now(),
+    ownerUid: slotUid,
+    syncedUpdatedAt: now,
+    updatedAt: now,
     data: JSON.stringify(stateObj),
     dirty: false,
     deleted: false,
   };
-  const url = `${userCharsBaseUrl(slot.uid)}/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
+  const url = `${userCharsBaseUrl(slotUid)}/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
   const res = await authFetch(url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(toUserCharDoc(updated)),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  slot.chars = [updated];
-  slot.selectedCharId = charId;
-  slot.lastSync = updated.updatedAt;
-  slot.status = "synced";
-  slot.error = "";
-  updateActiveGmCampaign((c) => { c.party = party; }, { syncSecrets: false });
+  // Mutate ONLY this slot against the latest campaign state (never overwrite concurrent slot updates!)
+  updateActiveGmCampaign((c) => {
+    const freshParty = Array.isArray(c.party) ? c.party.slice() : [];
+    const target = freshParty.find((s) => s.slotId === slotId);
+    if (target) {
+      target.chars = [updated];
+      target.selectedCharId = charId;
+      target.lastSync = updated.updatedAt;
+      target.status = "synced";
+      target.error = "";
+    }
+    c.party = freshParty;
+  }, { syncSecrets: false });
   // Mirror into local roster AND active in-memory character if GM is also the owner (same-session sync fix)
   const me = getAuthUser();
-  if (me && me.uid === slot.uid) {
+  if (me && me.uid === slotUid) {
     const roster = loadRoster();
     if (roster.chars[charId]) {
-      roster.chars[charId] = updated;
+      roster.chars[charId] = Object.assign({}, roster.chars[charId], updated);
       saveRoster(roster);
       if (roster.activeId === charId) {
         safeLocalSet("dkl-character-v1", updated.data);
@@ -3959,8 +3976,8 @@ async function gmSaveSlotCharacter(slotId, charId, stateObj) {
   syncLiveShareIfOwned(charId, updated.data).catch(() => {});
   const card = buildPartyCardFromState({
     charId,
-    ownerUid: slot.uid,
-    playerLabel: slot.playerLabel || "",
+    ownerUid: slotUid,
+    playerLabel: slotPlayerLabel,
     stateObj,
   });
   if (card) upsertPartyCard(cmp.id, card).catch(() => {});
