@@ -1875,6 +1875,121 @@ if (!isMainThread) {
         Object.entries(fbDupRes).forEach(([k, v]) => {
           if (!v) failures.push(`fbDup: failed check ${k}`);
         });
+
+        // Android Phone UI/UX Review v3 (U0-U3) unit checks
+        const uxV3Res = await probe.w.eval(`(async () => {
+          // 1. U0-3: Step 4 partial manual 2d10 uncheck renders no "null" and exposes Roll remaining
+          appRole = "player";
+          S = newState();
+          S.species = "human";
+          S.career = "Soldier";
+          step = "chars";
+          render();
+          const manChk = document.querySelector('input[data-bind="manualChars"]');
+          manChk.checked = true;
+          manChk.dispatchEvent(new Event("change", { bubbles: true }));
+          const r0 = document.querySelector('input[data-bind="rollsA.0"]');
+          r0.value = "12"; r0.dispatchEvent(new Event("change", { bubbles: true }));
+          const r1 = document.querySelector('input[data-bind="rollsA.1"]');
+          r1.value = "15"; r1.dispatchEvent(new Event("change", { bubbles: true }));
+          const manChk2 = document.querySelector('input[data-bind="manualChars"]');
+          manChk2.checked = false;
+          manChk2.dispatchEvent(new Event("change", { bubbles: true }));
+          const mainStep4 = document.getElementById("main").textContent;
+          const u03NoNull = !/\\bnull\\b/.test(mainStep4);
+          const rollRemBtn = document.querySelector('button[data-act="rollRemainingChars"]');
+          const u03HasRollRem = !!rollRemBtn && /Roll remaining \\(8\\)/.test(rollRemBtn.textContent);
+          if (rollRemBtn) rollRemBtn.click();
+          const u03FilledAll = Array.isArray(S.rollsA) && S.rollsA.every((v) => Number.isFinite(v) && v >= 2 && v <= 20);
+
+          // 2. U1-8 & U3-2: Sheet Story inline notes, aria-labels, NO dice roller
+          S.name = "Dietrich";
+          S.speciesSkills = SPECIES.human.skills.slice(0, 5).map((opt0) => ({ opt: opt0, name: parseChoice(opt0).fixed || "Lore (Reikland)" }));
+          S.careerTalentEntry = findCareer("Soldier").levels[0].talents[0];
+          S.careerTalent = S.careerTalentEntry;
+          step = "sheet";
+          sheetUi.mobileTab = "story";
+          render();
+          const u18NotesTa = !!document.querySelector('.sheet-mobile textarea[data-bind="characterNotes"]')
+            && !!document.querySelector('.sheet textarea[data-bind="characterNotes"]')
+            && !!document.querySelector('button[data-act="quickAppendNote"]');
+          const u18NoDiceRoller = !document.querySelector('[data-act="rollSkillCheck"], .dice-roller-box');
+          const swBtn = document.getElementById("switchRoleBtn");
+          const fortPip = document.querySelector(".fort-pip");
+          const corrBtns = [...document.querySelectorAll('button[data-act="adjCorruption"]')];
+          const u32Aria = !!(swBtn && swBtn.getAttribute("aria-label"))
+            && !!(fortPip && /Set Fortune to 1 of/.test(fortPip.getAttribute("aria-label") || ""))
+            && corrBtns.length >= 2 && corrBtns.every((b) => !!(b.getAttribute("aria-label") || "").trim());
+
+          // 3. U0-1: Overlay Back stack on Player Sheet -> Share
+          ACTIONS.openSharePlayer();
+          render();
+          const u01ShareOpened = shareUi.open && overlayStack.includes("share");
+          window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+          const u01BackClosedShare = !shareUi.open && appRole === "player" && step === "sheet";
+
+          // 4. U0-4, U1-7, U2-3: GM Overview zero nested buttons, Combat sort + sticky bar, Gear split loot, Campaigns char+player count, Vaults Danger Zone
+          const pc1 = Object.assign(newState(), { name: "Slow Hans", species: "human", career: "Soldier", charMethod: "P", points: { WS: 12, BS: 10, S: 12, T: 12, I: 6, Ag: 8, Dex: 10, Int: 10, WP: 10, Fel: 10 }, careerTalent: "Strike Mighty Blow", careerTalentEntry: "Strike Mighty Blow" });
+          const pc2 = Object.assign(newState(), { name: "Fast Elsa", species: "human", career: "Soldier", charMethod: "P", points: { WS: 10, BS: 10, S: 10, T: 10, I: 16, Ag: 14, Dex: 10, Int: 8, WP: 6, Fel: 6 }, careerTalent: "Lightning Reflexes", careerTalentEntry: "Lightning Reflexes" });
+          saveAuthSession({ uid: "gm_u3", email: "gm@test.dev", displayName: "GM", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          const cmpObj = {
+            id: "cmp_ux3", name: "Reikland Watch", gmName: "GM", gmUids: ["gm_u3"], inviteCode: "WFRP-UX33",
+            memberUids: ["p_one"],
+            party: [
+              { slotId: "p_one:c1", uid: "p_one", charId: "c1", playerLabel: "Player 1", selectedCharId: "c1", chars: [{ id: "c1", name: "Slow Hans", data: JSON.stringify(pc1) }] },
+              { slotId: "p_one:c2", uid: "p_one", charId: "c2", playerLabel: "Player 1", selectedCharId: "c2", chars: [{ id: "c2", name: "Fast Elsa", data: JSON.stringify(pc2) }] },
+            ],
+            secretDamage: {}, hiddenTalents: {}, corruptionData: {}, gearData: {}, combatTracker: { round: 1, turnIdx: 0, npcs: [] },
+          };
+          saveGmCampaigns([cmpObj]);
+          setActiveGmCampaignId("cmp_ux3");
+          gmHubState.verified = true;
+          gmHubState.status = "synced";
+          appRole = "gm";
+          gmUi.showSwitcher = false;
+          gmUi.tab = "overview";
+          render();
+          const u04NoNested = document.querySelectorAll("button button, summary button").length === 0;
+
+          // U0-1 nested GM overlays: View Sheet -> Share -> Back -> Back
+          ACTIONS.gmInspectSlot("p_one:c1"); render();
+          ACTIONS.openShareGm("p_one:c1"); render();
+          window.dispatchEvent(new PopStateEvent("popstate", { state: { __overlay: "gmInspect" } }));
+          const u01GmPop1 = !shareUi.open && gmUi.inspectSlotId === "p_one:c1" && appRole === "gm";
+          window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+          const u01GmPop2 = !gmUi.inspectSlotId && appRole === "gm" && gmUi.tab === "overview";
+
+          // U1-7 Combat Initiative Sort & Sticky Turn Bar & zero stray arrow
+          gmUi.tab = "combat";
+          render();
+          const combatCardNames = [...document.querySelectorAll(".gm-combat-card .gm-title-name")].map((n) => n.textContent.trim());
+          const u17CombatOk = !!document.querySelector(".gm-combat-sticky-bar")
+            && document.querySelectorAll(".gm-init-arrow").length === 0
+            && combatCardNames.length === 2
+            && combatCardNames[0].includes("Fast Elsa");
+
+          // U1-7 Party Coins Split Loot
+          gmUi.tab = "gear";
+          gmUi.partyLoot = { gc: "1", ss: "0", dd: "0", note: "Bandit chest", splitEqually: true };
+          ACTIONS.gmGearStagePartyCoins();
+          const r1g = getGmGearRecord("p_one:c1");
+          const r2g = getGmGearRecord("p_one:c2");
+          const u17SplitOk = r1g.coins.length === 1 && r1g.coins[0].deltaPennies === 120 && r2g.coins.length === 1 && r2g.coins[0].deltaPennies === 120;
+
+          // U2-3 Danger Zone & Campaign character+player count
+          gmUi.tab = "vaults";
+          render();
+          const u23DangerZone = !!document.querySelector("details.danger-zone button[data-act=gmDeleteCampaign]")
+            && !!document.querySelector("details.danger-zone button[data-act=authSignOut]");
+          gmUi.showSwitcher = true;
+          render();
+          const u23CmpCounts = /2 characters · 1 player\\b/.test(document.getElementById("main").textContent);
+
+          return { u03NoNull, u03HasRollRem, u03FilledAll, u18NotesTa, u18NoDiceRoller, u32Aria, u01ShareOpened, u01BackClosedShare, u04NoNested, u01GmPop1, u01GmPop2, u17CombatOk, u17SplitOk, u23DangerZone, u23CmpCounts };
+        })()`);
+        Object.entries(uxV3Res).forEach(([k, v]) => {
+          if (!v) failures.push(`uxV3: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

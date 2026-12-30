@@ -137,6 +137,12 @@ def build_html(data, for_site=False):
     css = (SRC / "style.css").read_text(encoding="utf-8")
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     html = (SRC / "template.html").read_text(encoding="utf-8")
+    pwa_head = (
+        '<link rel="manifest" href="./manifest.webmanifest">\n'
+        '<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">\n'
+        '<link rel="apple-touch-icon" href="./icons/icon-192.png">'
+    ) if for_site else ""
+    html = html.replace("<!--__PWA_HEAD__-->", pwa_head)
     if not for_site:
         html = html.replace('<script src="lib/exceljs.min.js"></script>\n', "")
     return html.replace("/*__CSS__*/", css).replace("/*__DATA__*/", payload).replace(

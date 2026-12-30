@@ -1,0 +1,31 @@
+{
+  "name": "WFRP 5e Character Creator & GM Companion",
+  "short_name": "WFRP Companion",
+  "description": "Offline-capable WFRP 5e character creator, live character sheet, and Game Master campaign tracker.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1a1512",
+  "theme_color": "#1a1512",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -218,6 +218,8 @@ let gmUi = {
   gmRestoreExclude: {},
   gmCardRestoreSel: {},
   moreOpen: false,
+  combatSortByInit: true,
+  partyLoot: { gc: "", ss: "", dd: "", note: "", splitEqually: true },
   npcDraft: { name: "", init: "30", wounds: "12", tb: "3", note: "" },
 };
 const GM_QUICK_CONDS = ["Bleeding", "Prone", "Stunned", "Fatigued", "Poisoned", "Ablaze", "Blinded", "Entangled", "Surprised", "Unconscious"];
@@ -242,15 +244,82 @@ const WAKE_KEY = "dkl-keep-awake-v1";
 let keepAwakeEnabled = safeLocalGet(WAKE_KEY) === "1";
 let wakeLockSentinel = null;
 let charAssignUi = { pickIdx: null, swapCh: null };
+let prevAutoRollsA = null;
+const OVERLAY_ORDER = ["gmInspect", "vault", "lookup", "gmMore", "import", "feedback", "share", "party", "notif", "portrait"];
+let overlayStack = [];
+let suppressOverlayPop = 0;
+function isOverlayCurrentlyOpen(id) {
+  switch (id) {
+    case "portrait": return !!portraitModal.open;
+    case "notif": return !!notifUi.open;
+    case "party": return !!partyUi.open;
+    case "share": return !!shareUi.open;
+    case "feedback": return !!feedbackUi.open;
+    case "import": return !!pendingImport;
+    case "gmMore": return !!gmUi.moreOpen;
+    case "vault": return !!syncState.drawerOpen;
+    case "lookup": return !!(lookupFilter.open || (lookupFilter.q || "").trim().length > 0);
+    case "gmInspect": return !!(gmUi.inspectSlotId || gmUi.inspectArchiveCharId);
+    default: return false;
+  }
+}
+function closeOverlayById(id) {
+  if (id === "portrait") portraitModal.open = false;
+  else if (id === "notif") notifUi.open = false;
+  else if (id === "party") partyUi.open = false;
+  else if (id === "share") { shareUi.open = false; shareUi.error = ""; }
+  else if (id === "feedback") { feedbackUi.open = false; feedbackUi.error = ""; }
+  else if (id === "import") pendingImport = null;
+  else if (id === "gmMore") gmUi.moreOpen = false;
+  else if (id === "vault") syncState.drawerOpen = false;
+  else if (id === "lookup") { lookupFilter.open = false; lookupFilter.q = ""; }
+  else if (id === "gmInspect") { gmUi.inspectSlotId = null; gmUi.inspectArchiveCharId = null; }
+}
+function syncOverlayHistory({ popClosed = true } = {}) {
+  if (typeof window === "undefined" || !window.history || typeof window.history.pushState !== "function" || sharedView.shareId) return;
+  const href = String(window.location?.href || "");
+  if (/[?#&](code|id_token|oauth_error|error)=/.test(href)) return;
+  const openNow = OVERLAY_ORDER.filter(isOverlayCurrentlyOpen);
+  const removed = overlayStack.filter((id) => !openNow.includes(id));
+  if (removed.length) {
+    overlayStack = overlayStack.filter((id) => openNow.includes(id));
+    if (popClosed && !suppressHashPush) {
+      const curOv = window.history.state && window.history.state.__overlay;
+      if (curOv && removed.includes(curOv)) {
+        suppressOverlayPop += 1;
+        const resetTimer = typeof setTimeout === "function"
+          ? setTimeout(() => { suppressOverlayPop = Math.max(0, suppressOverlayPop - 1); }, 120)
+          : null;
+        if (resetTimer && typeof resetTimer.unref === "function") resetTimer.unref();
+        try { window.history.back(); } catch { suppressOverlayPop = Math.max(0, suppressOverlayPop - 1); }
+      }
+    }
+  }
+  const added = openNow.filter((id) => !overlayStack.includes(id));
+  if (added.length) suppressOverlayPop = 0;
+  added.forEach((id) => {
+    overlayStack.push(id);
+    try {
+      const hash = window.location.hash || currentRouteHash();
+      window.history.pushState({ __overlay: id, __overlayDepth: overlayStack.length }, "", hash);
+    } catch { /* ignore history restrictions on opaque origins */ }
+  });
+}
 let toastState = { msg: "", kind: "info", timer: null };
 let gmPollTimer = null;
 let playerPollTimer = null;
 function updateWakeBtnDom() {
   const b = document.getElementById("wakeToggleBtn");
-  if (!b) return;
-  b.classList.toggle("active", !!keepAwakeEnabled);
-  b.setAttribute("aria-pressed", keepAwakeEnabled ? "true" : "false");
-  b.setAttribute("title", keepAwakeEnabled ? "Keep Screen Awake: ON (tap to turn off)" : "Keep Screen Awake: OFF (tap to stay awake)");
+  if (b) {
+    b.classList.toggle("active", !!keepAwakeEnabled);
+    b.setAttribute("aria-pressed", keepAwakeEnabled ? "true" : "false");
+    b.setAttribute("title", keepAwakeEnabled ? "Keep Screen Awake: ON (tap to turn off)" : "Keep Screen Awake: OFF (tap to stay awake)");
+  }
+  const mb = document.getElementById("menuWakeBtn");
+  if (mb) {
+    mb.textContent = keepAwakeEnabled ? "Keep Screen Awake: ON" : "Keep Screen Awake: OFF";
+    mb.setAttribute("aria-pressed", keepAwakeEnabled ? "true" : "false");
+  }
 }
 async function applyKeepAwake(enabled, { quiet = false } = {}) {
   keepAwakeEnabled = !!enabled;
@@ -374,6 +443,13 @@ function currentFeedbackContext() {
 function renderModalIntoDom() {
   const el = document.getElementById("appModal");
   if (!el) return;
+  try {
+    renderModalIntoDomInner(el);
+  } finally {
+    syncOverlayHistory();
+  }
+}
+function renderModalIntoDomInner(el) {
   if (portraitModal.open && portraitModal.src) {
     el.innerHTML = `<div class="modal-backdrop" data-backdrop-close="portrait" role="dialog" aria-modal="true" aria-label="Character Portrait">
       <div class="modal-card portrait-modal-card">
@@ -450,7 +526,7 @@ function renderModalIntoDom() {
     const impSp = state.species && SPECIES[state.species] ? SPECIES[state.species].short : (state.species || "—");
     const exName = match.entry.name || "Unnamed character";
     const reason = match.matchedBy === "id" ? "same character ID" : "same character name";
-    el.innerHTML = `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Character Import Conflict">
+    el.innerHTML = `<div class="modal-backdrop" data-backdrop-close="import" role="dialog" aria-modal="true" aria-label="Character Import Conflict">
       <div class="modal-card">
         <h3>Character Already Exists</h3>
         <p class="small">The imported character <b>${esc(state.name || "Unnamed")}</b> (${esc(impSp)}${state.career ? ` · ${esc(state.career)}` : ""}) matches an existing character in your roster/cloud sync by <b>${reason}</b>: <b>${esc(exName)}</b>.</p>
@@ -466,7 +542,7 @@ function renderModalIntoDom() {
   }
   if (feedbackUi.open) {
     const ctx = currentFeedbackContext();
-    el.innerHTML = `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Bug Report or Improvement Idea">
+    el.innerHTML = `<div class="modal-backdrop" data-backdrop-close="feedback" role="dialog" aria-modal="true" aria-label="Bug Report or Improvement Idea">
       <div class="modal-card fb-modal-card">
         <div class="fb-modal-head">
           <h3>${ico("feedback")} Report Bug / Suggest Idea</h3>
@@ -526,7 +602,7 @@ function renderModalIntoDom() {
              ${btn("sharePublish", shareUi.busy ? "Creating…" : `${ico("share")} Create Live Share Link`, "", "primary", shareUi.busy)}
              ${btn("closeShareModal", "Cancel", "", "", shareUi.busy)}
            </div>`;
-    el.innerHTML = `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Share Character View">
+    el.innerHTML = `<div class="modal-backdrop" data-backdrop-close="share" role="dialog" aria-modal="true" aria-label="Share Character View">
       <div class="modal-card fb-modal-card">
         <div class="fb-modal-head">
           <h3>${ico("share")} Share Character View</h3>
@@ -547,7 +623,7 @@ function renderModalIntoDom() {
     const hasGearBadge = Object.values(cmp?.gearData || {}).some((rec) =>
       (rec?.adds?.length || 0) + (rec?.removals?.length || 0) + (rec?.coins?.length || 0) > 0
     );
-    el.innerHTML = `<div class="gm-more-backdrop" data-act="gmCloseMore" role="dialog" aria-modal="true" aria-label="More GM views">
+    el.innerHTML = `<div class="gm-more-backdrop" data-backdrop-close="gmMore" role="dialog" aria-modal="true" aria-label="More GM views">
       <div class="gm-more-sheet" role="menu">
         <div class="gm-more-head"><b>More GM Views</b><button type="button" class="btn sm" data-act="gmCloseMore" aria-label="Close">×</button></div>
         ${moreTabs.map((t) => `<button type="button" role="menuitem" class="gm-more-item${gmUi.tab === t.arg ? " active" : ""}" data-act="gmTab" data-arg="${t.arg}">
@@ -758,6 +834,11 @@ const isMobile = () => !!(window.matchMedia && window.matchMedia("(max-width: 70
 function uiOpenState() {
   try { return JSON.parse(localStorage.getItem(UI_OPEN_KEY)) || {}; } catch { return {}; }
 }
+function setUiSectionOpen(key, open) {
+  const st = uiOpenState();
+  st[key] = !!open;
+  try { localStorage.setItem(UI_OPEN_KEY, JSON.stringify(st)); } catch { /* ignore */ }
+}
 function trappingsPrefs() {
   const defaults = { stack: true, hideCombat: true, quickMove: true };
   try { return Object.assign(defaults, JSON.parse(localStorage.getItem(TRAPPINGS_PREFS_KEY)) || {}); } catch { return defaults; }
@@ -935,7 +1016,7 @@ function viewSpecies() {
   }).join("");
   const sp = SPECIES[sel];
   return `<h1>1. Species ${pg(23)}</h1><div class="box">${rollBox}</div>
-    ${section("species.list", "Species", `<div class="cards">${cards}</div>`, { count: sp ? esc(sp.short) : "", mobileOpen: !sel })}`;
+    ${section("species.list", "Species", `<div class="cards">${cards}</div>`, { count: sp ? `${esc(sp.short)} ✔ · Edit` : "", open: !sel, mobileOpen: !sel })}`;
 }
 
 /* ---------- step: appearance ---------- */
@@ -1006,8 +1087,8 @@ function viewCareer() {
     const names = rolls.map((r) => careerFromRoll(S.species, r));
     rollBox = `<p>Rolls: ${rolls.map((r, i) => `<b>${r}</b> → ${esc(names[i])}`).join("; ")}</p>`;
     if (!S.careerMode) {
-      if (rolls.length === 1) rollBox += btn("keepCareer", `Keep ${names[0]} (+2 level-2 Trappings)`, "0", "primary") + " " + btn("rollCareer2", "Roll twice more");
-      else rollBox += names.map((n, i) => btn("pickCareerRoll", `Take ${n} (+1 level-2 Trapping)`, String(i), "primary")).join(" ");
+      if (rolls.length === 1) rollBox += `<div class="career-roll-btns">${btn("keepCareer", `Keep ${names[0]} (+2 level-2 Trappings)`, "0", "primary")}${btn("rollCareer2", "Roll twice more")}</div>`;
+      else rollBox += `<div class="career-roll-btns">${names.map((n, i) => btn("pickCareerRoll", `Take ${n} (+1 level-2 Trapping)`, String(i), "primary")).join("")}</div>`;
     } else if (S.careerMode === "first") rollBox += "<p class='ok'>First result kept: pick 2 Trappings from level 2.</p>";
     else if (S.careerMode === "three") rollBox += "<p class='ok'>Picked from three rolls: pick 1 Trapping from level 2.</p>";
   }
@@ -1034,7 +1115,7 @@ function viewCareer() {
         <p class="small muted">${esc(x.summary)}</p>
         <div class="cb-scheme">${schemeChars.map((ch) => `<span class="tag">★ ${ch}</span>`).join("")}</div>
       </div>`;
-    }).join("") || `<p class="small muted">No matching careers for this species.</p>`}</div>`, { count: `${filteredCareers.length}`, mobileOpen: !S.career });
+    }).join("") || `<p class="small muted">No matching careers for this species.</p>`}</div>`, { count: `${filteredCareers.length}`, open: false, mobileOpen: false });
   const c = findCareer(S.career);
   let bonusBox = "";
   const need = bonusTrappingsNeeded(S);
@@ -1107,8 +1188,8 @@ function viewChars() {
     let rollCell;
     const assignedIdx = canRearrange ? S.assign[ch] : null;
     const curRollVal = canRearrange && assignedIdx != null ? rolls[assignedIdx] : null;
-    if (m === "A") rollCell = S.manualChars ? charRollInput(i, "rollsA") : S.rollsA[i];
-    else if (m === "P") rollCell = `<input type="number" min="4" max="16" class="num" data-bind="points.${ch}" data-num data-rerender value="${S.points[ch]}">`;
+    if (m === "A") rollCell = S.manualChars ? charRollInput(i, "rollsA") : (S.rollsA[i] ?? "—");
+    else if (m === "P") rollCell = `<input type="number" min="4" max="16" step="1" inputmode="numeric" pattern="[0-9]*" class="num" data-bind="points.${ch}" data-num data-rerender value="${S.points[ch]}">`;
     else if (canRearrange) {
       if (charAssignUi.pickIdx != null) {
         rollCell = curRollVal == null
@@ -1180,6 +1261,10 @@ function viewChars() {
       ${chipsHtml}
     </div>`;
   }
+  const missingRollsCount = Array.isArray(rolls) ? rolls.filter((r) => r == null || r === "").length : 0;
+  const rollMissingBar = (m !== "P" && Array.isArray(rolls) && missingRollsCount > 0 && !S.manualChars)
+    ? `<div class="row" style="gap:8px;margin:8px 0">${btn("rollRemainingChars", missingRollsCount === CHARS.length ? "Roll 2d10 × 10" : `Roll remaining (${missingRollsCount})`, m === "C" ? "rollsC" : "rollsA", "primary")}${m !== "C" && Array.isArray(prevAutoRollsA) && prevAutoRollsA.every((r) => r != null) ? btn("restorePrevRollsA", "Restore previous rolls", "", "sm") : ""}</div>`
+    : "";
   return `<h1>4. Characteristics ${pg(38)}</h1>
     <div class="box">${methodsBar} ${manualToggle}
     <p class="small">${m === "A" ? "Rolls kept in order. Distribute up to 6 points among your highlighted Career Characteristics." :
@@ -1187,7 +1272,7 @@ function viewChars() {
       m === "C" ? "A brand new set, assigned as you like. No other increases." : "Distribute 100 points, minimum 4 and maximum 16 each. No other increases."}
       Talent bonuses (e.g. Savvy) are included in the total.</p>
     ${m === "C" && !S.rollsC ? `<p>${S.manualChars ? btn("initManualRollsC", "Start manual set (2d10 × 10)", "", "primary") : btn("rollCharsC", "Roll a new set of 2d10 × 10", "", "primary")}</p>` : ""}
-    ${poolEdit}${poolEditC}${poolBar}
+    ${rollMissingBar}${poolEdit}${poolEditC}${poolBar}
     ${pointsSum != null ? `<p>Points used: <b class="${pointsSum === 100 ? "ok" : "warn"}">${pointsSum} / 100</b></p>
       <div class="trap-enc-bar step-prog"><div class="trap-enc-fill${pointsSum > 100 ? " over" : ""}" style="width:${Math.min(100, pointsSum)}%"></div></div>` : ""}
     ${limit ? `<p>Career points used: <b>${used} / ${limit}</b> (Career Characteristics: ${careerChars.join(", ")})</p>
@@ -1240,12 +1325,14 @@ function viewSkills() {
       <td class="sk-roll">${n && isResolved(n) ? `<b>${val(n) ?? ""}</b>` : ""}</td></tr>`;
   }).join("");
   const langs = sp.languages.map((l) => `${esc(l)} <b>${val(l)}</b>`).join(", ");
+  const spSkillsDone = S.speciesSkills.length >= 5;
+  const carSkillsDone = used >= 8;
   return `<h1>5. Skills ${pg(38)}</h1>
     <div class="box"><p><b>Fluent languages</b> (+30): ${langs}</p></div>
     <div class="skills-cols">
-      ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: `${S.speciesSkills.length}/5` })}
+      ${section("skills.species", "Species Skills — pick 5 (+5 each)", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (S.speciesSkills.length / 5) * 100)}%"></div></div><table class="grid">${speciesRows}</table>`, { count: spSkillsDone ? "5/5 ✔ · Edit" : `${S.speciesSkills.length}/5`, open: !spSkillsDone, mobileOpen: !spSkillsDone })}
       ${section("skills.career", "Career Skills — assign 8 Advances", `<div class="trap-enc-bar step-prog"><div class="trap-enc-fill" style="width:${Math.min(100, (used / 8) * 100)}%"></div></div><p class="small">Max 3 Advances (+15) per Skill at creation, including Species Advances.</p>
-        <div class="tbl-scroll"><table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Value</th></tr>${careerRows}</table></div>`, { count: `${used}/8` })}
+        <div class="tbl-scroll"><table class="grid career-skills-tbl"><tr><th>Skill</th><th>Char</th><th>Advances</th><th>Val</th></tr>${careerRows}</table></div>`, { count: carSkillsDone ? "8/8 ✔ · Edit" : `${used}/8`, open: !carSkillsDone, mobileOpen: !carSkillsDone })}
     </div>`;
 }
 
@@ -1323,11 +1410,13 @@ function viewTalents() {
         <h3>Starting Wealth (${lvl.status} ${lvl.standing})</h3>
         ${S.wealth ? `<p><b>${fmtMoney(S.wealth.pennies)}</b> <span class="muted">(${esc(S.wealth.text)})</span></p>` : btn("rollWealth", "Roll starting wealth", "", "primary")}
         <h3>Final details</h3>
-        <table class="grid"><tr><th>Wounds</th><td>${D.wounds}</td><td class="small">SB + WPB + 2×TB${hasTalent(S, "Hardy") ? " + TB (Hardy)" : ""}</td></tr>
-        <tr><th>Movement</th><td>${D.move}</td><td class="small">Walk ${D.walk} yd, Run ${D.run} yd</td></tr>
-        <tr><th>Max Enc</th><td>${D.enc}</td><td class="small">SB + TB${D.sp.doubleEnc ? ", doubled (Dwarf)" : ""}</td></tr>
-        <tr><th>Fate</th><td>${D.fate}</td><td class="small">${D.firstKept ? "+1 Fickle Fate (kept all first results)" : "Keep first Species, Career and Characteristic results for +1"}</td></tr>
-        <tr><th>Fortune</th><td>${D.fortune}</td><td class="small">${S.speciesMode === "first" ? "+1 for keeping rolled Species" : ""}</td></tr></table>`)}
+        <div class="final-details-grid">
+          <div class="fd-card"><span class="lbl">Wnd</span><b class="tabular-nums">${D.wounds}</b><span class="small muted">SB + WPB + 2×TB${hasTalent(S, "Hardy") ? " + TB (Hardy)" : ""}</span></div>
+          <div class="fd-card"><span class="lbl">Move</span><b class="tabular-nums">${D.move}</b><span class="small muted">Walk ${D.walk} yd · Run ${D.run} yd</span></div>
+          <div class="fd-card"><span class="lbl">Max Enc</span><b class="tabular-nums">${D.enc}</b><span class="small muted">SB + TB${D.sp.doubleEnc ? ", doubled (Dwarf)" : ""}</span></div>
+          <div class="fd-card"><span class="lbl">Fate</span><b class="tabular-nums">${D.fate}</b><span class="small muted">${D.firstKept ? "+1 Fickle Fate (all first kept)" : "Keep first Species, Career &amp; Chars for +1"}</span></div>
+          <div class="fd-card"><span class="lbl">Fortune</span><b class="tabular-nums">${D.fortune}</b><span class="small muted">${S.speciesMode === "first" ? "+1 for keeping rolled Species" : "Base Species Fortune"}</span></div>
+        </div>`)}
       </div>`;
 }
 
@@ -1692,7 +1781,7 @@ function viewGear() {
     const customArmourFields = customCat === "armour" ? `<div class="row custom-gear-stats">
       <label>Locations <input data-bind="_customLocations" list="dl-armour-locs" value="${esc(S._customLocations || "")}" placeholder="e.g. Body, Arms"></label>
       <datalist id="dl-armour-locs">${armourLocPresets.map((l) => `<option value="${esc(l)}">`).join("")}</datalist>
-      <label>AP <input data-bind="_customAp" data-num min="0" value="${esc(S._customAp ?? "")}" size="3"></label>
+      <label>AP <input type="number" inputmode="numeric" pattern="[0-9]*" data-bind="_customAp" data-num min="0" max="20" value="${esc(S._customAp ?? "")}" size="3"></label>
       <label>Penalty <input data-bind="_customPenalty" value="${esc(S._customPenalty || "")}" placeholder="e.g. –10 Agi" size="10"></label>
       <label class="grow">Qualities <input data-bind="_customQualities" value="${esc(S._customQualities || "")}" placeholder="e.g. Durable"></label>
     </div>` : "";
@@ -1700,7 +1789,7 @@ function viewGear() {
       <div class="gear-subhead"><h3>Add Custom Item</h3><span class="small muted">Homebrew, gifts, or unique trappings</span></div>
       <div class="row add-custom">
         <label class="grow">Name <input data-bind="_customName" value="${esc(S._customName || "")}" placeholder="e.g. Silvered dagger, Lucky charm"></label>
-        <label>Enc <input data-bind="_customEnc" data-num min="0" value="${esc(S._customEnc ?? "")}" size="3"></label>
+        <label>Enc <input type="number" inputmode="decimal" data-bind="_customEnc" data-num min="0" max="99" value="${esc(S._customEnc ?? "")}" size="3"></label>
         <label>Type <select data-bind="_customCat" data-rerender>${opt("trap", "Trapping", customCat === "trap")}${opt("weapon", "Weapon", customCat === "weapon")}${opt("armour", "Armour", customCat === "armour")}</select></label>
         <label class="grow">Note <input data-bind="_customNote" value="${esc(S._customNote || "")}" placeholder="Optional note…"></label>
       </div>
@@ -1728,16 +1817,16 @@ function viewGear() {
     const cashOut = (S.moneyLost || []).map((m, i) => `<li class="gear-cash-row"><span class="warn tabular-nums"><b>− ${fmtMoney(m.pennies)}</b></span><span class="grow small">${m.note ? esc(m.note) : `<span class="muted">Cash lost</span>`}</span>${btn("removeMoneyLost", "×", String(i), "sm")}</li>`).join("");
     const formHtml = mode === "add"
       ? `<div class="row add-money">
-          <label>GC <input data-bind="_addGC" data-num min="0" value="${esc(S._addGC ?? "")}" size="3"></label>
-          <label>s <input data-bind="_addSS" data-num min="0" value="${esc(S._addSS ?? "")}" size="3"></label>
-          <label>d <input data-bind="_addDD" data-num min="0" value="${esc(S._addDD ?? "")}" size="3"></label>
+          <label>GC <input type="number" inputmode="numeric" pattern="[0-9]*" data-bind="_addGC" data-num min="0" max="999999" value="${esc(S._addGC ?? "")}" size="3"></label>
+          <label>s <input type="number" inputmode="numeric" pattern="[0-9]*" data-bind="_addSS" data-num min="0" max="999999" value="${esc(S._addSS ?? "")}" size="3"></label>
+          <label>d <input type="number" inputmode="numeric" pattern="[0-9]*" data-bind="_addDD" data-num min="0" max="999999" value="${esc(S._addDD ?? "")}" size="3"></label>
           <label class="grow">Note <input data-bind="_addMoneyNote" value="${esc(S._addMoneyNote || "")}" placeholder="e.g. bounty reward, looted coins"></label>
           ${btn("addMoney", "Add to Purse", "", "sm primary")}
         </div>`
       : `<div class="row add-money">
-          <label>GC <input data-bind="_loseGC" data-num min="0" value="${esc(S._loseGC ?? "")}" size="3"></label>
-          <label>s <input data-bind="_loseSS" data-num min="0" value="${esc(S._loseSS ?? "")}" size="3"></label>
-          <label>d <input data-bind="_loseDD" data-num min="0" value="${esc(S._loseDD ?? "")}" size="3"></label>
+          <label>GC <input type="number" inputmode="numeric" pattern="[0-9]*" data-bind="_loseGC" data-num min="0" max="999999" value="${esc(S._loseGC ?? "")}" size="3"></label>
+          <label>s <input type="number" inputmode="numeric" pattern="[0-9]*" data-bind="_loseSS" data-num min="0" max="999999" value="${esc(S._loseSS ?? "")}" size="3"></label>
+          <label>d <input type="number" inputmode="numeric" pattern="[0-9]*" data-bind="_loseDD" data-num min="0" max="999999" value="${esc(S._loseDD ?? "")}" size="3"></label>
           <label class="grow">Note <input data-bind="_loseMoneyNote" value="${esc(S._loseMoneyNote || "")}" placeholder="e.g. tavern bill, bribe, stolen"></label>
           ${btn("loseMoney", "Deduct from Purse", "", "sm primary")}
         </div>`;
@@ -1784,7 +1873,7 @@ function charOtherEditor() {
   const used = CHARS.filter((ch) => S.charOther?.[ch]);
   return section("mods.charOther", "Other characteristic modifiers", `
     <p class="small">Point changes from mutations, amputations, deformities, or GM rulings (negative whole numbers allowed).</p>
-    ${charInputTiles((ch) => `<input type="number" step="1" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0">`)}`,
+    ${charInputTiles((ch) => `<input type="number" step="1" min="-200" max="200" inputmode="numeric" class="num" data-bind="charOther.${ch}" value="${S.charOther?.[ch] ?? ""}" placeholder="0">`)}`,
     { count: used.length ? used.map((ch) => `${ch} ${S.charOther[ch] > 0 ? "+" : ""}${S.charOther[ch]}`).join(", ") : "", mobileOpen: used.length > 0 });
 }
 function fateEditor() {
@@ -1797,7 +1886,7 @@ function fateEditor() {
     ${rows ? `<table class="grid"><tr><th>Stat</th><th>Change</th><th>Reason</th><th></th></tr>${rows}</table>` : ""}
     <div class="row add-money">
       <label>Stat <select data-bind="_fateStat">${opt("fate", "Fate", (S._fateStat || "fate") === "fate")}${opt("fortune", "Fortune", S._fateStat === "fortune")}</select></label>
-      <label>Change <input type="number" data-bind="_fateDelta" value="${esc(S._fateDelta ?? "")}" placeholder="-1 or +1" size="4"></label>
+      <label>Change <input type="number" step="1" min="-10" max="10" inputmode="numeric" data-bind="_fateDelta" value="${esc(S._fateDelta ?? "")}" placeholder="-1 or +1" size="4"></label>
       <label class="grow">Reason <input data-bind="_fateNote" value="${esc(S._fateNote || "")}" placeholder="e.g. Traded Fate for epic quest"></label>
       ${btn("addFateEntry", "Add", "", "sm")}
     </div>`, { count: `Fate ${D.fate ?? "–"} · Fortune ${D.fortune ?? "–"}` });
@@ -1868,7 +1957,7 @@ function livePlayTrackerHtml(D) {
   const availF = Math.max(0, maxF - (S.fortuneSpent || 0));
   const pips = Array.from({ length: maxF }, (_, i) => {
     const on = i < availF;
-    return `<button type="button" class="fort-pip${on ? " on" : ""}" data-act="setFortunePip" data-arg="${i}" title="${on ? "Available Fortune (click to spend)" : "Spent Fortune (click to restore)"}">${on ? "★" : "○"}</button>`;
+    return `<button type="button" class="fort-pip${on ? " on" : ""}" data-act="setFortunePip" data-arg="${i}" aria-label="Set Fortune to ${i + 1} of ${maxF}" aria-pressed="${on ? "true" : "false"}" title="${on ? "Available Fortune (click to spend)" : "Spent Fortune (click to restore)"}">${on ? "★" : "○"}</button>`;
   }).join("");
   const corr = Math.max(0, S.corruption || 0);
   const corrMax = bonus(D.chars.T.current || 0) + bonus(D.chars.WP.current || 0);
@@ -1889,9 +1978,9 @@ function livePlayTrackerHtml(D) {
   const critChips = crits.map((c, i) => `<span class="crit-pill"><b>${esc(c.loc)}:</b> ${esc(c.text)} <button type="button" class="crit-del" data-act="removeCritWound" data-arg="${i}" aria-label="Remove critical wound">×</button></span>`).join("");
   const purseForm = liveUi.showPurseForm ? `<div class="live-subform live-purse-form">
     <div class="live-subform-row">
-      <label class="small">GC <input type="number" class="num" min="0" data-bind="_qGC" value="${esc(S._qGC ?? "")}" placeholder="0"></label>
-      <label class="small">s <input type="number" class="num" min="0" data-bind="_qSS" value="${esc(S._qSS ?? "")}" placeholder="0"></label>
-      <label class="small">d <input type="number" class="num" min="0" data-bind="_qDD" value="${esc(S._qDD ?? "")}" placeholder="0"></label>
+      <label class="small">GC <input type="number" class="num" min="0" max="999999" step="1" inputmode="numeric" pattern="[0-9]*" data-bind="_qGC" value="${esc(S._qGC ?? "")}" placeholder="0"></label>
+      <label class="small">s <input type="number" class="num" min="0" max="999999" step="1" inputmode="numeric" pattern="[0-9]*" data-bind="_qSS" value="${esc(S._qSS ?? "")}" placeholder="0"></label>
+      <label class="small">d <input type="number" class="num" min="0" max="999999" step="1" inputmode="numeric" pattern="[0-9]*" data-bind="_qDD" value="${esc(S._qDD ?? "")}" placeholder="0"></label>
       <label class="small grow">Note <input type="text" data-bind="_qNote" value="${esc(S._qNote ?? "")}" placeholder="Ale, bribe, loot…"></label>
       <div class="live-subform-btns">
         ${btn("quickPurse", "− Spend", "spend", "sm primary")}
@@ -1911,10 +2000,10 @@ function livePlayTrackerHtml(D) {
       <div class="live-wounds">
         <div class="live-head small"><b>Live Wounds</b> <span class="tabular-nums">${curW} / ${maxW}</span></div>
         <div class="live-wounds-ctl">
-          ${btn("adjWounds", "−1", "-1", "sm", curW <= 0)}
+          <button type="button" class="btn sm live-pri-btn" data-act="adjWounds" data-arg="-1" aria-label="Decrease Wounds by 1"${curW <= 0 ? " disabled" : ""}>−1</button>
           <div class="trap-enc-bar live-w-bar"><div class="trap-enc-fill${wCls}" style="width:${wPct}%"></div></div>
-          ${btn("adjWounds", "+1", "1", "sm", curW >= maxW)}
-          ${btn("adjWounds", "Full", "full", "sm", curW >= maxW)}
+          <button type="button" class="btn sm live-pri-btn" data-act="adjWounds" data-arg="1" aria-label="Increase Wounds by 1"${curW >= maxW ? " disabled" : ""}>+1</button>
+          <button type="button" class="btn sm live-pri-btn" data-act="adjWounds" data-arg="full" aria-label="Restore Full Wounds"${curW >= maxW ? " disabled" : ""}>Full</button>
         </div>
       </div>
       <div class="live-fortune">
@@ -1924,9 +2013,9 @@ function livePlayTrackerHtml(D) {
       <div class="live-counter">
         <div class="live-head small"><b>Corruption</b> <span class="tabular-nums${corrWarn ? " warn" : ""}">${corr} / ${corrMax}</span></div>
         <div class="live-ctl-row">
-          ${btn("adjCorruption", "−", "-1", "sm", corr <= 0)}
+          <button type="button" class="btn sm live-pri-btn" data-act="adjCorruption" data-arg="-1" aria-label="Decrease Corruption"${corr <= 0 ? " disabled" : ""}>−</button>
           <b class="live-num tabular-nums${corrWarn ? " warn" : ""}">${corr}</b>
-          ${btn("adjCorruption", "+", "1", "sm")}
+          <button type="button" class="btn sm live-pri-btn" data-act="adjCorruption" data-arg="1" aria-label="Increase Corruption">+</button>
         </div>
       </div>
       <div class="live-purse">
@@ -2428,6 +2517,12 @@ function sheetMobile(D, { readonly = false } = {}) {
     if (mTab !== "all") return `<section class="m-panel"><div class="m-panel-head"><h3>${title}</h3>${count ? `<span class="m-cnt">${count}</span>` : ""}</div><div class="m-panel-body">${body}</div></section>`;
     return sec(id, title, body, count);
   };
+  const storyNotesHtml = readonly
+    ? (S.characterNotes ? mSecForce("notes", "Character Notes", `<p class="small sheet-notes">${esc(S.characterNotes)}</p>`) : "")
+    : mSecForce("notes", "Character Notes", `<div class="sheet-notes-editor">
+        <div class="sheet-notes-bar"><span class="small muted">Autosaves as you type</span>${btn("quickAppendNote", "+ Note", "", "sm")}</div>
+        <textarea class="sheet-notes-ta" rows="4" data-bind="characterNotes" placeholder="Session notes, clues, NPCs, reminders…">${esc(S.characterNotes || "")}</textarea>
+      </div>`, S.characterNotes ? "Saved" : "");
   return `<div class="sheet-mobile">
     ${head}${chars}${stats}${readonly ? readonlyLivePlaySummary(D) : livePlayTrackerHtml(D)}
     ${mTabBar}
@@ -2435,7 +2530,7 @@ function sheetMobile(D, { readonly = false } = {}) {
     ${showSec("skills") ? mSecForce("skills", "Skills", skills, "bold = career") : ""}
     ${showSec("talents") ? mSecForce("talents", "Talents", talents, String(groupedTalents.length)) : ""}
     ${showSec("gear") ? mSecForce("trappings", "Trappings & Encumbrance", trappings, `${total}/${D.enc} Enc`) : ""}
-    ${showSec("story") ? `${mSecForce("ambitions", "Ambitions", amb)}${mSecForce("career", "Career Path", path)}${bg ? mSecForce("background", "Background", bg) : ""}${S.characterNotes ? mSecForce("notes", "Character Notes", `<p class="small sheet-notes">${esc(S.characterNotes)}</p>`) : ""}${S.notes ? mSecForce("bgnotes", "Background Notes", `<p class="small">${esc(S.notes)}</p>`) : ""}` : ""}
+    ${showSec("story") ? `${storyNotesHtml}${mSecForce("ambitions", "Ambitions", amb)}${mSecForce("career", "Career Path", path)}${bg ? mSecForce("background", "Background", bg) : ""}${S.notes ? mSecForce("bgnotes", "Background Notes", `<p class="small">${esc(S.notes)}</p>`) : ""}` : ""}
   </div>`;
 }
 function viewSheet({ readonly = false } = {}) {
@@ -2491,25 +2586,22 @@ function viewSheet({ readonly = false } = {}) {
       </div>
       ${need ? `<div class="trap-enc-bar"><div class="trap-enc-fill" style="width:${tickPct}%"></div></div>` : ""}
     </div>`;
+  const desktopHeadActions = readonly ? "" : `<div class="sheet-head-actions no-print">
+      ${(() => {
+        const cid = rosterActiveId();
+        const joined = isSignedIn() ? loadPlayerJoinedCampaigns() : [];
+        const myCmp = joined.find((j) => (j.charIds || []).includes(cid)) || (joined.length === 1 ? joined[0] : null);
+        if (!myCmp) return "";
+        const cnt = (myCmp.partyCards || []).length;
+        return btn("openPartyModal", `${ico("users")} Party${cnt ? ` (${cnt})` : ""}`, myCmp.campaignId, "sm");
+      })()}
+      ${btn("openSharePlayer", `${ico("share")} ${S.shareId ? "Share (Live)" : "Share View"}`, "", S.shareId ? "sm is-shared" : "sm")}
+    </div>`;
   return `<div class="sheet">
-    ${readonly ? "" : `<div class="sheet-top-bar no-print">
-      <span class="small muted">${S.shareId ? `${ico("share")} Live read-only link active` : ""}</span>
-      <div class="row" style="gap:6px">
-        ${(() => {
-          const cid = rosterActiveId();
-          const joined = isSignedIn() ? loadPlayerJoinedCampaigns() : [];
-          const myCmp = joined.find((j) => (j.charIds || []).includes(cid)) || (joined.length === 1 ? joined[0] : null);
-          if (!myCmp) return "";
-          const cnt = (myCmp.partyCards || []).length;
-          return btn("openPartyModal", `${ico("users")} Party${cnt ? ` (${cnt})` : ""}`, myCmp.campaignId, "sm");
-        })()}
-        ${btn("openSharePlayer", `${ico("share")} ${S.shareId ? "Share Link (Live)" : "Share View"}`, "", S.shareId ? "sm is-shared" : "sm")}
-      </div>
-    </div>`}
     <section class="sheet-page sheet-page-1">
     <div class="sheet-head${S.portrait || !readonly ? " has-portrait" : ""}">
       ${renderPortraitThumb(S, "sheet-d", { editable: !readonly })}
-      <div><span class="lbl">Name</span><b class="big">${esc(S.name || "—")}</b></div>
+      <div class="sheet-head-name-cell"><div class="sheet-head-name-top"><div><span class="lbl">Name</span><b class="big">${esc(S.name || "—")}</b></div>${desktopHeadActions}</div></div>
       <div><span class="lbl">Species</span>${esc(D.sp.name)}</div>
       <div><span class="lbl">Class</span>${esc(c.class)}</div>
       <div><span class="lbl">Career</span>${esc(c.name)} (${esc(lv.title)})</div>
@@ -2562,7 +2654,9 @@ function viewSheet({ readonly = false } = {}) {
     <h3>Career Path</h3>
     ${careerStepperHtml}
     ${S.bg && Object.values(S.bg).some(Boolean) ? `<h3>Background</h3>${BACKGROUND_QUESTIONS.filter(([k]) => S.bg[k]).map(([k, q]) => `<p class="small"><b>${esc(q)}</b> ${esc(S.bg[k])}</p>`).join("")}` : ""}
-    ${S.characterNotes ? `<h3>Character notes</h3><p class="small sheet-notes">${esc(S.characterNotes)}</p>` : ""}
+    ${readonly
+      ? (S.characterNotes ? `<h3>Character notes</h3><p class="small sheet-notes">${esc(S.characterNotes)}</p>` : "")
+      : `<div class="sheet-notes-desktop no-print"><div class="sheet-notes-bar"><h3 style="margin:0">Character notes</h3>${btn("quickAppendNote", "+ Note", "", "sm")}</div><textarea class="sheet-notes-ta" rows="4" data-bind="characterNotes" placeholder="Session notes, clues, NPCs, reminders…">${esc(S.characterNotes || "")}</textarea></div>`}
     ${S.notes ? `<h3>Background notes</h3><p class="small">${esc(S.notes)}</p>` : ""}
     </section>
   </div>
@@ -2895,7 +2989,7 @@ function viewAdvance() {
         <span class="xp-now"><b>XP:</b> current <b class="big${avail < 0 ? " xp-neg" : ""}">${avail}</b> · spent ${spent} · total ${S.xp.total}</span>
         <div class="trap-enc-bar xp-bar"><div class="trap-enc-fill${avail < 0 ? " over" : ""}" style="width:${xpPct}%"></div></div>
       </div>
-      <span class="right"><input type="number" class="num" id="xpAdd" placeholder="XP"> <input id="xpNote" placeholder="reason"> ${btn("addXp", "Award XP", "", "primary")}</span>
+      <span class="right"><input type="number" class="num" id="xpAdd" min="1" max="100000" step="5" inputmode="numeric" pattern="[0-9]*" placeholder="XP"> <input id="xpNote" placeholder="reason"> ${btn("addXp", "Award XP", "", "primary")}</span>
     </div>
     ${section("adv.career", `Career: ${esc(c.name)} — level ${S.careerLevel}: ${esc(D.level.title)} (${esc(D.status)})`, `
       <p>Advancement ticks: <b>${S.ticks}</b>${need ? ` / ${need} needed for level ${S.careerLevel + 1}` : " (top level)"}
@@ -2931,7 +3025,7 @@ function xpLogTables() {
       if (advEditXp && advEditXp.idx === idx) {
         return `<tr><td colspan="3"><div class="xp-edit-row">
           <input type="text" data-adv-xp="label" value="${esc(advEditXp.label)}" placeholder="Reason">
-          <input type="number" class="num" min="1" data-adv-xp="amt" value="${esc(advEditXp.amt)}" placeholder="XP">
+          <input type="number" class="num" min="1" max="100000" step="1" inputmode="numeric" pattern="[0-9]*" data-adv-xp="amt" value="${esc(advEditXp.amt)}" placeholder="XP">
           ${btn("editPlayerXpSave", "Save", "", "sm primary")}
           ${btn("editPlayerXpCancel", "Cancel", "", "sm")}
         </div></td></tr>`;
@@ -3016,6 +3110,32 @@ function renderAuthCard({ compact = false, note = "" } = {}) {
 }
 function viewRolePicker() {
   const user = getAuthUser();
+  const roster = rosterEntries();
+  const activeChar = roster.find((c) => c.id === rosterActiveId()) || roster[0] || null;
+  const hasStartedChar = !!(S && (S.name || S.species || S.career));
+  const continueLabel = hasStartedChar
+    ? `Continue: ${S.name || activeChar?.name || "Current Character"}${S.career ? ` (${S.career})` : ""}`
+    : "";
+  const quickResumeBar = hasStartedChar
+    ? `<div class="box role-resume-bar">
+        <div class="role-resume-info">
+          <div class="small muted">Active character ready</div>
+          <b>${esc(S.name || "Unnamed Adventurer")}${S.career ? ` <span class="small muted">· ${esc(S.career)}</span>` : ""}</b>
+        </div>
+        <div class="role-resume-ctl">
+          ${btn("pickContinue", "← Back to Character", "", "primary")}
+          ${btn("pickNewChar", "+ New Character", "", "")}
+        </div>
+      </div>`
+    : `<div class="box role-resume-bar role-first-run">
+        <div class="role-resume-info">
+          <b>Welcome to WFRP 5e Companion</b>
+          <div class="small muted">Start building a new character right away, or sign in to sync across PC &amp; Android.</div>
+        </div>
+        <div class="role-resume-ctl">
+          ${btn("pickNewChar", "+ Create New Character", "", "primary")}
+        </div>
+      </div>`;
   const acctBanner = user
     ? `<div class="box auth-signed-bar">
         <div>
@@ -3034,11 +3154,12 @@ function viewRolePicker() {
       <h1>Choose Your Role</h1>
       <p class="muted">Play a character or run your campaign as Game Master.</p>
     </div>
+    ${quickResumeBar}
     <div class="role-cards">
       <button type="button" class="role-card" data-act="setRole" data-arg="player">
         <span class="role-icon">${ico("dice", "xl")}</span>
         <b>Player</b>
-        <span class="small muted">Create &amp; manage characters, sync across devices, and join a GM campaign via Invite Code.${!user ? " Works offline too." : ""}</span>
+        <span class="small muted">${continueLabel ? `${esc(continueLabel)} — or manage your roster and join a GM campaign.` : `Create & manage characters, sync across devices, and join a GM campaign via Invite Code.${!user ? " Works offline too." : ""}`}</span>
       </button>
       <button type="button" class="role-card role-card-gm" data-act="setRole" data-arg="gm">
         <span class="role-icon">${ico("shield", "xl")}</span>
@@ -3256,9 +3377,11 @@ function viewGmLock() {
   const listHtml = campaigns.length ? `<div class="gm-cmp-list">
     ${campaigns.map((c) => {
       const isCur = c.id === activeId;
-      const count = (c.memberUids || []).length;
+      const playerCount = (c.memberUids || []).length;
+      const charCount = Array.isArray(c.party) ? c.party.filter((s) => s && (s.charId || (Array.isArray(s.chars) && s.chars.length > 0))).length : 0;
+      const countLbl = `${charCount} character${charCount === 1 ? "" : "s"} · ${playerCount} player${playerCount === 1 ? "" : "s"}`;
       return `<button type="button" class="gm-cmp-card${isCur ? " active" : ""}" data-act="gmOpenCampaign" data-arg="${esc(c.id)}">
-        <div class="gm-cmp-top"><b title="${esc(c.name)}">${esc(c.name)}</b><span class="tag">${count} player${count === 1 ? "" : "s"}</span></div>
+        <div class="gm-cmp-top"><b title="${esc(c.name)}">${esc(c.name)}</b><span class="tag">${countLbl}</span></div>
         <div class="small muted">Invite: <code>${esc(c.inviteCode || "—")}</code></div>
       </button>`;
     }).join("")}
@@ -3488,13 +3611,25 @@ function renderGmInspectSheet(p) {
     <div class="gm-readonly-sheet">${fullSheetHtml}</div>
   </div>`;
 }
-function gmCharCardWrap(tab, slotId, extraCls, summaryHtml, bodyHtml) {
+function gmCharCardWrap(tab, slotId, extraCls, { portrait = "", titleHtml = "", subHtml = "", actionsHtml = "" }, bodyHtml) {
   const key = `${tab}:${slotId}`;
   const isOpen = !gmUi.collapsedCards[key];
-  return `<details class="gm-char-card ${extraCls}" data-gm-card="${esc(key)}"${isOpen ? " open" : ""}>
-    <summary class="gm-card-head gm-char-summary">${summaryHtml}</summary>
-    <div class="gm-char-body">${bodyHtml}</div>
-  </details>`;
+  return `<article class="gm-char-card ${extraCls}${isOpen ? " is-open" : ""}" data-gm-card="${esc(key)}">
+    <div class="gm-card-head gm-char-summary">
+      <div class="gm-head-id">
+        ${portrait}
+        <button type="button" class="gm-card-title gm-title-btn" data-act="gmToggleCard" data-arg="${esc(key)}" aria-expanded="${isOpen ? "true" : "false"}">
+          <span class="gm-card-caret" aria-hidden="true">${isOpen ? "▾" : "▸"}</span>
+          <span class="gm-title-stack">
+            <span class="gm-title-name">${titleHtml}</span>
+            ${subHtml ? `<span class="gm-title-sub small muted">${subHtml}</span>` : ""}
+          </span>
+        </button>
+      </div>
+      ${actionsHtml}
+    </div>
+    ${isOpen ? `<div class="gm-char-body">${bodyHtml}</div>` : ""}
+  </article>`;
 }
 function gmSlotLockState(p) {
   const cmp = getActiveGmCampaign();
@@ -3543,12 +3678,12 @@ function renderGmOverviewCard(p) {
     const desc = talentDisplayDesc(t.name, st);
     const rank = t.count > 1 ? ` <b>×${t.count}</b>` : "";
     const arg = `${encodeURIComponent(secretKey)}|${encodeURIComponent(t.name)}`;
-    const togBtn = `<button type="button" class="btn sm gm-tal-hide-btn" data-act="gmToggleHideTalent" data-arg="${arg}" title="${isHidden ? "Restore to GM summary list" : "Mute from GM summary list"}">${isHidden ? "Unmute" : "Mute"}</button>`;
-    if (!desc) return `<div class="gm-tal-item gm-tal-plain"><span class="gm-tal-name">${esc(t.name)}${rank}</span>${togBtn}</div>`;
-    return `<details class="gm-tal-item">
-      <summary><span class="gm-tal-name">${esc(t.name)}${rank}</span>${info?.page ? `<span class="gm-tal-pg">p.${info.page}</span>` : ""}${togBtn}</summary>
+    const togBtn = `<button type="button" class="btn sm gm-tal-hide-btn" data-act="gmToggleHideTalent" data-arg="${arg}" title="${isHidden ? "Restore to GM summary list" : "Mute from GM summary list"}" aria-label="${isHidden ? "Unmute" : "Mute"} ${esc(t.name)}">${isHidden ? "Unmute" : "Mute"}</button>`;
+    if (!desc) return `<div class="gm-tal-row"><div class="gm-tal-item gm-tal-plain"><span class="gm-tal-name">${esc(t.name)}${rank}</span></div>${togBtn}</div>`;
+    return `<div class="gm-tal-row"><details class="gm-tal-item">
+      <summary><span class="gm-tal-name">${esc(t.name)}${rank}</span>${info?.page ? `<span class="gm-tal-pg">p.${info.page}</span>` : ""}</summary>
       <p class="gm-tal-desc small muted">${esc(desc)}</p>
-    </details>`;
+    </details>${togBtn}</div>`;
   };
   const talItems = visibleTals.map((t) => renderTalItem(t, false)).join("");
   const talentsHtml = !visibleTals.length
@@ -3583,14 +3718,15 @@ function renderGmOverviewCard(p) {
     "overview",
     slotId,
     "gm-card",
-    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
-        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""} ${lockPill}</h3>
-        <div class="small muted">${esc(spShort)} · ${esc(carTitle)}</div>
-      </div></div>
-      <div class="gm-card-actions">
+    {
+      portrait: renderPortraitThumb(st, "gm", { placeholder: true }),
+      titleHtml: `${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""} ${lockPill}`,
+      subHtml: `${esc(spShort)} · ${esc(carTitle)}`,
+      actionsHtml: `<div class="gm-card-actions">
         <button type="button" class="btn sm${st.shareId ? " is-shared" : ""}" data-act="openShareGm" data-arg="${esc(slotId)}" title="${st.shareId ? "Manage live share link" : "Share read-only sheet"}" aria-label="Share read-only sheet">${ico("share")}</button>
         ${btn("gmInspectSlot", "View Sheet", slotId, "sm")}
       </div>`,
+    },
     `${multiCharPick}${unlockReqHtml}${lockBarHtml}
     <div class="gm-stat-strip gm-stat-strip-4">
       <div class="gm-stat-box"><span class="lbl">Initiative</span><b class="tabular-nums">${p.init ?? "–"}</b></div>
@@ -3709,33 +3845,33 @@ function renderGmPartyOverviewTab(activeParty) {
     return `${ambitionsBox}<div class="box"><p class="muted">No character characteristics/skills available yet. Ensure players have completed Characteristics and click <b>↻ Sync All Vaults</b>.</p></div>`;
   }
   const renderRows = (list, showWorst) => list.map((s, i) => `<tr>
-    <td class="muted tabular-nums">${i + 1}</td>
-    <td><b>${esc(s.name)}</b>${s.advanced ? ` <span class="tag">adv</span>` : ""}</td>
-    <td class="tabular-nums"><b class="${showWorst ? "warn" : "ok"}">${s.best.value}%</b> <span class="small muted gm-ov-name" title="${esc(s.best.name)}">(${esc(s.best.name)})</span></td>
-    ${showWorst ? `<td class="tabular-nums">${s.worst.value}% <span class="small muted gm-ov-name" title="${esc(s.worst.name)}">(${esc(s.worst.name)})</span></td>` : ""}
-    <td class="tabular-nums muted">${s.avg}%</td>
+    <td class="muted tabular-nums gm-num-cell">${i + 1}</td>
+    <td class="gm-skill-cell"><b>${esc(s.name)}</b>${s.advanced ? ` <span class="tag">adv</span>` : ""}</td>
+    <td class="tabular-nums gm-pct-cell"><b class="${showWorst ? "warn" : "ok"} gm-num-nowrap">${s.best.value}%</b><div class="small muted gm-ov-sub" title="${esc(s.best.name)}">${esc(s.best.name)}</div></td>
+    ${showWorst ? `<td class="tabular-nums gm-pct-cell"><span class="gm-num-nowrap">${s.worst.value}%</span><div class="small muted gm-ov-sub" title="${esc(s.worst.name)}">${esc(s.worst.name)}</div></td>` : ""}
+    <td class="tabular-nums muted gm-num-cell">${s.avg}%</td>
   </tr>`).join("");
   const advRows = advancedSkills.length
     ? advancedSkills.map((s) => `<tr>
-        <td><b>${esc(s.name)}</b></td>
-        <td><div class="gm-adv-holders">${s.holders.map((h) => `<span class="gm-lang-pill"><span class="gm-ov-name" title="${esc(h.name)}">${esc(h.name)}</span> <b class="tabular-nums">${h.value}%</b></span>`).join("")}</div></td>
-        <td class="tabular-nums"><b class="ok">${s.best.value}%</b></td>
+        <td class="gm-skill-cell"><b>${esc(s.name)}</b></td>
+        <td><div class="gm-adv-holders">${s.holders.map((h) => `<span class="gm-lang-pill"><span class="gm-ov-name" title="${esc(h.name)}">${esc(h.name)}</span> <b class="tabular-nums gm-num-nowrap">${h.value}%</b></span>`).join("")}</div></td>
+        <td class="tabular-nums gm-num-cell"><b class="ok">${s.best.value}%</b></td>
       </tr>`).join("")
     : `<tr><td colspan="3" class="muted">No players have advances in Advanced skills yet.</td></tr>`;
   return `${ambitionsBox}<div class="cols gm-party-ov-cols">
     <div class="box">
       <h3>Top 10 Skills Overall</h3>
       <p class="small muted">Strongest party skills ranked by highest member score (excluding Languages).</p>
-      <div class="tbl-scroll"><table class="grid compact">
-        <tr><th>#</th><th>Skill</th><th>Best in Party</th><th>Avg</th></tr>
+      <div class="tbl-scroll"><table class="grid compact gm-party-tbl">
+        <tr><th class="gm-num-cell">#</th><th>Skill</th><th class="gm-num-cell">Best</th><th class="gm-num-cell">Avg</th></tr>
         ${renderRows(top10, false)}
       </table></div>
     </div>
     <div class="box">
       <h3>Lowest 10 Skills Overall</h3>
       <p class="small muted">Party weak spots — Basic skills with the lowest best-in-party score.</p>
-      <div class="tbl-scroll"><table class="grid compact">
-        <tr><th>#</th><th>Skill</th><th>Best in Party</th><th>Lowest</th><th>Avg</th></tr>
+      <div class="tbl-scroll"><table class="grid compact gm-party-tbl">
+        <tr><th class="gm-num-cell">#</th><th>Skill</th><th class="gm-num-cell">Best</th><th class="gm-num-cell">Low</th><th class="gm-num-cell">Avg</th></tr>
         ${renderRows(lowest10, true)}
       </table></div>
     </div>
@@ -3743,8 +3879,8 @@ function renderGmPartyOverviewTab(activeParty) {
   <div class="box" style="margin-top:12px">
     <h3>Advanced Skills Possessed by Party (${advancedSkills.length})</h3>
     <p class="small muted">All Advanced skills trained by at least one party member (alphabetical, excluding spoken Languages).</p>
-    <div class="tbl-scroll"><table class="grid compact">
-      <tr><th>Advanced Skill</th><th>Possessed By</th><th>Best</th></tr>
+    <div class="tbl-scroll"><table class="grid compact gm-party-tbl">
+      <tr><th>Advanced Skill</th><th>Possessed By</th><th class="gm-num-cell">Best</th></tr>
       ${advRows}
     </table></div>
   </div>`;
@@ -3761,7 +3897,7 @@ function renderGmXpCard(p) {
       if (isAward && isEditingCard && gmUi.editXp.idx === idx) {
         return `<tr><td colspan="3"><div class="xp-edit-row">
           <input type="text" data-gm-edit-xp="label" value="${esc(gmUi.editXp.label)}" placeholder="Reason">
-          <input type="number" class="num" min="1" data-gm-edit-xp="amt" value="${esc(gmUi.editXp.amt)}" placeholder="XP">
+          <input type="number" class="num" min="1" max="100000" step="1" inputmode="numeric" pattern="[0-9]*" data-gm-edit-xp="amt" value="${esc(gmUi.editXp.amt)}" placeholder="XP">
           ${btn("gmEditXpSave", "Save", "", "sm primary")}
           ${btn("gmEditXpCancel", "Cancel", "", "sm")}
         </div></td></tr>`;
@@ -3774,7 +3910,7 @@ function renderGmXpCard(p) {
         : "";
       const valCls = e.type === "setup" ? "muted" : (isAward ? "xp-gain" : "xp-spend");
       const valTxt = e.type === "setup" ? "🔒" : (isAward ? `+${esc(awardNum)}` : `−${esc(costNum)}`);
-      return `<tr><td>${srcTag}${esc(dispLabel)}${when}</td><td class="${valCls} tabular-nums">${valTxt}</td><td class="xp-act-cell">${act}</td></tr>`;
+      return `<tr><td>${srcTag}${esc(dispLabel)}${when}</td><td class="${valCls} tabular-nums gm-num-cell">${valTxt}</td><td class="xp-act-cell">${act}</td></tr>`;
     }).join("")
     : `<tr><td colspan="3" class="muted">No XP activity yet.</td></tr>`;
   const single = gmUi.singleXpInputs[slotId] || { amt: "", note: "" };
@@ -3785,13 +3921,14 @@ function renderGmXpCard(p) {
     "xp",
     slotId,
     "gm-card",
-    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
-        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
-        <div class="small muted">${esc(D.career ? D.career.name : "No career")}${xpMismatch ? ` · <span class="warn">unlogged XP edit</span>` : ""}</div>
-      </div></div>
-      <div class="gm-combat-badges">
+    {
+      portrait: renderPortraitThumb(st, "gm", { placeholder: true }),
+      titleHtml: `${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}`,
+      subHtml: `${esc(D.career ? D.career.name : "No career")}${xpMismatch ? ` · <span class="warn">unlogged XP edit</span>` : ""}`,
+      actionsHtml: `<div class="gm-combat-badges">
         <span class="gm-tb-pill">XP <b class="${availXp < 0 ? "xp-neg" : ""}">${availXp}</b>/${totalXp}</span>
       </div>`,
+    },
     `<div class="gm-stat-strip">
       <div class="gm-stat-box"><span class="lbl">Unspent XP</span><b class="tabular-nums${availXp < 0 ? " xp-neg" : ""}">${availXp}</b></div>
       <div class="gm-stat-box"><span class="lbl">Spent XP</span><b class="tabular-nums">${spentXp}</b></div>
@@ -3825,7 +3962,7 @@ function renderGmXpCard(p) {
     <div class="gm-section">
       <div class="gm-sec-lbl">Quick Award</div>
       <div class="gm-inline-xp">
-        <input type="number" class="num" min="1" data-gm-xp-amt="${esc(slotId)}" value="${esc(single.amt)}" placeholder="XP">
+        <input type="number" class="num" min="1" max="100000" step="5" inputmode="numeric" pattern="[0-9]*" data-gm-xp-amt="${esc(slotId)}" value="${esc(single.amt)}" placeholder="XP">
         <input type="text" data-gm-xp-note="${esc(slotId)}" value="${esc(single.note)}" placeholder="Reason (optional)">
         ${btn("gmAwardSingleXp", "+ Give", slotId, "sm primary")}
       </div>
@@ -3882,15 +4019,16 @@ function renderGmCombatCard(p) {
     "combat",
     slotId,
     `gm-combat-card${secretDmg !== 0 ? " has-secret" : ""}`,
-    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
-        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
-        <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
-      </div></div>
-      <div class="gm-combat-badges">
+    {
+      portrait: renderPortraitThumb(st, "gm", { placeholder: true }),
+      titleHtml: `${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}`,
+      subHtml: esc(D.career ? D.career.name : "No career"),
+      actionsHtml: `<div class="gm-combat-badges">
         <span class="gm-tb-pill${secretDmg !== 0 ? " is-secret" : ""}">HP <b>${secretW}/${maxW}</b>${secretDmg !== 0 ? ` (${deltaTxt})` : ""}</span>
         <span class="gm-tb-pill">TB <b>${tb ?? "–"}</b></span>
         <span class="gm-init-pill">I <b>${init ?? "–"}</b></span>
       </div>`,
+    },
     `<div class="gm-combat-hp">
       <div class="gm-hp-row">
         <span class="small"><b>Visible HP:</b> <span class="tabular-nums">${curW} / ${maxW}</span></span>
@@ -3915,7 +4053,7 @@ function renderGmCombatCard(p) {
         ${btn("gmSecretAdj", "+1", `${encodeURIComponent(secretKey)}|-1`, "sm")}
         ${btn("gmSecretAdj", "+5", `${encodeURIComponent(secretKey)}|-5`, "sm")}
         ${btn("gmSecretHealMax", "Heal to Max", slotId, "sm", secretW >= maxW)}
-        <input type="number" class="num" min="1" data-gm-sec="${esc(slotId)}" value="${esc(secVal)}" placeholder="Amount">
+        <input type="number" class="num" min="1" max="999" step="1" inputmode="numeric" pattern="[0-9]*" data-gm-sec="${esc(slotId)}" value="${esc(secVal)}" placeholder="Amount">
         ${btn("gmSecretApply", "Secret Dmg", `${slotId}|dmg`, "sm")}
         ${btn("gmSecretApply", "Secret Heal", `${slotId}|heal`, "sm")}
       </div>
@@ -3999,6 +4137,23 @@ function renderGmCombatTab(activeParty, topBar) {
   const safeIdx = order.length ? (tracker.turnIdx % order.length) : 0;
   const activeTurn = order[safeIdx] || null;
   const deadCount = tracker.npcs.filter((n) => n.curW <= 0).length;
+  const sortByInit = gmUi.combatSortByInit !== false;
+  const sortedParty = sortByInit
+    ? activeParty.slice().sort((a, b) =>
+      ((b.init ?? 0) - (a.init ?? 0))
+      || ((b.D?.chars?.Ag?.current ?? 0) - (a.D?.chars?.Ag?.current ?? 0))
+      || (a.st?.name || "").localeCompare(b.st?.name || ""))
+    : activeParty;
+  const stickyTurnBar = order.length ? `<div class="gm-combat-sticky-bar no-print" role="region" aria-label="Active combat turn">
+    <div class="gm-sticky-turn-meta">
+      <span class="tag active-tag gm-round-pill">Round ${tracker.round}</span>
+      <span class="gm-sticky-turn-name"><b>${esc(activeTurn.name)}</b>${activeTurn.kind === "npc" ? ` <span class="tag gm-npc-tag">NPC</span>` : ""}</span>
+    </div>
+    <div class="gm-sticky-turn-ctl">
+      ${btn("gmCombatTurn", "◀ Prev", "-1", "sm live-pri-btn")}
+      ${btn("gmCombatTurn", "Next ▶", "1", "sm primary live-pri-btn")}
+    </div>
+  </div>` : "";
   const initBar = `<div class="box gm-init-order">
     <div class="gm-round-bar">
       <div class="gm-round-meta">
@@ -4006,23 +4161,24 @@ function renderGmCombatTab(activeParty, topBar) {
         ${activeTurn ? `<span class="small">Active Turn: <b>${esc(activeTurn.name)}</b>${activeTurn.kind === "npc" ? ` <span class="tag gm-npc-tag">NPC</span>` : ""}</span>` : `<span class="small muted">Add characters or enemies to track turns</span>`}
       </div>
       <div class="gm-round-ctl">
-        ${btn("gmCombatTurn", "◀ Prev", "-1", "sm", !order.length)}
-        ${btn("gmCombatTurn", "Next Turn ▶", "1", "sm primary", !order.length)}
+        <button type="button" class="chip-btn sm${sortByInit ? " active" : ""}" data-act="gmToggleCombatSort" aria-pressed="${sortByInit ? "true" : "false"}">${sortByInit ? "✓ Sort by Initiative" : "Sort by Initiative"}</button>
+        ${btn("gmCombatTurn", "◀ Prev", "-1", "sm live-pri-btn", !order.length)}
+        ${btn("gmCombatTurn", "Next Turn ▶", "1", "sm primary live-pri-btn", !order.length)}
         ${btn("gmCombatReset", "Reset", "", "sm", tracker.round === 1 && safeIdx === 0)}
       </div>
     </div>
     ${order.length ? `<div class="gm-init-seq" style="margin-top:8px">${order.map((entry, idx) =>
-      `${idx ? `<span class="gm-init-arrow" aria-hidden="true">→</span>` : ""}<span class="gm-init-chip${idx === safeIdx ? " is-active-turn" : ""}${entry.kind === "npc" ? " is-npc" : ""}"><span class="gm-init-rank">#${idx + 1}</span>${entry.kind === "pc" ? renderPortraitThumb(entry.st, "xs") : `<span class="tag gm-npc-tag">NPC</span>`}<span class="gm-init-name" title="${esc(entry.name)}">${esc(entry.name)}</span><b class="gm-init-val tabular-nums">I ${entry.init}</b></span>`
+      `<span class="gm-init-chip${idx === safeIdx ? " is-active-turn" : ""}${entry.kind === "npc" ? " is-npc" : ""}"><span class="gm-init-rank">#${idx + 1}</span>${entry.kind === "pc" ? renderPortraitThumb(entry.st, "xs") : `<span class="tag gm-npc-tag">NPC</span>`}<span class="gm-init-name" title="${esc(entry.name)}">${esc(entry.name)}</span><b class="gm-init-val tabular-nums">I ${entry.init}</b></span>`
     ).join("")}</div>` : ""}
   </div>`;
-  const npcForm = `<details class="box gm-collapse-box gm-npc-add-box"${tracker.npcs.length ? " open" : ""}>
+  const npcForm = `<details class="box gm-collapse-box gm-npc-add-box"${tracker.npcs.length || !activeParty.length ? " open" : ""}>
     <summary class="gm-collapse-summary"><b>Enemies &amp; NPCs (${tracker.npcs.length})</b> <span class="small muted">— Add monsters or NPCs to initiative order (GM-only)</span></summary>
     <div class="gm-collapse-body">
       <div class="gm-npc-add-form">
         <input type="text" class="gm-npc-name-in" data-gm-npc="name" value="${esc(gmUi.npcDraft.name)}" placeholder="Enemy / NPC name (e.g. Chaos Cultist)">
-        <label class="gm-coin-field">Init <input type="number" class="num" min="0" max="200" step="1" data-gm-npc="init" value="${esc(gmUi.npcDraft.init)}"></label>
-        <label class="gm-coin-field">Wounds <input type="number" class="num" min="1" max="999" step="1" data-gm-npc="wounds" value="${esc(gmUi.npcDraft.wounds)}"></label>
-        <label class="gm-coin-field">TB <input type="number" class="num" min="0" max="50" step="1" data-gm-npc="tb" value="${esc(gmUi.npcDraft.tb)}"></label>
+        <label class="gm-coin-field">Init <input type="number" class="num" min="0" max="200" step="1" inputmode="numeric" pattern="[0-9]*" data-gm-npc="init" value="${esc(gmUi.npcDraft.init)}"></label>
+        <label class="gm-coin-field">Wounds <input type="number" class="num" min="1" max="999" step="1" inputmode="numeric" pattern="[0-9]*" data-gm-npc="wounds" value="${esc(gmUi.npcDraft.wounds)}"></label>
+        <label class="gm-coin-field">TB <input type="number" class="num" min="0" max="50" step="1" inputmode="numeric" pattern="[0-9]*" data-gm-npc="tb" value="${esc(gmUi.npcDraft.tb)}"></label>
         <input type="text" class="gm-npc-note-in" data-gm-npc="note" value="${esc(gmUi.npcDraft.note)}" placeholder="Notes / weapon (optional)">
         ${btn("gmNpcAdd", "+ Add NPC", "", "sm primary")}
         ${deadCount ? btn("gmNpcClearDead", `Clear Defeated (${deadCount})`, "", "sm") : ""}
@@ -4030,9 +4186,9 @@ function renderGmCombatTab(activeParty, topBar) {
       ${tracker.npcs.length ? `<div class="gm-combat-grid" style="margin-top:10px">${tracker.npcs.map((n) => renderGmNpcCard(n, activeTurn?.key === n.id)).join("")}</div>` : ""}
     </div>
   </details>`;
-  return `<h1>GM View — Combat</h1>${topBar}${initBar}${npcForm}
+  return `<h1>GM View — Combat</h1>${topBar}${stickyTurnBar}${initBar}${npcForm}
     <p class="small muted">Secret damage is stored in your GM-only collection — players cannot read it until you click <b>Reveal / Sync to Player</b>. Condition toggles sync directly to the player's sheet.</p>
-    ${activeParty.length ? `<div class="gm-combat-grid">${activeParty.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted">No player characters loaded yet. Click <b>↻ Sync Party</b> or add NPCs above.</p></div>`}`;
+    ${sortedParty.length ? `<div class="gm-combat-grid">${sortedParty.map(renderGmCombatCard).join("")}</div>` : `<div class="box"><p class="muted" style="margin:0">No player characters joined yet — you can prep Enemies &amp; NPCs above now, or share your campaign invite code in <b>Players &amp; Invite</b>.</p></div>`}`;
 }
 function renderGmCorruptionCard(p) {
   const { slotId, slot, secretKey, st, D } = p;
@@ -4073,14 +4229,15 @@ function renderGmCorruptionCard(p) {
     "corruption",
     slotId,
     `gm-combat-card gm-corr-card${secretOff !== 0 || overThresh ? " has-secret" : ""}`,
-    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
-        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
-        <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Threshold (TB+WPB): <b>${corrMax}</b></div>
-      </div></div>
-      <div class="gm-combat-badges">
+    {
+      portrait: renderPortraitThumb(st, "gm", { placeholder: true }),
+      titleHtml: `${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}`,
+      subHtml: `${esc(D.career ? D.career.name : "No career")} · Threshold (TB+WPB): <b>${corrMax}</b>`,
+      actionsHtml: `<div class="gm-combat-badges">
         ${overThresh ? `<span class="crit-pill"><b>Mutation Test!</b></span>` : ""}
         <span class="gm-tb-pill${secretOff !== 0 ? " is-secret" : ""}">Corr <b>${secretC}/${corrMax}</b>${secretOff !== 0 ? ` (${deltaTxt})` : ""}</span>
       </div>`,
+    },
     `<div class="gm-combat-hp">
       <div class="gm-hp-row">
         <span class="small"><b>Visible Corruption:</b> <span class="tabular-nums">${curC} / ${corrMax}</span></span>
@@ -4095,7 +4252,7 @@ function renderGmCorruptionCard(p) {
         ${btn("gmCorrQuick", "+1", `${slotId}|1`, "sm")}
         ${btn("gmCorrQuick", "+2", `${slotId}|2`, "sm")}
         ${btn("gmCorrQuick", "−1", `${slotId}|-1`, "sm")}
-        <input type="number" class="num" min="1" data-gm-corr-f="${esc(slotId)}|amt" value="${esc(inp.amt)}" placeholder="Amount">
+        <input type="number" class="num" min="1" max="999" step="1" inputmode="numeric" pattern="[0-9]*" data-gm-corr-f="${esc(slotId)}|amt" value="${esc(inp.amt)}" placeholder="Amount">
         ${btn("gmCorrApply", "+ Corr", `${slotId}|add`, "sm")}
         ${btn("gmCorrApply", "− Corr", `${slotId}|sub`, "sm")}
       </div>
@@ -4294,17 +4451,18 @@ function renderGmGearCard(p) {
     "gear",
     slotId,
     `gm-combat-card gm-gear-card${hasPending ? " has-secret" : ""}`,
-    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
-        <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
-        <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
-      </div></div>
-      <div class="gm-combat-badges">
+    {
+      portrait: renderPortraitThumb(st, "gm", { placeholder: true }),
+      titleHtml: `${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}`,
+      subHtml: esc(D.career ? D.career.name : "No career"),
+      actionsHtml: `<div class="gm-combat-badges">
         ${hasPendingRestore ? `<span class="tag gm-lock-pill req">⏳ Restore Req</span>` : ""}
         ${hasPending ? `<span class="gm-tb-pill is-secret">${esc(pendingSummary)} secret</span>` : ""}
         <span class="gm-tb-pill${secretCoinDelta !== 0 ? " is-secret" : ""}">Purse <b>${esc(secretCoinDelta !== 0 ? truePurseTxt : purseTxt)}</b></span>
         <span class="gm-tb-pill">Enc <b class="${encOver ? "warn" : ""}">${personTotal}/${D.enc}</b></span>
         <span class="gm-tb-pill"><b>${items.length}</b> items</span>
       </div>`,
+    },
     `<div class="trap-enc-wrap" style="margin:0">
       <div class="trap-enc-head small">
         <span><b>Enc on person:</b> <span class="${encOver ? "warn" : ""}">${personTotal} / ${D.enc}</span> <span class="muted">(Worn −1 Enc)</span></span>
@@ -4327,16 +4485,16 @@ function renderGmGearCard(p) {
     <div class="gm-gear-toolbar">
       <div class="gm-gear-add-bar">
         <input type="text" class="gm-gear-name-in" list="dl-gm-gear-catalog" data-gm-gear-f="${esc(slotId)}|name" value="${esc(inp.name)}" placeholder="Add secret item (catalog or custom)…">
-        <input type="number" class="num" min="0" data-gm-gear-f="${esc(slotId)}|enc" value="${esc(inp.enc)}" placeholder="Enc">
+        <input type="number" class="num" min="0" max="99" step="any" inputmode="decimal" data-gm-gear-f="${esc(slotId)}|enc" value="${esc(inp.enc)}" placeholder="Enc">
         <select data-gm-gear-f="${esc(slotId)}|loc" aria-label="Storage location">${storageLocs.map((l) => opt(l, l, activeLoc === l)).join("")}</select>
         <input type="text" class="gm-gear-note-in" data-gm-gear-f="${esc(slotId)}|note" value="${esc(inp.note)}" placeholder="Secret note (optional)…">
         ${btn("gmGearAddSecret", "+ Add Secret", slotId, "sm primary")}
       </div>
       <div class="gm-gear-coin-bar">
         <span class="small muted gm-coin-lbl">${ico("purse")} Coins:</span>
-        <label class="gm-coin-field"><span>GC</span><input type="number" step="1" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinGC" value="${esc(inp.coinGC)}" placeholder="0"></label>
-        <label class="gm-coin-field"><span>s</span><input type="number" step="1" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinSS" value="${esc(inp.coinSS)}" placeholder="0"></label>
-        <label class="gm-coin-field"><span>d</span><input type="number" step="1" class="num" min="0" data-gm-gear-f="${esc(slotId)}|coinDD" value="${esc(inp.coinDD)}" placeholder="0"></label>
+        <label class="gm-coin-field"><span>GC</span><input type="number" step="1" inputmode="numeric" pattern="[0-9]*" class="num" min="0" max="999999" data-gm-gear-f="${esc(slotId)}|coinGC" value="${esc(inp.coinGC)}" placeholder="0"></label>
+        <label class="gm-coin-field"><span>s</span><input type="number" step="1" inputmode="numeric" pattern="[0-9]*" class="num" min="0" max="999999" data-gm-gear-f="${esc(slotId)}|coinSS" value="${esc(inp.coinSS)}" placeholder="0"></label>
+        <label class="gm-coin-field"><span>d</span><input type="number" step="1" inputmode="numeric" pattern="[0-9]*" class="num" min="0" max="999999" data-gm-gear-f="${esc(slotId)}|coinDD" value="${esc(inp.coinDD)}" placeholder="0"></label>
         <input type="text" class="gm-gear-coin-note" data-gm-gear-f="${esc(slotId)}|coinNote" value="${esc(inp.coinNote)}" placeholder="Coin note (e.g. pickpocketed, bounty)…">
         <label class="chk small gm-debt-chk" title="Allow deducting more coins than the character currently holds"><input type="checkbox" data-gm-gear-f="${esc(slotId)}|allowDebt"${inp.allowDebt ? " checked" : ""}> Allow debt</label>
         <div class="gm-coin-btns">
@@ -4422,9 +4580,17 @@ function renderGmVaultsManager(party) {
       <p class="small muted">Private to <b>${esc(user?.email || user?.displayName || "your account")}</b>. Deleting a campaign never deletes players' own characters.</p>
       <div class="row">
         ${btn("gmOpenSwitcher", "⇄ Switch / Create Campaign", "", "sm")}
-        ${cmp ? btn("gmDeleteCampaign", "Delete Campaign", cmp.id, "sm") : ""}
-        ${btn("authSignOut", "Sign Out", "", "sm")}
       </div>
+      <details class="danger-zone">
+        <summary class="danger-zone-summary">⚠ Danger Zone (Delete Campaign &amp; Sign Out)</summary>
+        <div class="danger-zone-body">
+          <p class="small muted" style="margin:0 0 8px">Irreversible campaign removal or signing out of your GM session.</p>
+          <div class="row" style="gap:8px">
+            ${cmp ? btn("gmDeleteCampaign", "Delete Campaign", cmp.id, "sm danger-btn") : ""}
+            ${btn("authSignOut", "Sign Out", "", "sm danger-btn")}
+          </div>
+        </div>
+      </details>
     </div>`;
 }
 function viewGmApp() {
@@ -4533,6 +4699,7 @@ function viewGmApp() {
       <button type="button" class="chip-btn${gmUi.tab === "vaults" ? " active" : ""}" data-act="gmTab" data-arg="vaults">${ico("invite")} Players &amp; Invite (${party.length})${pendingJoins.length ? ` <span class="badge">${pendingJoins.length}</span>` : ""}</button>
     </div>
     <div class="gm-sync-row">
+      ${gmUi.tab === "overview" && !inspecting ? btn("gmOpenSwitcher", "← Campaigns", "", "sm gm-back-cmp-btn") : ""}
       ${hasCardGrid ? btn("gmToggleAllCards", allMin ? "▾ Expand All" : "▸ Minimize All", gmUi.tab, "sm") : ""}
       ${btn("gmSyncNow", "↻ Sync Party", "", "sm primary")}
     </div>
@@ -4551,6 +4718,9 @@ function viewGmApp() {
     return `<h1>GM View — Players &amp; Invite</h1>${topBar}${renderGmVaultsManager(party)}`;
   }
   if (!party.length) {
+    if (gmUi.tab === "combat") {
+      return renderGmCombatTab([], topBar);
+    }
     const emptyTitles = {
       overview: "GM View — Characters",
       party: "GM View — Party Overview",
@@ -4560,13 +4730,17 @@ function viewGmApp() {
       gear: "GM View — Gear &amp; Secret Items",
       vaults: "GM View — Players &amp; Invite",
     };
+    const emptyCopy = {
+      overview: "No player characters have joined yet — share the invite code so players can link their sheets here.",
+      party: "Party skill rankings and shared ambitions will appear here once players join with their characters.",
+      xp: "Award session XP and inspect every player's advancement audit log once characters join your campaign.",
+      corruption: "Track secret Corruption points, sources, and Mutations privately once players join the campaign.",
+      gear: "Inspect party gear, stage secret loot or pickpocketing, and split coins once characters join the campaign.",
+    };
     const heading = emptyTitles[gmUi.tab] || "GM View";
-    if (gmUi.tab === "vaults") {
-      return `<h1>${heading}</h1>${topBar}${renderGmInviteBanner()}${renderGmJoinRequestsSection(joinRequests)}${renderGmArchivesSection(archives, cmp, { collapsible: false })}`;
-    }
     return `<h1>${heading}</h1>${topBar}
       <div class="box gm-empty-state">
-        <p style="margin-top:0"><b>No characters yet</b> — share the campaign invite code with your players to start building the party.</p>
+        <p style="margin-top:0"><b>No characters yet</b> — ${emptyCopy[gmUi.tab] || "share the campaign invite code with your players to start building the party."}</p>
         <div class="row" style="gap:8px;margin-bottom:0">
           ${btn("gmTab", "Open Players & Invite →", "vaults", "primary")}
           ${btn("gmCopyInvite", "Copy Invite Code", "", "sm")}
@@ -4587,8 +4761,32 @@ function viewGmApp() {
   }
   if (gmUi.tab === "gear") {
     const catalogOpts = [...new Set(gearIndex().map((g) => g.name))].sort().map((n) => `<option value="${esc(n)}">`).join("");
+    const pl = gmUi.partyLoot || { gc: "", ss: "", dd: "", note: "", splitEqually: true };
+    const totalPendingPartyGear = activeParty.reduce((sum, p) => {
+      const r = getGmGearRecord(p.secretKey);
+      return sum + r.adds.length + r.removals.length + r.coins.length;
+    }, 0);
+    const partyLootBar = activeParty.length ? `<details class="box gm-collapse-box gm-party-loot-bar" data-gm-card="box:party-loot"${!gmUi.collapsedCards["box:party-loot"] ? " open" : ""}>
+      <summary class="gm-collapse-summary"><span class="gm-xp-award-head"><b>${ico("purse")} Award Party Coins / Split Loot</b> <span class="small muted">Stage coins for all ${activeParty.length} character${activeParty.length === 1 ? "" : "s"} &amp; reveal in one tap.</span></span></summary>
+      <div class="gm-collapse-body gm-party-loot-form">
+        <div class="gm-gear-coin-bar" style="border-top:0;padding-top:0">
+          <label class="gm-coin-field"><span>GC</span><input type="number" step="1" inputmode="numeric" pattern="[0-9]*" class="num" min="0" max="999999" data-gm-loot="gc" value="${esc(pl.gc)}" placeholder="0"></label>
+          <label class="gm-coin-field"><span>s</span><input type="number" step="1" inputmode="numeric" pattern="[0-9]*" class="num" min="0" max="999999" data-gm-loot="ss" value="${esc(pl.ss)}" placeholder="0"></label>
+          <label class="gm-coin-field"><span>d</span><input type="number" step="1" inputmode="numeric" pattern="[0-9]*" class="num" min="0" max="999999" data-gm-loot="dd" value="${esc(pl.dd)}" placeholder="0"></label>
+          <input type="text" class="gm-gear-coin-note" data-gm-loot="note" value="${esc(pl.note)}" placeholder="Loot / reward note (e.g. Bandit chest)…">
+        </div>
+        <div class="gm-party-loot-actions">
+          <label class="chk small" style="margin:0"><input type="checkbox" data-gm-loot="splitEqually"${pl.splitEqually !== false ? " checked" : ""}> Split equally across ${activeParty.length} PC${activeParty.length === 1 ? "" : "s"}</label>
+          <div class="row" style="gap:6px">
+            ${btn("gmGearStagePartyCoins", "+ Stage for Party", "", "sm")}
+            ${btn("gmGearRevealAll", totalPendingPartyGear ? `Reveal All Pending (${totalPendingPartyGear})` : "Reveal All Pending", "", "sm primary", !totalPendingPartyGear)}
+          </div>
+        </div>
+      </div>
+    </details>` : "";
     return `<h1>GM View — Gear &amp; Secret Items</h1>${topBar}
       <datalist id="dl-gm-gear-catalog">${catalogOpts}</datalist>
+      ${partyLootBar}
       <p class="small muted">Inspect every character's Worn, Carried, and stowed items. Secretly add or remove items (e.g. pickpocketing, planted clues, hidden loot) — players cannot see changes until you click <b>Reveal / Sync to Player</b>.</p>
       ${activeParty.length ? `<div class="gm-gear-stack">${activeParty.map(renderGmGearCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from joined players yet. Click <b>↻ Sync Party</b>.</p></div>`}`;
   }
@@ -4598,9 +4796,9 @@ function viewGmApp() {
     const xpAwardOpen = !gmUi.collapsedCards["box:xp-award"];
     const xpAwardBar = activeParty.length ? `<details class="box gm-xp-award-bar gm-collapse-box" data-gm-card="box:xp-award"${xpAwardOpen ? " open" : ""}>
       <summary class="gm-collapse-summary"><span class="gm-xp-award-head"><b>Award Experience Points (XP)</b> <span class="small muted">Immediately pushes to each player's account &amp; audit log.</span></span></summary>
-      <div class="row gm-collapse-body">
-        <label>Recipient <select data-gm="xpTarget">${targetOpts}</select></label>
-        <label>XP <input type="number" class="num" min="1" step="5" data-gm="xpAmount" value="${esc(gmUi.xpAmount)}"></label>
+      <div class="row gm-collapse-body gm-xp-award-fields">
+        <label class="gm-xp-recip-lbl">Recipient <select data-gm="xpTarget">${targetOpts}</select></label>
+        <label class="gm-xp-amt-lbl">XP <input type="number" class="num" min="1" max="100000" step="5" inputmode="numeric" pattern="[0-9]*" data-gm="xpAmount" value="${esc(gmUi.xpAmount)}"></label>
         <label class="grow">Reason / Note <input type="text" data-gm="xpNote" value="${esc(gmUi.xpNote)}" placeholder="e.g. Session 4 — Jungle Ambush"></label>
         ${btn("gmAwardXp", "+ Award XP", "", "primary")}
       </div>
@@ -5043,14 +5241,24 @@ function renderGlobalLookup() {
       ${matched.length > LOOKUP_LIMIT ? `<p class="small muted lookup-cap-note">Showing first ${LOOKUP_LIMIT} of ${matched.length} matches — add another keyword to narrow.</p>` : ""}
     </div>`;
   }
-  return `<div class="global-lookup-wrap">
+  const triggerBar = `<div class="global-lookup-wrap">
     <div class="global-lookup-bar">
-      <input type="search" class="lookup-input" data-lookup="q" value="${esc(q)}" placeholder="Search skills &amp; talents…" aria-label="Search skills and talents">
+      <input type="search" class="lookup-input" data-lookup="q" data-lookup-trigger="1" value="${esc(q)}" placeholder="Search skills &amp; talents…" aria-label="Search skills and talents">
       <button type="button" class="btn sm" data-act="lookupToggle">${active ? "Hide" : "Browse"}</button>
       ${q || lookupFilter.open ? `<button type="button" class="btn sm" data-act="lookupClear">Clear</button>` : ""}
     </div>
-    ${body}
   </div>`;
+  const overlaySheet = active ? `<div class="lookup-modal-backdrop" data-backdrop-close="lookup" role="dialog" aria-modal="true" aria-label="Search Skills and Talents">
+    <div class="lookup-modal-sheet">
+      <div class="global-lookup-bar lookup-modal-bar">
+        <input type="search" class="lookup-input" data-lookup="q" value="${esc(q)}" placeholder="Search skills &amp; talents…" aria-label="Search skills and talents">
+        ${q ? `<button type="button" class="btn sm" data-act="lookupClearInput">Clear</button>` : ""}
+        <button type="button" class="btn sm primary" data-act="lookupClose" aria-label="Close search">Close ×</button>
+      </div>
+      ${body}
+    </div>
+  </div>` : "";
+  return `${triggerBar}${overlaySheet}`;
 }
 function renderGlobalLookupIntoDom() {
   const el = document.getElementById("globalLookup");
@@ -5058,6 +5266,7 @@ function renderGlobalLookupIntoDom() {
   const active = !!(lookupFilter.open || (lookupFilter.q || "").trim().length > 0);
   document.body?.setAttribute?.("data-lookup-open", active ? "1" : "0");
   renderMobileBottomNavIntoDom();
+  syncOverlayHistory();
 }
 function syncHeaderHeightVar() {
   if (typeof document === "undefined" || !document.documentElement?.style) return;
@@ -5311,7 +5520,23 @@ function syncHashFromState({ push = false } = {}) {
   const href = String(window.location.href || "");
   if (/[?#&](code|id_token|oauth_error|error)=/.test(href)) return;
   const nextHash = currentRouteHash();
-  if (!nextHash || window.location.hash === nextHash) return;
+  if (!nextHash) return;
+  // If navigating while sitting on a synthetic overlay history entry, replace that entry with the new route
+  const onOverlayState = !!(window.history?.state && window.history.state.__overlay);
+  if (push && onOverlayState) {
+    const openNow = OVERLAY_ORDER.filter(isOverlayCurrentlyOpen);
+    overlayStack = overlayStack.filter((id) => openNow.includes(id));
+    try {
+      if (typeof window.history.replaceState === "function") {
+        window.history.replaceState(null, "", nextHash);
+      } else {
+        window.location.hash = nextHash;
+      }
+    } catch { /* ignore */ }
+    return;
+  }
+  if (!push && overlayStack.length > 0) return;
+  if (window.location.hash === nextHash) return;
   try {
     if (push && window.history && typeof window.history.pushState === "function") {
       window.history.pushState(null, "", nextHash);
@@ -5412,6 +5637,7 @@ function render() {
     updateGmPolling();
     syncHeaderHeightVar();
     syncHashFromState({ push: false });
+    syncOverlayHistory();
     return;
   }
   if (appRole === "dev") {
@@ -5429,6 +5655,7 @@ function render() {
     updateGmPolling();
     syncHeaderHeightVar();
     syncHashFromState({ push: false });
+    syncOverlayHistory();
     return;
   }
   if (appRole === "gm") {
@@ -5439,7 +5666,7 @@ function render() {
     document.body?.setAttribute?.("data-role", inDashboard ? "gm" : "gm-lock");
     document.body?.setAttribute?.("data-nav-mode", "hidden");
     if (brand) {
-      brand.innerHTML = inDashboard ? `GM <small>${esc(activeCmp.name)}</small>` : `GM <small>Campaigns</small>`;
+      brand.innerHTML = inDashboard ? `GM <span class="brand-cmp">· ${esc(activeCmp.name)}</span>` : `GM <small>Campaigns</small>`;
       brand.setAttribute("title", inDashboard ? `GM — ${activeCmp.name}` : "GM Campaigns");
     }
     document.getElementById("nav").innerHTML = "";
@@ -5456,6 +5683,7 @@ function render() {
     updateGmPolling();
     syncHeaderHeightVar();
     syncHashFromState({ push: false });
+    syncOverlayHistory();
     return;
   }
   document.body?.setAttribute?.("data-role", "player");
@@ -5463,7 +5691,9 @@ function render() {
   try {
     if (!step || !VIEWS[step]) step = defaultStepForCharacter(S);
     const inCreationStep = CREATION_STEPS.has(step) || step === "magic";
-    document.body?.setAttribute?.("data-nav-mode", (inCreationStep || navShowCompleted || !isPastCreation(S)) ? "show" : "compact");
+    document.body?.setAttribute?.("data-step", step);
+    document.body?.setAttribute?.("data-setup-pager", inCreationStep ? "1" : "0");
+    document.body?.setAttribute?.("data-nav-mode", (inCreationStep || (navShowCompleted && step !== "sheet") || !isPastCreation(S)) ? "show" : "compact");
     if (brand) {
       brand.innerHTML = S.name
         ? `${esc(S.name)}${S.career ? ` <small>${esc(S.career)}</small>` : ""}`
@@ -5513,9 +5743,16 @@ function render() {
       }
     }
     const mainEl = document.getElementById("main");
+    const setupOrder = STEPS.filter(([k]) => CREATION_STEPS.has(k) || (k === "magic" && !isHidden("magic")));
+    const setupStepNum = inCreationStep ? (setupOrder.findIndex(([k]) => k === step) + 1) : 0;
+    const pagerBack = idx > 0 ? btn("go", "← Back", visibleSteps[idx - 1][0]) : (inCreationStep ? `<span class="pager-spacer"></span>` : "");
+    const pagerMid = inCreationStep && setupStepNum > 0
+      ? `<span class="pager-step-ind small muted">Step ${setupStepNum} of ${setupOrder.length}</span>`
+      : "";
+    const pagerNext = idx >= 0 && idx < visibleSteps.length - 1 ? btn("nextStep", "Next →", visibleSteps[idx + 1][0], "primary") : (inCreationStep ? `<span class="pager-spacer"></span>` : "");
     mainEl.innerHTML = bodyHtml
       + (stepIssues.length ? `<div class="box issues">${stepIssues.map((i) => `<p class="warn">• ${esc(i)}</p>`).join("")}</div>` : "")
-      + `<div class="pager no-print">${idx > 0 ? btn("go", "← Back", visibleSteps[idx - 1][0]) : ""}${idx >= 0 && idx < visibleSteps.length - 1 ? btn("nextStep", "Next →", visibleSteps[idx + 1][0], "primary") : ""}</div>`;
+      + `<div class="pager no-print${inCreationStep ? " is-setup-pager" : ""}">${pagerBack}${pagerMid}${pagerNext}</div>`;
     if (mainEl && typeof mainEl.querySelectorAll === "function") {
       mainEl.querySelectorAll('[data-setup-locked="1"] button, [data-setup-locked="1"] input, [data-setup-locked="1"] select, [data-setup-locked="1"] textarea').forEach((n) => {
         n.disabled = true;
@@ -5525,6 +5762,7 @@ function render() {
     updateGmPolling();
     syncHeaderHeightVar();
     syncHashFromState({ push: false });
+    syncOverlayHistory();
     save();
   } finally {
     renderIssuesCache = null;
@@ -5614,6 +5852,7 @@ const ACTIONS = {
       S.species = id;
       S.speciesMode = "first";
     }
+    setUiSectionOpen("species.list", false);
   },
   chooseSpecies: (id) => {
     if (S.species !== id) {
@@ -5622,6 +5861,7 @@ const ACTIONS = {
       S.species = id;
       S.speciesMode = "choose";
     }
+    setUiSectionOpen("species.list", false);
   },
   randomName: () => { const sp = SPECIES[S.species]; S.name = `${pick(sp.forenames)} ${pick(sp.surnames)}`; },
   rollAge: () => { const sp = SPECIES[S.species]; S.appearance.age = String(sp.age[0] + rollDice(sp.age[1], 10)); },
@@ -5724,7 +5964,19 @@ const ACTIONS = {
     if (i >= 0) S.l2Trappings.splice(i, 1); else S.l2Trappings.push(t);
     S.ticks = S.l2Trappings.length;
   },
-  rollChars: () => { S.manualChars = false; S.rollsA = CHARS.map(() => rollDice(2, 10)); S.charMethod = "A"; S.charBonus = {}; charAssignUi = { pickIdx: null, swapCh: null }; },
+  rollChars: () => { S.manualChars = false; S.rollsA = CHARS.map(() => rollDice(2, 10)); prevAutoRollsA = S.rollsA.slice(); S.charMethod = "A"; S.charBonus = {}; charAssignUi = { pickIdx: null, swapCh: null }; },
+  rollRemainingChars: (poolKey) => {
+    const key = poolKey === "rollsC" ? "rollsC" : "rollsA";
+    if (!Array.isArray(S[key])) S[key] = CHARS.map(() => null);
+    S[key] = S[key].map((v) => (v == null || v === "" ? rollDice(2, 10) : v));
+    if (key === "rollsA") prevAutoRollsA = S.rollsA.slice();
+    if (!S.charMethod) S.charMethod = key === "rollsC" ? "C" : "A";
+  },
+  restorePrevRollsA: () => {
+    if (!Array.isArray(prevAutoRollsA) || prevAutoRollsA.length !== CHARS.length) return;
+    S.rollsA = prevAutoRollsA.slice();
+    if (!S.charMethod) S.charMethod = "A";
+  },
   confirmManualChars: () => {
     S.rollsA = S.rollsA || CHARS.map(() => null);
     if (!manualCharRollsValid({ ...S, charMethod: "A" })) {
@@ -5808,11 +6060,16 @@ const ACTIONS = {
     if (idx >= 0) S.speciesSkills.splice(idx, 1);
     else if (S.speciesSkills.length < 5) S.speciesSkills.push({ opt: o, name: parseChoice(o).fixed || null });
     clampCareerAdv();
+    if (S.speciesSkills.length >= 5 && S.speciesSkills.every((s) => s.name && isResolved(s.name))) {
+      setUiSectionOpen("skills.species", false);
+    }
   },
   careerAdv: (arg) => {
     const [n, d] = arg.split("|");
     const v = (S.careerAdv[n] || 0) + +d;
     if (v <= 0) delete S.careerAdv[n]; else S.careerAdv[n] = v;
+    const totalUsed = Object.values(S.careerAdv).reduce((a, b) => a + b, 0);
+    if (totalUsed >= 8) setUiSectionOpen("skills.career", false);
   },
   setCareerAdv: (arg) => {
     const [n, pipStr] = arg.split("|");
@@ -5821,6 +6078,22 @@ const ACTIONS = {
     const cur = S.careerAdv[n] || 0;
     const next = cur === pip ? pip - 1 : pip;
     if (next <= 0) delete S.careerAdv[n]; else S.careerAdv[n] = next;
+    const totalUsed = Object.values(S.careerAdv).reduce((a, b) => a + b, 0);
+    if (totalUsed >= 8) setUiSectionOpen("skills.career", false);
+  },
+  quickAppendNote: () => {
+    const stamp = fmtShortTime(Date.now()) || "Note";
+    const prefix = (S.characterNotes || "").trim() ? `${S.characterNotes.replace(/\s+$/, "")}\n` : "";
+    S.characterNotes = `${prefix}• [${stamp}] `;
+    save();
+    setTimeout(() => {
+      const sel = isMobile() ? ".sheet-mobile .sheet-notes-ta" : ".sheet .sheet-notes-ta";
+      const ta = document.querySelector(sel) || document.querySelector(".sheet-notes-ta");
+      if (ta && typeof ta.focus === "function") {
+        ta.focus();
+        if (typeof ta.setSelectionRange === "function") ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    }, 30);
   },
   adjWounds: (arg) => {
     const maxW = derive(S).wounds || 0;
@@ -6443,8 +6716,47 @@ const ACTIONS = {
   sharedRetry: () => { loadSharedCharacterFromUrl(); },
   lookupType: (t) => { lookupFilter.type = t; lookupFilter.open = true; },
   lookupOwned: () => { lookupFilter.ownedOnly = !lookupFilter.ownedOnly; lookupFilter.open = true; },
-  lookupToggle: () => { lookupFilter.open = !lookupFilter.open; if (!lookupFilter.open) lookupFilter.q = ""; },
+  lookupToggle: () => {
+    lookupFilter.open = !lookupFilter.open;
+    if (!lookupFilter.open) lookupFilter.q = "";
+    else {
+      setTimeout(() => {
+        const n = document.querySelector(`.lookup-modal-sheet [data-lookup="q"]`);
+        if (n && n.focus) n.focus();
+      }, 30);
+    }
+  },
+  lookupClose: () => { lookupFilter.open = false; lookupFilter.q = ""; },
+  lookupClearInput: () => {
+    lookupFilter.q = "";
+    lookupFilter.open = true;
+    setTimeout(() => {
+      const n = document.querySelector(`.lookup-modal-sheet [data-lookup="q"]`);
+      if (n && n.focus) n.focus();
+    }, 20);
+  },
   lookupClear: () => { lookupFilter = { q: "", type: "all", ownedOnly: false, open: false }; },
+  pickContinue: () => {
+    ACTIONS.setRole("player");
+  },
+  pickNewChar: () => {
+    appRole = "player";
+    saveAppRole("player");
+    const list = rosterEntries();
+    const hasStarted = !!(S && (S.name || S.species || S.career));
+    if (hasStarted && list.length < MAX_CHARS_PER_ACCOUNT) {
+      const created = rosterCreateNew();
+      S = created.state;
+      undoStack.length = 0;
+    } else if (!hasStarted) {
+      S = newState();
+      undoStack.length = 0;
+    }
+    step = "species";
+    safeSessionSet(STEP_KEY, step);
+    syncHashFromState({ push: true });
+    window.scrollTo(0, 0);
+  },
   sheetTab: (t) => {
     sheetUi.mobileTab = ["combat", "skills", "talents", "gear", "story", "all"].includes(t) ? t : "combat";
   },
@@ -6467,9 +6779,8 @@ const ACTIONS = {
     if (!lookupFilter.open) {
       lookupFilter.q = "";
     } else {
-      window.scrollTo(0, 0);
       setTimeout(() => {
-        const n = document.querySelector(`[data-lookup="q"]`);
+        const n = document.querySelector(`.lookup-modal-sheet [data-lookup="q"]`) || document.querySelector(`[data-lookup="q"]`);
         if (n && n.focus) n.focus();
       }, 40);
     }
@@ -7145,6 +7456,45 @@ const ACTIONS = {
   gmCloseMore: () => {
     gmUi.moreOpen = false;
   },
+  gmToggleCombatSort: () => {
+    gmUi.combatSortByInit = gmUi.combatSortByInit === false;
+  },
+  gmGearStagePartyCoins: () => {
+    const active = gmPartyRows().filter((p) => p.st && p.D && p.secretKey);
+    if (!active.length) { showToast("No active characters to award coins to.", "error"); return; }
+    const pl = gmUi.partyLoot || { gc: "", ss: "", dd: "", note: "", splitEqually: true };
+    const parsed = parseCoinsInput(pl.gc, pl.ss, pl.dd);
+    if (!parsed.ok) { showToast(parsed.error, "error"); return; }
+    const totalPennies = parsed.pennies;
+    const note = String(pl.note || "").trim().slice(0, 160) || (pl.splitEqually !== false ? "Party loot split" : "Party coin reward");
+    const split = pl.splitEqually !== false;
+    const n = active.length;
+    const baseShare = split ? Math.floor(totalPennies / n) : totalPennies;
+    const rem = split ? (totalPennies % n) : 0;
+    if (split && baseShare === 0 && rem === 0) { showToast("Enter at least 1 penny to split.", "error"); return; }
+    let stagedCount = 0;
+    active.forEach((p, idx) => {
+      const share = baseShare + (idx < rem ? 1 : 0);
+      if (share <= 0) return;
+      updateGmGearRecord(p.secretKey, (rec) => {
+        rec.coins.push({ deltaPennies: share, note, ts: Date.now() });
+      });
+      stagedCount += 1;
+    });
+    gmUi.partyLoot = Object.assign({}, pl, { gc: "", ss: "", dd: "", note: "" });
+    showToast(split
+      ? `Staged ${fmtMoney(totalPennies)} split across ${stagedCount} PC${stagedCount === 1 ? "" : "s"} (click Reveal All Pending to sync).`
+      : `Staged ${fmtMoney(totalPennies)} each for ${stagedCount} PC${stagedCount === 1 ? "" : "s"} (click Reveal All Pending to sync).`, "ok");
+  },
+  gmGearRevealAll: () => {
+    const active = gmPartyRows().filter((p) => {
+      if (!p.st || !p.D || !p.secretKey) return false;
+      const r = getGmGearRecord(p.secretKey);
+      return (r.adds.length + r.removals.length + r.coins.length) > 0;
+    });
+    if (!active.length) return;
+    active.forEach((p) => { ACTIONS.gmRevealGear(p.slotId); });
+  },
   gmCombatTurn: (dirStr) => {
     const dir = parseInt(dirStr, 10) || 1;
     const total = gmCombatTurnOrder().length;
@@ -7245,6 +7595,10 @@ const ACTIONS = {
       showToast(`Failed to update condition: ${err.message || err}`, "error");
       render();
     });
+  },
+  gmToggleCard: (key) => {
+    if (!key) return;
+    gmUi.collapsedCards[key] = !gmUi.collapsedCards[key];
   },
   gmToggleAllCards: (tab) => {
     const active = gmPartyRows().filter((p) => p.st && p.D);
@@ -8240,10 +8594,7 @@ function setMenuOpen(open) {
 document.addEventListener("click", (ev) => {
   const backdropKind = ev.target?.dataset?.backdropClose;
   if (backdropKind) {
-    if (backdropKind === "vault") syncState.drawerOpen = false;
-    else if (backdropKind === "portrait") portraitModal.open = false;
-    else if (backdropKind === "notif") notifUi.open = false;
-    else if (backdropKind === "party") partyUi.open = false;
+    closeOverlayById(backdropKind);
     render();
     return;
   }
@@ -8334,12 +8685,19 @@ function applyBind(el) {
   if (v === "") v = el.tagName === "SELECT" ? null : "";
   if (bind === "manualChars") {
     if (v) {
+      if (Array.isArray(S.rollsA) && S.rollsA.every((r) => r != null && r !== "")) {
+        prevAutoRollsA = S.rollsA.slice();
+      }
       if (!S.rollsA) S.rollsA = CHARS.map(() => null);
       if (!S.charMethod) { S.charMethod = "A"; S.charBonus = {}; }
     } else if (!S.rollsA?.some((r) => r != null && r !== "")) {
-      S.rollsA = null;
-      S.charMethod = null;
-      S.charBonus = {};
+      if (Array.isArray(prevAutoRollsA) && prevAutoRollsA.every((r) => r != null)) {
+        S.rollsA = prevAutoRollsA.slice();
+      } else {
+        S.rollsA = null;
+        S.charMethod = null;
+        S.charBonus = {};
+      }
     }
   }
   if (bind === "careerTalent" || /^randomTalents\.\d+\.name$/.test(bind)) {
@@ -8447,6 +8805,12 @@ document.addEventListener("input", (ev) => {
     gmUi.corrInputs[slotId] = Object.assign({ amt: "", note: "", mutType: "Physical", mutName: "", mutEffect: "" }, gmUi.corrInputs[slotId], { [field]: el.value });
     return;
   }
+  if (el.dataset.gmLoot) {
+    const f = el.dataset.gmLoot;
+    const val = el.type === "checkbox" ? !!el.checked : el.value;
+    gmUi.partyLoot = Object.assign({ gc: "", ss: "", dd: "", note: "", splitEqually: true }, gmUi.partyLoot, { [f]: val });
+    return;
+  }
   if (el.dataset.gmGearF) {
     const [slotId, field] = el.dataset.gmGearF.split("|");
     const val = el.type === "checkbox" ? !!el.checked : el.value;
@@ -8494,7 +8858,7 @@ document.addEventListener("input", (ev) => {
     if (el.value.trim()) lookupFilter.open = true;
     const pos = el.selectionStart;
     renderGlobalLookupIntoDom();
-    const n = document.querySelector(`[data-lookup="q"]`);
+    const n = document.querySelector(`.lookup-modal-sheet [data-lookup="q"]`) || document.querySelector(`[data-lookup="q"]`);
     if (n && n.focus) { n.focus(); if (n.setSelectionRange) n.setSelectionRange(pos, pos); }
     return;
   }
@@ -8543,6 +8907,12 @@ document.addEventListener("change", (ev) => {
     gmUi.corrInputs[slotId] = Object.assign({ amt: "", note: "", mutType: "Physical", mutName: "", mutEffect: "" }, gmUi.corrInputs[slotId], { [field]: el.value });
     return;
   }
+  if (el.dataset.gmLoot) {
+    const f = el.dataset.gmLoot;
+    const val = el.type === "checkbox" ? !!el.checked : el.value;
+    gmUi.partyLoot = Object.assign({ gc: "", ss: "", dd: "", note: "", splitEqually: true }, gmUi.partyLoot, { [f]: val });
+    return;
+  }
   if (el.dataset.gmGearF) {
     const [slotId, field] = el.dataset.gmGearF.split("|");
     const val = el.type === "checkbox" ? !!el.checked : el.value;
@@ -8575,7 +8945,8 @@ document.addEventListener("keydown", (ev) => {
     else if (pendingImport) { pendingImport = null; closed = true; }
     else if (gmUi.moreOpen) { gmUi.moreOpen = false; closed = true; }
     else if (syncState.drawerOpen) { syncState.drawerOpen = false; closed = true; }
-    else if (lookupFilter.open) { lookupFilter.open = false; closed = true; }
+    else if (lookupFilter.open) { lookupFilter.open = false; lookupFilter.q = ""; closed = true; }
+    else if (gmUi.inspectSlotId || gmUi.inspectArchiveCharId) { gmUi.inspectSlotId = null; gmUi.inspectArchiveCharId = null; closed = true; }
     else if (document.querySelector("header .actions.open")) { setMenuOpen(false); closed = true; }
     if (closed) { ev.preventDefault(); render(); }
     return;
@@ -8585,6 +8956,18 @@ document.addEventListener("keydown", (ev) => {
     if (ACTIONS[act]) { ACTIONS[act](); render(); }
   }
 });
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("focusin", (ev) => {
+    const el = ev.target;
+    if (!el || !isMobile()) return;
+    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+    if (el.type === "checkbox" || el.type === "radio") return;
+    if (!el.closest("main")) return;
+    setTimeout(() => {
+      try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* ignore */ }
+    }, 120);
+  });
+}
 document.getElementById("fileIn").addEventListener("change", (ev) => {
   const f = ev.target.files[0];
   if (!f) return;
@@ -8618,7 +9001,36 @@ if (sharedView.shareId) {
   render();
 }
 if (typeof window !== "undefined" && window.addEventListener) {
+  const onPopState = () => {
+    if (suppressOverlayPop > 0) {
+      suppressOverlayPop -= 1;
+      return;
+    }
+    if (overlayStack.length > 0) {
+      const topId = overlayStack.pop();
+      if (topId && isOverlayCurrentlyOpen(topId)) {
+        closeOverlayById(topId);
+        suppressHashPush = true;
+        try { render(); } finally { suppressHashPush = false; }
+        return;
+      }
+    }
+    const openNow = OVERLAY_ORDER.filter(isOverlayCurrentlyOpen);
+    if (openNow.length > 0) {
+      closeOverlayById(openNow[openNow.length - 1]);
+      suppressHashPush = true;
+      try { render(); } finally { suppressHashPush = false; }
+      return;
+    }
+    suppressHashPush = true;
+    try {
+      if (applyRouteFromHash(window.location.hash)) render();
+    } finally {
+      suppressHashPush = false;
+    }
+  };
   const onHashNav = () => {
+    if (suppressOverlayPop > 0 || overlayStack.length > 0) return;
     suppressHashPush = true;
     try {
       if (applyRouteFromHash(window.location.hash)) render();
@@ -8627,7 +9039,7 @@ if (typeof window !== "undefined" && window.addEventListener) {
     }
   };
   window.addEventListener("hashchange", onHashNav);
-  window.addEventListener("popstate", onHashNav);
+  window.addEventListener("popstate", onPopState);
   window.addEventListener("resize", () => syncHeaderHeightVar());
   window.addEventListener("error", (ev) => {
     if (typeof reportAppError !== "function") return;
@@ -8754,3 +9166,11 @@ authHandleOAuthCallbackOnBoot().then((res) => {
   showToast(authUi.error, "error");
   render();
 });
+if (typeof window !== "undefined" && typeof navigator !== "undefined"
+  && navigator.serviceWorker && typeof navigator.serviceWorker.register === "function"
+  && !window.AndroidBridge
+  && /^https?:$/.test(String(window.location?.protocol || ""))) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+  });
+}

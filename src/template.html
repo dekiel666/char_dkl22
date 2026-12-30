@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1512" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161310" media="(prefers-color-scheme: dark)">
+<!--__PWA_HEAD__-->
 <title>Character Creator</title>
 <style>/*__CSS__*/</style>
 </head>
@@ -18,14 +21,17 @@
     <button type="button" id="feedbackBtn" class="btn feedback-hdr-btn" data-act="openFeedback" title="Report a Bug or Suggest an Idea" aria-label="Feedback"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/><circle cx="12" cy="13" r="1.6" fill="currentColor" stroke="none"/></svg><span class="fb-hdr-lbl"> Feedback</span></button>
     <button type="button" id="wakeToggleBtn" class="btn wake-btn" data-act="toggleKeepAwake" title="Keep Screen Awake" aria-label="Keep Screen Awake" aria-pressed="false"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
     <button type="button" id="themeToggleBtn" class="btn theme-btn" data-act="toggleTheme" title="Toggle Dark Mode" aria-label="Toggle Dark Mode"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
-    <button type="button" id="switchRoleBtn" class="btn role-btn not-pick" data-act="switchRole" title="Switch Player / GM Role">⇄<span class="role-hdr-lbl"> Role</span></button>
-    <button class="btn menu-toggle player-only" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">⋯</button>
+    <button type="button" id="switchRoleBtn" class="btn role-btn not-pick" data-act="switchRole" title="Switch Player / GM Role" aria-label="Switch role">⇄<span class="role-hdr-lbl"> Role</span></button>
+    <button type="button" class="btn menu-toggle not-pick" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">⋯</button>
   </div>
-  <div class="actions player-only">
-    <button class="btn" data-act="newChar">New</button>
-    <button class="btn" data-act="saveJson">Save JSON</button>
-    <button class="btn" data-act="loadJson">Load JSON</button>
-    <button class="btn" data-act="print">Print sheet</button>
+  <div class="actions not-pick">
+    <button type="button" class="btn player-only" data-act="newChar">New</button>
+    <button type="button" class="btn player-only" data-act="saveJson">Save JSON</button>
+    <button type="button" class="btn player-only" data-act="loadJson">Load JSON</button>
+    <button type="button" class="btn player-only" data-act="print">Print sheet</button>
+    <button type="button" class="btn mobile-util-item" id="menuWakeBtn" data-act="toggleKeepAwake">Keep Screen Awake</button>
+    <button type="button" class="btn mobile-util-item" id="menuThemeBtn" data-act="toggleTheme">Light / Dark Mode</button>
+    <button type="button" class="btn mobile-util-item" data-act="openFeedback">Feedback / Bug Report</button>
   </div>
 </header>
 <input type="file" id="fileIn" class="sr-file-in" accept=".json,application/json">
