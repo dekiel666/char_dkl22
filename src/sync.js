@@ -4006,7 +4006,32 @@ async function gmSyncAllVaults() {
     ]);
     const party = await fetchCampaignMembersWithChars(latestCmp, { prevParty: latestCmp.party, existingArchives: archivesInitial });
     const archives = party._autoArchivedAny ? await fetchCampaignArchives(latestCmp.id) : archivesInitial;
-    const prevSnap = JSON.stringify([latestCmp.party || [], latestCmp.joinRequests || [], latestCmp.archives || []]);
+    const stripVolatileSyncTs = (list) => (Array.isArray(list) ? list : []).map((s) => {
+      if (!s || typeof s !== "object") return s;
+      const copy = Object.assign({}, s);
+      delete copy.lastSync;
+      return copy;
+    });
+    const prevSnap = JSON.stringify([
+      stripVolatileSyncTs(latestCmp.party),
+      latestCmp.joinRequests || [],
+      latestCmp.archives || [],
+      latestCmp.secrets || {},
+      latestCmp.hiddenTalents || {},
+      latestCmp.corruptionData || {},
+      latestCmp.gearData || {},
+      latestCmp.combatTracker || null,
+    ]);
+    const nextSnap = JSON.stringify([
+      stripVolatileSyncTs(party),
+      joinRequests,
+      archives,
+      sec.secrets || {},
+      sec.hiddenTalents || {},
+      sec.corruptionData || {},
+      sec.gearData || {},
+      sec.combatTracker || null,
+    ]);
     updateActiveGmCampaign((c) => {
       c.party = party;
       c.joinRequests = joinRequests;
@@ -4020,7 +4045,7 @@ async function gmSyncAllVaults() {
     gmHubState.status = "synced";
     gmHubState.lastSync = Date.now();
     gmHubState.error = "";
-    return prevSnap !== JSON.stringify([party, joinRequests, archives]);
+    return prevSnap !== nextSnap;
   } catch (err) {
     gmHubState.status = navigator.onLine === false ? "offline" : "error";
     gmHubState.error = err.message || String(err);

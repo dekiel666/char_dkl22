@@ -219,6 +219,7 @@ let gmUi = {
   editXp: null,
   xpBusy: false,
   collapsedCards: {},
+  openBoxes: {},
   gmRestoreExclude: {},
   gmCardRestoreSel: {},
   moreOpen: false,
@@ -3607,6 +3608,11 @@ function renderGmInspectArchiveSheet(arc, cmp) {
     ${fullSheetHtml}
   </div>`;
 }
+function gmBoxOpenAttr(key, defaultOpen = false) {
+  const map = gmUi.openBoxes || (gmUi.openBoxes = {});
+  const isOpen = Object.prototype.hasOwnProperty.call(map, key) ? !!map[key] : !!defaultOpen;
+  return ` data-gm-box="${esc(key)}"${isOpen ? " open" : ""}`;
+}
 function renderGmArchivesSection(archives, cmp, { collapsible = false } = {}) {
   if (!archives || !archives.length) return "";
   const restorableCount = archives.filter((a) => gmArchiveMeta(a, cmp).canRestore).length;
@@ -3634,7 +3640,7 @@ function renderGmArchivesSection(archives, cmp, { collapsible = false } = {}) {
     </div>`;
   }).join("");
   if (collapsible) {
-    return `<details class="box gm-archive-box"${restorableCount ? " open" : ""}>
+    return `<details class="box gm-archive-box"${gmBoxOpenAttr(`archive:${cmp?.id || "cmp"}`, !!restorableCount)}>
       <summary class="small"><b>Archived &amp; Departed Characters (${archives.length})</b>${restorableCount ? ` <span class="tag gm-lock-pill req">${restorableCount} restorable</span>` : ""} <span class="muted">— Permanent snapshots for campaign planning</span></summary>
       <div class="gm-vault-list" style="margin-top:10px">${rowsHtml}</div>
     </details>`;
@@ -3738,7 +3744,7 @@ function renderGmOverviewCard(p) {
     const arg = `${encodeURIComponent(secretKey)}|${encodeURIComponent(t.name)}`;
     const togBtn = `<button type="button" class="btn sm gm-tal-hide-btn" data-act="gmToggleHideTalent" data-arg="${arg}" title="${isHidden ? "Restore to GM summary list" : "Mute from GM summary list"}" aria-label="${isHidden ? "Unmute" : "Mute"} ${esc(t.name)}">${isHidden ? "Unmute" : "Mute"}</button>`;
     if (!desc) return `<div class="gm-tal-row"><div class="gm-tal-item gm-tal-plain"><span class="gm-tal-name">${esc(t.name)}${rank}</span></div>${togBtn}</div>`;
-    return `<div class="gm-tal-row"><details class="gm-tal-item">
+    return `<div class="gm-tal-row"><details class="gm-tal-item"${gmBoxOpenAttr(`tal:${secretKey}:${t.name}`, false)}>
       <summary><span class="gm-tal-name">${esc(t.name)}${rank}</span>${info?.page ? `<span class="gm-tal-pg">p.${info.page}</span>` : ""}</summary>
       <p class="gm-tal-desc small muted">${esc(desc)}</p>
     </details>${togBtn}</div>`;
@@ -3747,10 +3753,10 @@ function renderGmOverviewCard(p) {
   const talentsHtml = !visibleTals.length
     ? `<span class="small muted">${talents.length ? "All talents are muted below." : "No talents yet."}</span>`
     : visibleTals.length > 6
-      ? `<details class="gm-tal-details"><summary class="small">Show all ${visibleTals.length} talents</summary><div class="gm-tal-list">${talItems}</div></details>`
+      ? `<details class="gm-tal-details"${gmBoxOpenAttr(`talsAll:${secretKey}`, false)}><summary class="small">Show all ${visibleTals.length} talents</summary><div class="gm-tal-list">${talItems}</div></details>`
       : `<div class="gm-tal-list">${talItems}</div>`;
   const hiddenTalentsHtml = hiddenTals.length
-    ? `<details class="gm-tal-hidden-box"><summary class="small">Talents (Muted) (${hiddenTals.length})</summary><div class="gm-tal-list">${hiddenTals.map((t) => renderTalItem(t, true)).join("")}</div></details>`
+    ? `<details class="gm-tal-hidden-box"${gmBoxOpenAttr(`talsMuted:${secretKey}`, false)}><summary class="small">Talents (Muted) (${hiddenTals.length})</summary><div class="gm-tal-list">${hiddenTals.map((t) => renderTalItem(t, true)).join("")}</div></details>`
     : "";
   const multiCharPick = (slot.chars || []).length > 1
     ? `<div class="gm-vault-pick small"><span class="muted">Vault char:</span> <select data-act-change="gmPickVaultChar" data-arg="${esc(slotId)}">${slot.chars.map((c) => opt(c.id, `${c.name || "(Unnamed)"}${c.career ? ` — ${c.career}` : ""}`, c.id === p.charId)).join("")}</select></div>`
@@ -4232,7 +4238,7 @@ function renderGmCombatTab(activeParty, topBar) {
       `<span class="gm-init-chip${idx === safeIdx ? " is-active-turn" : ""}${entry.kind === "npc" ? " is-npc" : ""}"><span class="gm-init-rank">#${idx + 1}</span>${entry.kind === "pc" ? renderPortraitThumb(entry.st, "xs", { interactive: false }) : `<span class="tag gm-npc-tag">NPC</span>`}<span class="gm-init-name" title="${esc(entry.name)}">${esc(entry.name)}</span><b class="gm-init-val tabular-nums">I ${entry.init}</b></span>`
     ).join("")}</div>` : ""}
   </div>`;
-  const npcForm = `<details class="box gm-collapse-box gm-npc-add-box"${tracker.npcs.length || !activeParty.length ? " open" : ""}>
+  const npcForm = `<details class="box gm-collapse-box gm-npc-add-box"${gmBoxOpenAttr(`npcForm:${getActiveGmCampaignId() || "cmp"}`, tracker.npcs.length > 0 || !activeParty.length)}>
     <summary class="gm-collapse-summary"><b>Enemies &amp; NPCs (${tracker.npcs.length})</b> <span class="small muted">— Add monsters or NPCs to initiative order (GM-only)</span></summary>
     <div class="gm-collapse-body">
       <div class="gm-npc-add-form">
@@ -4337,7 +4343,7 @@ function renderGmCorruptionCard(p) {
       </div>
     </div>
     <div class="gm-section">
-      <details class="gm-xp-log"${rec.log.length > 0 && rec.log.length <= 3 ? " open" : ""}>
+      <details class="gm-xp-log"${gmBoxOpenAttr(`corrLog:${secretKey}`, rec.log.length > 0 && rec.log.length <= 3)}>
         <summary class="small">Corruption Sources &amp; Notes (${rec.log.length})</summary>
         <div class="gm-xp-log-wrap"><table class="grid small"><tr><th>Δ</th><th>Source / Note</th><th></th></tr>${logRows}</table></div>
       </details>
@@ -4485,7 +4491,7 @@ function renderGmGearCard(p) {
       ${cardSelPendingIdxs.length ? btn("gmDenyRestoreBatch", `✕ Deny Selected (${cardSelPendingIdxs.length})`, `${slotId}|${cardSelPendingIdxs.join(",")}`, "sm") : ""}
     </div>` : ""}
   </div>` : "";
-  const gmRemovedHtml = gmRemovedEntries.length ? `<details class="gm-removed-log-box"${hasPendingRestore ? " open" : ""}>
+  const gmRemovedHtml = gmRemovedEntries.length ? `<details class="gm-removed-log-box"${gmBoxOpenAttr(`remLog:${slotId}`, hasPendingRestore)}>
     <summary class="small"><b>GM-Removed Items (${gmRemovedEntries.length})</b>${hasPendingRestore ? ` <span class="tag slb-req-tag">⏳ Restore Requested</span>` : ""}</summary>
     ${gmRemovedBatchBar}
     <div class="gm-removed-list">${gmRemovedEntries.map(({ e, idx }) => {
@@ -4614,7 +4620,7 @@ function renderGmVaultsManager(party) {
   const allJoinReqs = Array.isArray(cmp?.joinRequests) ? cmp.joinRequests : [];
   const deniedJoins = allJoinReqs.filter((r) => r.status === "denied");
   const archives = Array.isArray(cmp?.archives) ? cmp.archives : [];
-  const deniedJoinsBox = deniedJoins.length ? `<details class="box gm-denied-joins-box">
+  const deniedJoinsBox = deniedJoins.length ? `<details class="box gm-denied-joins-box"${gmBoxOpenAttr(`deniedJoins:${cmp?.id || "cmp"}`, false)}>
     <summary class="small muted"><b>Declined Join Requests (${deniedJoins.length})</b> — Blocked from re-requesting until cleared</summary>
     <div class="gm-vault-list" style="margin-top:8px">
       ${deniedJoins.map((r) => `<div class="gm-vault-row">
@@ -4642,7 +4648,7 @@ function renderGmVaultsManager(party) {
       <div class="row">
         ${btn("gmOpenSwitcher", "⇄ Switch / Create Campaign", "", "sm")}
       </div>
-      <details class="danger-zone">
+      <details class="danger-zone"${gmBoxOpenAttr(`dangerZone:${cmp?.id || "cmp"}`, false)}>
         <summary class="danger-zone-summary">⚠ Danger Zone (Delete Campaign &amp; Sign Out)</summary>
         <div class="danger-zone-body">
           <p class="small muted" style="margin:0 0 8px">Irreversible campaign removal or signing out of your GM session.</p>
@@ -8894,6 +8900,12 @@ function applyBind(el) {
 document.addEventListener("toggle", (ev) => {
   if (ev.target?.dataset?.ephemeralUi === "careerBrowser") {
     careerFilter.open = !!ev.target.open;
+    return;
+  }
+  const gmBoxKey = ev.target?.dataset?.gmBox;
+  if (gmBoxKey) {
+    gmUi.openBoxes = gmUi.openBoxes || {};
+    gmUi.openBoxes[gmBoxKey] = !!ev.target.open;
     return;
   }
   const gmKey = ev.target?.dataset?.gmCard;

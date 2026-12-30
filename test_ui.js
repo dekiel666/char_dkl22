@@ -2238,8 +2238,30 @@ if (!isMainThread) {
           const partySwapStayedOpen = partyUi.open && !syncState.drawerOpen && !!document.querySelector("#appModal .party-modal-card");
           ACTIONS.closePartyModal(); render();
 
+          // 9. Archived & Departed Characters on #gm/overview stays open across live re-renders!
+          saveGmCampaigns([{
+            id: "cmp_arc01", name: "ArcCmp", gmName: "GM", gmUids: ["u_ms"], inviteCode: "WFRP-ARC1",
+            memberUids: ["p1"],
+            party: [{ slotId: "p1:c1", uid: "p1", charId: "c1", playerLabel: "P1", selectedCharId: "c1", chars: [{ id: "c1", name: "QA-SYNC-Char2", data: baseJson }] }],
+            archives: [{ charId: "c_old", name: "Departed Hero", species: "Human", career: "Soldier", playerLabel: "P1", reason: "left", archivedAt: 1000, data: baseJson }],
+            secretDamage: {}, hiddenTalents: {}, corruptionData: {}, gearData: {}, combatTracker: { round: 1, turnIdx: 0, npcs: [] },
+          }]);
+          setActiveGmCampaignId("cmp_arc01");
+          gmHubState.verified = true; gmHubState.status = "synced";
+          gmUi.openBoxes = {};
+          appRole = "gm"; gmUi.showSwitcher = false; gmUi.tab = "overview";
+          render();
+          const arcDet = document.querySelector("details.gm-archive-box");
+          let gmArchiveStaysOpen = false;
+          if (arcDet && !arcDet.open) {
+            arcDet.open = true;
+            arcDet.dispatchEvent(new Event("toggle"));
+            render();
+            gmArchiveStaysOpen = !!document.querySelector("details.gm-archive-box")?.open;
+          }
+
           window.fetch = origFetch;
-          return { s01NonOverlapOk, s01ConflictDiffOk, s01SyncConflictStashed, s03SuppressedInGm, s03ReloadToastBtn, s11RapidXpOk, s13CopyNoDupWarn, s14ShopCashLogOk, mobilePartyBtnOk, partySwapStayedOpen };
+          return { s01NonOverlapOk, s01ConflictDiffOk, s01SyncConflictStashed, s03SuppressedInGm, s03ReloadToastBtn, s11RapidXpOk, s13CopyNoDupWarn, s14ShopCashLogOk, mobilePartyBtnOk, partySwapStayedOpen, gmArchiveStaysOpen };
         })()`);
         Object.entries(multiSyncRes).forEach(([k, v]) => {
           if (!v) failures.push(`multiSync: failed check ${k}`);
