@@ -120,7 +120,30 @@ h4 { font-size: 13.5px; margin: 10px 0 4px; font-weight: 700; color: var(--headi
 .wh-ico.lg { width: 28px; height: 28px; }
 .wh-ico.xl { width: 34px; height: 34px; stroke-width: 1.65; }
 .btn .wh-ico, .chip-btn .wh-ico, .gear-tab .wh-ico, .m-stab .wh-ico { margin-right: 2px; }
-.theme-btn .wh-ico, .feedback-hdr-btn .wh-ico { margin-right: 0; }
+.theme-btn .wh-ico, .feedback-hdr-btn .wh-ico, .wake-btn .wh-ico, .notif-hdr-btn .wh-ico { margin-right: 0; }
+.sr-file-in { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.notif-hdr-btn { position: relative; }
+.notif-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.wake-btn.active {
+  background: var(--accent2-soft) !important;
+  border-color: var(--accent2) !important;
+  color: var(--accent2) !important;
+}
 
 /* ---------- Character Portraits ---------- */
 .portrait-frame {
@@ -137,9 +160,13 @@ h4 { font-size: 13.5px; margin: 10px 0 4px; font-weight: 700; color: var(--headi
   flex-shrink: 0;
   box-shadow: var(--shadow-sm);
 }
-.portrait-frame.editable { cursor: pointer; transition: border-color 0.14s ease, transform 0.12s ease; }
-.portrait-frame.editable:hover { border-color: var(--accent); transform: translateY(-1px); }
+.portrait-frame.editable, .portrait-frame.viewable { cursor: pointer; transition: border-color 0.14s ease, transform 0.12s ease; }
+.portrait-frame.editable:hover, .portrait-frame.viewable:hover { border-color: var(--accent); transform: translateY(-1px); }
 .portrait-frame.is-empty { border-style: dashed; }
+.portrait-frame.gm-empty-slot { border-color: var(--line-strong); opacity: 0.55; }
+.portrait-modal-card { max-width: min(420px, calc(100vw - 24px)); }
+.portrait-modal-img-wrap { margin-top: 12px; display: flex; justify-content: center; background: var(--card-sub); border: 1.5px solid var(--line-strong); border-radius: var(--radius-md); padding: 10px; }
+.portrait-modal-img { width: min(320px, 100%); aspect-ratio: 1 / 1; object-fit: cover; border-radius: var(--radius-sm); display: block; box-shadow: var(--shadow-md); }
 .portrait-frame.sheet-d { width: 72px; height: 72px; grid-row: 1 / span 2; align-self: center; }
 .portrait-frame.sheet-m { width: 58px; height: 58px; }
 .portrait-frame.lg { width: 82px; height: 82px; }
@@ -459,17 +486,67 @@ main {
 .card h3 { margin-top: 0; }
 .card p { margin: 4px 0; }
 
-/* ---------- Global Lookup & Account Drawer ---------- */
-#vaultDrawer, #globalLookup { max-width: 1600px; margin: 0 auto; padding: 0 20px; }
-#globalLookup { margin-top: 12px; }
-.vault-drawer-wrap { margin-top: 12px; }
+/* ---------- Global Lookup & Account Modal Drawer ---------- */
+#globalLookup { max-width: 1600px; margin: 12px auto 0; padding: 0 20px; }
+#vaultDrawer { padding: 0; margin: 0; }
+.vault-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(12, 10, 8, 0.62);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+.vault-drawer-wrap { width: 100%; max-width: 980px; max-height: 90dvh; margin: auto; display: flex; flex-direction: column; }
 .vault-panel {
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1.5px solid var(--accent2);
   border-radius: var(--radius-lg);
   padding: 14px 16px;
   box-shadow: var(--shadow-md);
+  max-height: 90dvh;
+  overflow-y: auto;
 }
+.vault-conflict-stash {
+  background: var(--warn-soft);
+  border: 1px solid rgba(180, 43, 28, 0.35);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.vault-conflict-list { display: flex; flex-direction: column; gap: 7px; }
+.vault-conflict-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+}
+.party-modal-card { max-width: min(680px, calc(100vw - 24px)); max-height: 88dvh; overflow-y: auto; }
+.party-shared-amb { background: var(--accent2-soft); border: 1px solid var(--accent2); border-radius: var(--radius-sm); padding: 7px 10px; margin: 10px 0 6px; }
+.party-friends-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 10px; margin-top: 10px; }
+.party-friend-card { background: var(--card-sub); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.party-friend-card.is-me { border-color: var(--accent2); background: var(--accent2-soft); }
+.party-friend-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.party-friend-info { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.party-friend-name { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.party-friend-hp { display: flex; align-items: center; gap: 8px; }
+.party-friend-hp > span, .party-friend-hp > b { white-space: nowrap; flex-shrink: 0; }
+.party-friend-hp .trap-enc-bar { flex: 1 1 auto; min-width: 60px; }
+.party-friend-amb { border-top: 1px solid var(--line); padding-top: 5px; }
+.notif-list { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; margin-top: 10px; }
+.notif-row { background: var(--card-sub); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; }
+.notif-row.is-unread { border-left: 3px solid var(--accent); background: var(--accent-soft); }
+.notif-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+.print-book-sheet { display: none; }
 .vault-panel-head {
   display: flex;
   justify-content: space-between;
@@ -1284,10 +1361,16 @@ details.gm-collapse-box[open] > summary.gm-collapse-summary::before { content: "
 details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin-bottom: 0; }
 .gm-collapse-body { margin-top: 8px; }
 .gm-combat-card.has-secret { border: 2px solid var(--purple); }
-.gm-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-width: 0; }
+.gm-card-head { display: flex; justify-content: flex-start; align-items: center; gap: 8px; min-width: 0; }
+.gm-head-id { display: flex; align-items: center; gap: 9px; flex: 1 1 180px; min-width: 0; }
 .gm-card-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .gm-card-title h3 { margin: 0; font-size: 17px; color: var(--ink); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
-.gm-card-actions { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; }
+.gm-card-actions { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
+.gm-party-amb-shared { background: var(--accent2-soft); border: 1px solid var(--accent2); border-radius: var(--radius-sm); padding: 8px 11px; }
+.gm-party-amb-item + .gm-party-amb-item { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--line-strong); }
+.gm-char-amb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 8px; margin-top: 6px; }
+.gm-char-amb-row { display: flex; align-items: flex-start; gap: 8px; background: var(--card-sub); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; min-width: 0; }
+.gm-char-amb-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .gm-ov-name { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .nav-lock { font-size: 11px; margin-right: 2px; opacity: 0.85; }
 
@@ -1933,29 +2016,39 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   .feedback-hdr-btn { padding: 4px 7px !important; }
   header .header-right .btn { min-height: 44px; min-width: 44px; padding: 4px 7px; font-size: 12px; }
   .menu-toggle { display: inline-flex; min-width: 44px; min-height: 44px; font-size: 18px; padding: 0; }
+}
+@media screen and (max-width: 480px) {
+  .vault-hdr-lbl, .role-hdr-lbl { display: none; }
+  header { padding: 5px 6px; gap: 3px; }
+  .brand { font-size: 14px; min-width: 2.5ch; }
+  .header-right { gap: 2px; }
+  header .header-right .btn, .menu-toggle { min-width: 36px; min-height: 40px; padding: 4px 5px; }
+}
+@media screen and (max-width: 700px) {
 
-  /* Mobile Thumb-Zone Bottom Navigation (constant 58px height) */
+  /* Mobile Thumb-Zone Bottom Navigation (constant single-row height, safe-area aware) */
   .mobile-bottom-nav {
     display: flex;
+    flex-direction: row;
     flex-wrap: nowrap;
     align-items: center;
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
-    height: 58px;
-    min-height: 58px;
-    max-height: 58px;
+    width: 100%;
+    height: calc(58px + env(safe-area-inset-bottom, 0px));
+    min-height: calc(58px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(58px + env(safe-area-inset-bottom, 0px));
     overflow: hidden;
     z-index: 50;
     background: var(--surface);
     border-top: 1px solid var(--line-strong);
-    padding: 4px 6px;
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
     gap: 2px;
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.12);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    transform: translateZ(0);
   }
   .mobile-bottom-nav:empty { display: none; }
   .mbn-btn {
@@ -2014,8 +2107,9 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 
   .layout { padding: 8px 0 12px; gap: 8px; }
   #globalLookup { padding: 8px 10px 0; margin: 0; }
-  #vaultDrawer { padding: 8px 10px 0; }
-  .vault-drawer-wrap { margin-top: 0; }
+  .vault-modal-backdrop { padding: 10px; align-items: flex-start; }
+  .vault-drawer-wrap { max-height: 92dvh; }
+  .vault-panel { padding: 12px; max-height: 92dvh; }
   .vault-cols { grid-template-columns: minmax(0, 1fr); }
   .vault-char-row { flex-direction: column; align-items: stretch; }
   .vault-char-ctl { justify-content: flex-end; }
@@ -2283,8 +2377,8 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   .gear-tab { font-size: 12px; padding: 6px 3px; gap: 3px; }
 }
 
-/* ---------- Phone Landscape Left-Rail Layout (short landscape viewports, P2-7) ---------- */
-@media screen and (orientation: landscape) and (max-height: 520px) {
+/* ---------- Phone Landscape Left-Rail Layout (true landscape phones only, never portrait + keyboard) ---------- */
+@media screen and (orientation: landscape) and (max-height: 520px) and (min-width: 560px) {
   body { padding-bottom: 12px; padding-left: 60px; }
   body[data-lookup-open="0"] #globalLookup { display: none !important; }
   .gm-more-backdrop { align-items: center; justify-content: flex-start; padding: 12px 12px 12px 70px; }
@@ -2384,63 +2478,119 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   #toastHost { left: 72px; right: 12px; bottom: 12px; max-width: none; }
 }
 
-/* ---------- Print Sheet ---------- */
+/* ---------- Print Sheet (Official WFRP 5e Book-Style 2-Page A4 Layout) ---------- */
 @media print {
   @page { size: A4; margin: 7mm 8mm; }
-  body { background: #fff; color: #000; font-size: 9.5px; line-height: 1.2; padding: 0; }
-  .no-print, header, nav, footer, .pager, .issues, .sheet-hint, .sheet-mobile, .mobile-bottom-nav, .portrait-frame.is-empty { display: none !important; }
-  .sheet-head.has-portrait:has(.portrait-frame.is-empty) { grid-template-columns: 2fr 1fr 1fr 2fr 1fr; }
-  .sheet-head.has-portrait:has(.portrait-frame.is-empty) > .wide { grid-column: 1 / -1; }
-  .portrait-frame.sheet-d { width: 48px; height: 48px; border: 1px solid #000; box-shadow: none; }
-  .sheet { display: block !important; }
-  .layout { display: block; padding: 0; }
-  main { box-shadow: none; border: 0; padding: 0; background: #fff; }
-  h1 { display: none; }
-  .sheet { font-size: 9px; color: #000; }
-  .sheet h3 { break-after: avoid; margin: 5px 0 2px; font-size: 10px; border-bottom-color: #999; color: #000; }
-  .sheet-head { padding: 5px 6px; gap: 4px 8px; border: 1.5px solid #000; box-shadow: none; background: #fff; }
-  .sheet-head .big { font-size: 14px; }
-  .sheet-stats { gap: 3px; margin: 4px 0; }
-  .sheet-stats > div { padding: 2px 4px; border-color: #000; box-shadow: none; background: #fff; }
-  .sheet-stats .big { font-size: 12px; }
-  .sheet-chars-tiles { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; margin: 4px 0; }
-  .sheet-ch { padding: 2px; border-color: #999; background: #fff; box-shadow: none; }
-  .sheet-ch.car { background: #f3f3f3 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .sheet-ch b { font-size: 12px; }
-  .sheet-ch small { font-size: 7.5px; }
-  .sheet-career-stepper { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-  .sc-step { padding: 3px 5px; font-size: 8px; background: #fff; box-shadow: none; }
-  .sc-step.cur { background: #f3f3f3 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .sheet table.grid { font-size: 8.5px; }
-  .sheet table.sk-compact { font-size: 8px; }
-  .sheet table.sk-compact th, .sheet table.sk-compact td { padding: 1px 3px; }
-  .sheet-skills-sub { margin: 3px 0 1px; font-size: 9px; }
-  .sheet-skills-cols { gap: 4px 6px; }
-  .sheet-talents-desc { gap: 3px 8px; font-size: 7.5px; }
-  .sheet-talents-desc .talent-card { padding: 2px 4px; border-color: #ccc; }
-  .sheet-talents-desc .talent-desc { font-size: 7px; line-height: 1.22; color: #333; }
-  .sheet-page-1 { break-after: page; page-break-after: always; }
-  .sheet-page-2 { margin-top: 0; break-before: auto; }
-  .sheet-page-2 .cols.tight { gap: 6px; }
-  .trappings-hybrid { gap: 8px; }
-  .trap-person-panel, .trappings-containers-art { padding: 4px 6px; gap: 4px; background: #f5f5f5; }
-  .trap-row { padding: 1.5px 5px; font-size: 8px; }
-  .item-note-text { font-size: 7.5px; }
-  .trap-cat-head { font-size: 8px; }
-  .trap-enc-bar, .container-cap-bar { height: 4px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .trap-enc-fill, .container-cap-fill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .container-card { font-size: 8px; padding-bottom: 4px; }
-  .container-art svg { width: 32px; }
-  .trappings-sheet-cols { gap: 6px 8px; }
-  .sheet-combat-cols h3 { margin-top: 4px; }
-  .armour-panel { gap: 6px; }
-  .armour-figure { width: 72px !important; }
-  .armour-figure-wrap figcaption { display: none; }
-  .sheet-notes { font-size: 8px; max-height: none; border: 0; padding: 0; }
-  table { break-inside: auto; }
-  tr { break-inside: avoid; }
-  tr.career-sk, tr.hl { background: #eee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  td.lv1, td.lv2, td.lv3, td.lv4 { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { background: #fff !important; color: #000 !important; font-family: Georgia, "Times New Roman", serif; font-size: 9px; line-height: 1.22; padding: 0 !important; margin: 0 !important; }
+  .no-print, header, nav, footer, .pager, .issues, .sheet-hint, .sheet, .sheet-mobile, .mobile-bottom-nav, #vaultDrawer, #globalLookup, #appModal, #toastHost { display: none !important; }
+  .layout { display: block !important; padding: 0 !important; max-width: none !important; }
+  main { box-shadow: none !important; border: 0 !important; padding: 0 !important; background: #fff !important; margin: 0 !important; }
+  h1 { display: none !important; }
+
+  .print-book-sheet { display: block !important; color: #000; }
+  .pb-page { width: 100%; }
+  .pb-page-1 { break-after: page; page-break-after: always; }
+  .pb-page-2 { break-before: auto; }
+
+  .pb-banner {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-top: 2.5px solid #000;
+    border-bottom: 2.5px solid #000;
+    padding: 3px 6px;
+    margin-bottom: 6px;
+    background: #ece8df !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .pb-banner-title { font-size: 14px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; }
+  .pb-banner-sub { font-size: 9.5px; font-style: italic; }
+  .pb-banner-sm .pb-banner-title { font-size: 11px; }
+
+  .pb-id-wrap { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 6px; }
+  .pb-id-wrap.has-portrait { grid-template-columns: 1fr 64px; align-items: stretch; }
+  .pb-id-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1.5px solid #000; }
+  .pb-field { border-right: 1px solid #666; border-bottom: 1px solid #666; padding: 2px 5px; min-height: 22px; }
+  .pb-field span { display: block; font-size: 6.8px; text-transform: uppercase; letter-spacing: 0.05em; color: #444; font-family: system-ui, sans-serif; font-weight: 700; }
+  .pb-field b { font-size: 9.5px; font-weight: 700; display: block; word-break: break-word; }
+  .pb-span-2 { grid-column: span 2; }
+  .pb-span-3 { grid-column: span 3; }
+  .pb-portrait-box { border: 1.5px solid #000; padding: 2px; display: flex; align-items: center; justify-content: center; background: #fff; }
+  .pb-portrait-box img { width: 58px; height: 58px; object-fit: cover; display: block; }
+
+  .pb-sec-title {
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    background: #222 !important;
+    color: #fff !important;
+    padding: 2px 6px;
+    margin: 5px 0 2px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    break-after: avoid;
+  }
+  .pb-sub-hint { font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 7.5px; opacity: 0.9; }
+
+  .pb-char-tbl, .pb-tbl { width: 100%; border-collapse: collapse; font-family: system-ui, -apple-system, sans-serif; font-size: 8px; }
+  .pb-char-tbl th, .pb-char-tbl td { border: 1px solid #333; text-align: center; padding: 2px 3px; font-variant-numeric: tabular-nums; }
+  .pb-char-tbl thead th { background: #e8e4dc !important; font-weight: 800; font-size: 8.5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-char-tbl thead th.pb-car { background: #d6cfc0 !important; }
+  .pb-char-tbl thead th em { font-style: normal; font-size: 7px; font-weight: 700; }
+  .pb-char-tbl tbody th { text-align: left; padding-left: 5px; background: #f5f3ee !important; width: 56px; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-char-tbl tr.pb-char-cur td { font-size: 11px; font-weight: 900; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; background: #f8f6f0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .pb-stat-panels { display: grid; grid-template-columns: 1fr 1.15fr 1.35fr; gap: 6px; margin: 5px 0; }
+  .pb-panel { border: 1.5px solid #000; }
+  .pb-panel-h { background: #222 !important; color: #fff !important; font-size: 7.5px; font-weight: 800; letter-spacing: 0.06em; padding: 1.5px 5px; text-align: center; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-mini-grid { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .pb-mini-3 { grid-template-columns: repeat(3, 1fr); }
+  .pb-mini-grid > div { text-align: center; padding: 2px 3px; border-right: 1px solid #999; }
+  .pb-mini-grid > div:last-child { border-right: 0; }
+  .pb-mini-grid span { display: block; font-size: 6.8px; text-transform: uppercase; color: #444; font-family: system-ui, sans-serif; }
+  .pb-mini-grid b { font-size: 10.5px; font-weight: 800; font-family: system-ui, sans-serif; }
+
+  .pb-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; align-items: start; }
+  .pb-tbl th { background: #ebe7df !important; border: 1px solid #333; padding: 1.5px 4px; text-align: left; font-weight: 800; font-size: 7.5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-tbl td { border: 1px solid #666; padding: 1.3px 4px; vertical-align: top; }
+  .pb-tbl th.c, .pb-tbl td.c { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pb-tbl td.pb-tot { font-weight: 800; background: #f6f4ef !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-tbl tr.pb-car td { background: #f2eee5 !important; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-tbl tr.pb-blank td { height: 13px; }
+  .pb-tbl tr { break-inside: avoid; }
+
+  .pb-box { border: 1.5px solid #000; padding: 4px 6px; font-family: system-ui, sans-serif; font-size: 8px; }
+  .pb-line { padding: 1.5px 0; border-bottom: 1px dotted #999; min-height: 13px; }
+  .pb-line:last-child { border-bottom: 0; }
+  .pb-career-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; }
+  .pb-car-step { border: 1px solid #555; padding: 2px 4px; font-family: system-ui, sans-serif; font-size: 7.5px; }
+  .pb-car-step b { display: block; }
+  .pb-car-step.is-cur { border: 1.5px solid #000; background: #ece8df !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-ticks-note { font-family: system-ui, sans-serif; font-size: 7.5px; margin-top: 2px; }
+
+  .pb-wounds-grid { display: grid; grid-template-columns: repeat(5, 1fr); border: 1.5px solid #000; margin-bottom: 4px; }
+  .pb-w-cell { text-align: center; padding: 2px; border-right: 1px solid #666; font-family: system-ui, sans-serif; }
+  .pb-w-cell:last-child { border-right: 0; }
+  .pb-w-cell span { display: block; font-size: 6.8px; text-transform: uppercase; color: #444; }
+  .pb-w-cell b { font-size: 10.5px; font-weight: 800; }
+  .pb-w-max { background: #ece8df !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-w-cur { background: #fff !important; border-left: 1.5px solid #000; }
+  .pb-armour-split { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 4px; }
+
+  .pb-wealth-grid { display: grid; grid-template-columns: repeat(3, 1fr); border: 1.5px solid #000; margin-bottom: 4px; font-family: system-ui, sans-serif; }
+  .pb-wealth-grid > div { text-align: center; padding: 3px; border-right: 1px solid #666; }
+  .pb-wealth-grid > div:last-child { border-right: 0; }
+  .pb-wealth-grid span { display: block; font-size: 6.8px; color: #444; }
+  .pb-wealth-grid b { font-size: 11px; font-weight: 800; }
+
+  .pb-cont-box { border: 1px solid #444; padding: 3px 5px; margin-bottom: 3px; font-family: system-ui, sans-serif; font-size: 7.5px; }
+  .pb-cont-h { display: flex; justify-content: space-between; border-bottom: 1px dotted #888; padding-bottom: 1px; margin-bottom: 2px; }
+  .pb-cont-items { color: #222; }
+  .pb-notes-box { min-height: 36px; }
+  .pb-notes-txt { white-space: pre-wrap; margin-bottom: 3px; }
+  .pb-blank-lines div { height: 14px; border-bottom: 1px dotted #888; }
 }
 </style>
 </head>
@@ -2450,11 +2600,13 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   <div class="header-right">
     <button type="button" id="sheetJumpBtn" class="btn sheet-jump-btn player-only" data-act="go" data-arg="sheet" title="Go to Character Sheet"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v13a3 3 0 0 1-3 3H7a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg> Sheet</button>
     <button type="button" id="vaultToggleBtn" class="btn vault-btn player-only" data-act="toggleVault"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 19h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.6 9.3 3.8 3.8 0 0 0 6.5 19z"/></svg> Account</button>
+    <button type="button" id="notifBtn" class="btn notif-hdr-btn player-only" data-act="toggleNotifs" title="GM Change Notifications" aria-label="Notifications" style="display:none"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span id="notifBadge" class="notif-badge" hidden>0</span></button>
     <button type="button" id="gmLockBtn" class="btn gm-only" data-act="gmOpenSwitcher" title="Switch or Create GM Campaign"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z"/><path d="M12 7v10M8.5 11h7"/></svg> Campaigns</button>
     <button type="button" id="devLockBtn" class="btn dev-only" data-act="devLock" title="Lock Developer View"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> Lock Dev</button>
     <button type="button" id="feedbackBtn" class="btn feedback-hdr-btn" data-act="openFeedback" title="Report a Bug or Suggest an Idea" aria-label="Feedback"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/><circle cx="12" cy="13" r="1.6" fill="currentColor" stroke="none"/></svg><span class="fb-hdr-lbl"> Feedback</span></button>
+    <button type="button" id="wakeToggleBtn" class="btn wake-btn" data-act="toggleKeepAwake" title="Keep Screen Awake" aria-label="Keep Screen Awake" aria-pressed="false"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
     <button type="button" id="themeToggleBtn" class="btn theme-btn" data-act="toggleTheme" title="Toggle Dark Mode" aria-label="Toggle Dark Mode"><svg class="wh-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
-    <button type="button" id="switchRoleBtn" class="btn role-btn not-pick" data-act="switchRole" title="Switch Player / GM Role">⇄ Role</button>
+    <button type="button" id="switchRoleBtn" class="btn role-btn not-pick" data-act="switchRole" title="Switch Player / GM Role">⇄<span class="role-hdr-lbl"> Role</span></button>
     <button class="btn menu-toggle player-only" data-act="toggleMenu" aria-label="Menu" aria-expanded="false">⋯</button>
   </div>
   <div class="actions player-only">
@@ -2462,10 +2614,10 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
     <button class="btn" data-act="saveJson">Save JSON</button>
     <button class="btn" data-act="loadJson">Load JSON</button>
     <button class="btn" data-act="print">Print sheet</button>
-    <input type="file" id="fileIn" accept=".json,application/json" hidden>
-    <input type="file" id="portraitIn" accept="image/*,.jpg,.jpeg,.png,.webp" hidden>
   </div>
 </header>
+<input type="file" id="fileIn" class="sr-file-in" accept=".json,application/json">
+<input type="file" id="portraitIn" class="sr-file-in" accept="image/*,.jpg,.jpeg,.png,.webp">
 <div id="vaultDrawer" class="no-print"></div>
 <div id="globalLookup" class="no-print"></div>
 <div class="layout">
@@ -3461,6 +3613,14 @@ function containerStorageLabel(name) {
   return name;
 }
 
+function isMountOrVehicle(name) {
+  const raw = String(name || "").trim();
+  if (!raw || containerCarryCapacity(raw) == null) return false;
+  const g = findGear(raw);
+  if (g?.table === "ANIMALS AND VEHICLES") return true;
+  return /\b(horse|warhorse|destrier|pony|mule|cart|wagon|coach|barge|boat|coracle)\b/i.test(raw);
+}
+
 function itemStorageLoc(st, key) {
   st.itemLoc = st.itemLoc || {};
   if (st.itemLoc[key]) return st.itemLoc[key];
@@ -3477,25 +3637,52 @@ function ownedStorageLocations(st) {
   return [...set];
 }
 
+function allowedStorageLocationsForItem(st, it, locations = null) {
+  const locs = Array.isArray(locations) ? locations : ownedStorageLocations(st);
+  const myLabel = containerStorageLabel(it.name);
+  const isCont = myLabel != null;
+  const myIsMount = isMountOrVehicle(it.name);
+  if (myIsMount) {
+    // Mounts/vehicles stay Carried (with party) or on a larger vehicle (never Worn or inside a Pouch)
+    const enc = itemEnc(it);
+    return locs.filter((l) => l === "Carried" || (enc > 0 && l === "Worn") || (l !== myLabel && isMountOrVehicle(l)));
+  }
+  if (isCont) {
+    // Portable containers (Saddlebags, Backpack, Sack, Pouch...) can be Carried, Worn, or loaded onto any owned Mount/Vehicle
+    return locs.filter((l) => l === "Carried" || l === "Worn" || (l !== myLabel && isMountOrVehicle(l)));
+  }
+  let opts = locs.slice();
+  if (itemIsWeapon(st, it)) opts = opts.filter((l) => l !== "Worn");
+  return opts;
+}
+
 function computeEncumbrance(st) {
   const items = inventoryItems(st);
   const containers = {};
+  const containerItems = [];
   items.forEach((it) => {
     const label = containerStorageLabel(it.name);
     if (!label) return;
     containers[label] = {
-      label, name: it.name, capacity: containerCarryCapacity(it.name), loc: itemStorageLoc(st, it.key), ownEnc: itemEnc(it), used: 0, items: [], containerKey: it.key,
+      label,
+      name: it.name,
+      capacity: containerCarryCapacity(it.name),
+      loc: itemStorageLoc(st, it.key),
+      ownEnc: itemEnc(it),
+      used: 0,
+      items: [],
+      containerKey: it.key,
+      isMount: isMountOrVehicle(it.name),
+      mountedOn: "",
     };
+    containerItems.push({ it, label });
   });
   let personTotal = 0;
+  // Pass 1: assign all non-container items so container `used` totals are known
   items.forEach((it) => {
+    if (containerStorageLabel(it.name) != null) return;
     const loc = itemStorageLoc(st, it.key);
     const enc = itemEnc(it);
-    const isContainer = containerStorageLabel(it.name) != null;
-    if (isContainer && (loc === "Worn" || loc === "Carried")) {
-      personTotal += Math.max(0, enc - (loc === "Worn" ? 1 : 0));
-      return;
-    }
     if (containers[loc]) {
       containers[loc].used += enc;
       containers[loc].items.push(it);
@@ -3503,6 +3690,22 @@ function computeEncumbrance(st) {
     }
     if (loc === "Worn") personTotal += Math.max(0, enc - 1);
     else personTotal += enc;
+  });
+  // Pass 2: assign containers themselves (either on person or loaded onto a Mount/Vehicle!)
+  containerItems.forEach(({ it, label }) => {
+    const c = containers[label];
+    const loc = c.loc;
+    const host = loc !== label && containers[loc] && containers[loc].isMount ? containers[loc] : null;
+    if (host) {
+      c.mountedOn = host.label;
+      const totalMountedEnc = c.ownEnc + c.used;
+      host.used += totalMountedEnc;
+      host.items.push(Object.assign({}, it, { _mountedContainerUsed: c.used, _mountedContainerLabel: c.label }));
+    } else if (loc === "Worn") {
+      personTotal += Math.max(0, c.ownEnc - 1);
+    } else {
+      personTotal += c.ownEnc;
+    }
   });
   return { items, personTotal, containers: Object.values(containers) };
 }
@@ -3842,7 +4045,7 @@ function pruneInvalidMagic(st) {
   return inv;
 }
 
-/* global S, newState, migrateState, releaseCharacterFromCampaignConstraints, SPECIES, render */
+/* global S, newState, migrateState, releaseCharacterFromCampaignConstraints, SPECIES, render, derive, isSafePortraitDataUrl, fmtMoney, purseTotal, inventoryItems */
 
 const NATIVE_OAUTH_HANDOFF = (() => {
   try {
@@ -3881,6 +4084,8 @@ const TAB_ACTIVE_CHAR_KEY = "dkl-tab-char-v1";
 const ROSTER_CHANNEL_NAME = "dkl-char-sync";
 const JOINED_CMPS_KEY = "dkl-joined-cmps-v1";
 const PENDING_JOINS_KEY = "dkl-pending-joins-v1";
+const CONFLICT_STASH_KEY = "dkl-sync-conflicts-v1";
+const NOTIFS_KEY = "dkl-notifs-v1";
 const ANON_FB_KEY = "dkl-anon-fb-v1";
 const MAX_CHARS_PER_ACCOUNT = 10;
 const ARCHIVE_RESTORE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
@@ -4921,17 +5126,320 @@ function fromUserCharDoc(doc) {
   const f = doc?.fields || {};
   const id = String(doc?.name || "").split("/").pop();
   if (!id || !f.data?.stringValue) return null;
+  const updatedAt = readFsInt(f, "updatedAt") || 1;
   return {
     id,
     name: readFsStr(f, "name"),
     species: readFsStr(f, "species"),
     career: readFsStr(f, "career"),
     campaignId: readFsStr(f, "campaignId"),
-    updatedAt: readFsInt(f, "updatedAt") || 1,
+    updatedAt,
+    syncedUpdatedAt: updatedAt,
     data: f.data.stringValue,
     dirty: false,
     deleted: false,
   };
+}
+
+function toPartyCardDoc(card) {
+  const now = Date.now();
+  const safePortrait = typeof isSafePortraitDataUrl === "function" && isSafePortraitDataUrl(card.portrait) ? card.portrait : "";
+  return {
+    fields: {
+      charId: fsStr(String(card.charId || "")),
+      ownerUid: fsStr(String(card.ownerUid || "")),
+      playerLabel: fsStr(String(card.playerLabel || "").slice(0, 60)),
+      name: fsStr(String(card.name || "").slice(0, 120)),
+      species: fsStr(String(card.species || "").slice(0, 40)),
+      career: fsStr(String(card.career || "").slice(0, 80)),
+      careerTitle: fsStr(String(card.careerTitle || "").slice(0, 80)),
+      status: fsStr(String(card.status || "").slice(0, 40)),
+      curWounds: fsNonNegInt(Math.min(999, Math.max(0, Math.trunc(+card.curWounds || 0)))),
+      maxWounds: fsNonNegInt(Math.min(999, Math.max(0, Math.trunc(+card.maxWounds || 0)))),
+      ambition: fsStr(String(card.ambition || "").slice(0, 300)),
+      partyAmbition: fsStr(String(card.partyAmbition || "").slice(0, 300)),
+      portrait: fsStr(safePortrait.slice(0, 80000)),
+      updatedAt: fsInt(card.updatedAt || now),
+    },
+  };
+}
+
+function fromPartyCardDoc(doc) {
+  const f = doc?.fields || {};
+  const charId = readFsStr(f, "charId") || String(doc?.name || "").split("/").pop();
+  if (!charId || !/^[a-zA-Z0-9_-]{8,40}$/.test(charId)) return null;
+  const rawPortrait = readFsStr(f, "portrait");
+  return {
+    charId,
+    ownerUid: readFsStr(f, "ownerUid"),
+    playerLabel: readFsStr(f, "playerLabel"),
+    name: readFsStr(f, "name"),
+    species: readFsStr(f, "species"),
+    career: readFsStr(f, "career"),
+    careerTitle: readFsStr(f, "careerTitle"),
+    status: readFsStr(f, "status"),
+    curWounds: readFsInt(f, "curWounds"),
+    maxWounds: readFsInt(f, "maxWounds"),
+    ambition: readFsStr(f, "ambition"),
+    partyAmbition: readFsStr(f, "partyAmbition"),
+    portrait: typeof isSafePortraitDataUrl === "function" && isSafePortraitDataUrl(rawPortrait) ? rawPortrait : "",
+    updatedAt: readFsInt(f, "updatedAt") || 1,
+  };
+}
+
+function buildPartyCardFromState({ charId, ownerUid, playerLabel = "", stateObj }) {
+  if (!charId || !ownerUid || !stateObj) return null;
+  const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(stateObj))));
+  const D = typeof derive === "function" ? derive(st) : null;
+  const maxW = Math.max(0, Math.trunc(D?.wounds ?? 0));
+  const curW = st.curWounds != null ? Math.max(0, Math.min(maxW || 999, Math.trunc(+st.curWounds || 0))) : maxW;
+  const spName = st.species && typeof SPECIES !== "undefined" && SPECIES[st.species] ? SPECIES[st.species].short : (st.species || "");
+  return {
+    charId,
+    ownerUid,
+    playerLabel: String(playerLabel || "").slice(0, 60),
+    name: String(st.name || "Unnamed").slice(0, 120),
+    species: spName,
+    career: String(st.career || "").slice(0, 80),
+    careerTitle: String(D?.level?.title || "").slice(0, 80),
+    status: String(D?.status || "").slice(0, 40),
+    curWounds: curW,
+    maxWounds: maxW,
+    ambition: String(st.ambition || "").slice(0, 300),
+    partyAmbition: String(st.partyAmbition || "").slice(0, 300),
+    portrait: typeof isSafePortraitDataUrl === "function" && isSafePortraitDataUrl(st.portrait) ? st.portrait : "",
+    updatedAt: Date.now(),
+  };
+}
+
+async function upsertPartyCard(campaignId, card) {
+  if (!campaignId || !/^cmp_[a-z0-9]{8,20}$/.test(campaignId) || !card?.charId || !card?.ownerUid || !isSignedIn()) return false;
+  const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/partyCards/${encodeURIComponent(card.charId)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toPartyCardDoc(card)),
+  });
+  return !!res.ok;
+}
+
+async function deletePartyCard(campaignId, charId) {
+  if (!campaignId || !/^cmp_[a-z0-9]{8,20}$/.test(campaignId) || !charId || !isSignedIn()) return false;
+  const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/partyCards/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, { method: "DELETE" });
+  return !!res.ok || res.status === 404;
+}
+
+async function fetchCampaignPartyCards(campaignId) {
+  if (!campaignId || !/^cmp_[a-z0-9]{8,20}$/.test(campaignId) || !isSignedIn()) return [];
+  try {
+    const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/partyCards?pageSize=50&key=${FIREBASE_API_KEY}`;
+    const res = await authFetch(url);
+    if (!res.ok) return [];
+    const body = await res.json();
+    return (body.documents || [])
+      .map(fromPartyCardDoc)
+      .filter(Boolean)
+      .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  } catch {
+    return [];
+  }
+}
+
+/* ---------- Sync Conflict Stash (#9) & Player Notifications (#12) ---------- */
+function loadSyncConflicts() {
+  try {
+    const raw = JSON.parse(safeLocalGet(CONFLICT_STASH_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((c) => c && c.id && c.data) : [];
+  } catch { return []; }
+}
+function saveSyncConflicts(list) {
+  safeLocalSet(CONFLICT_STASH_KEY, JSON.stringify((Array.isArray(list) ? list : []).slice(0, 12)));
+}
+function pushSyncConflict({ charId, name, species, career, data, updatedAt, reason }) {
+  if (!data) return null;
+  const list = loadSyncConflicts();
+  // Deduplicate identical data snapshot for same charId
+  if (list.some((c) => c.charId === charId && c.data === data)) return null;
+  const item = {
+    id: randomId("cnf_", 10),
+    charId: String(charId || ""),
+    name: String(name || "Unnamed").slice(0, 120),
+    species: String(species || "").slice(0, 40),
+    career: String(career || "").slice(0, 80),
+    data: String(data),
+    updatedAt: Math.trunc(+updatedAt || Date.now()),
+    stashedAt: Date.now(),
+    reason: String(reason || "Sync conflict detected").slice(0, 200),
+  };
+  list.unshift(item);
+  saveSyncConflicts(list);
+  return item;
+}
+function dismissSyncConflict(conflictId) {
+  saveSyncConflicts(loadSyncConflicts().filter((c) => c.id !== conflictId));
+}
+function restoreSyncConflict(conflictId, mode = "copy") {
+  const list = loadSyncConflicts();
+  const item = list.find((c) => c.id === conflictId);
+  if (!item) return { ok: false, error: "Stashed conflict not found." };
+  const res = validateCharacterJson(item.data);
+  if (!res.ok) return { ok: false, error: res.error || "Stashed character data is invalid." };
+  const st = res.state;
+  const roster = loadRoster();
+  if (mode === "overwrite" && item.charId && roster.chars[item.charId] && !roster.chars[item.charId].deleted) {
+    const out = rosterUpsertImported(st, { mode: "overwrite", targetId: item.charId });
+    dismissSyncConflict(conflictId);
+    return { ok: true, id: out.id, state: out.state, mode: "overwrite" };
+  }
+  if (rosterEntries().length >= MAX_CHARS_PER_ACCOUNT) {
+    return { ok: false, error: `Maximum ${MAX_CHARS_PER_ACCOUNT} characters per account reached. Delete a character or use Overwrite instead.` };
+  }
+  st.name = `${st.name || "Unnamed"} (Recovered)`.slice(0, 120);
+  const created = rosterCreateNew(st);
+  dismissSyncConflict(conflictId);
+  return { ok: true, id: rosterActiveId(), state: created, mode: "copy" };
+}
+
+function loadPlayerNotifs() {
+  try {
+    const raw = JSON.parse(safeLocalGet(NOTIFS_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((n) => n && n.id && n.summary) : [];
+  } catch { return []; }
+}
+function savePlayerNotifs(list) {
+  safeLocalSet(NOTIFS_KEY, JSON.stringify((Array.isArray(list) ? list : []).slice(0, 30)));
+}
+function addPlayerNotif({ charId = "", charName = "", kind = "gm", summary = "" }) {
+  const clean = String(summary || "").trim().slice(0, 260);
+  if (!clean) return null;
+  const list = loadPlayerNotifs();
+  const item = {
+    id: randomId("ntf_", 10),
+    charId: String(charId || ""),
+    charName: String(charName || "").slice(0, 80),
+    kind: String(kind || "gm"),
+    summary: clean,
+    ts: Date.now(),
+    read: false,
+  };
+  list.unshift(item);
+  savePlayerNotifs(list);
+  return item;
+}
+function markAllNotifsRead() {
+  const list = loadPlayerNotifs();
+  let changed = false;
+  list.forEach((n) => { if (!n.read) { n.read = true; changed = true; } });
+  if (changed) savePlayerNotifs(list);
+}
+function clearPlayerNotifs() {
+  savePlayerNotifs([]);
+}
+function unreadNotifCount() {
+  return loadPlayerNotifs().filter((n) => !n.read).length;
+}
+
+function diffCharacterForNotifications(prevDataStr, nextDataStr, fallbackName = "Character") {
+  if (!prevDataStr || !nextDataStr || prevDataStr === nextDataStr) return [];
+  let prev, next;
+  try {
+    prev = migrateState(Object.assign(newState(), JSON.parse(prevDataStr)));
+    next = migrateState(Object.assign(newState(), JSON.parse(nextDataStr)));
+  } catch { return []; }
+  const changes = [];
+  const dPrev = typeof derive === "function" ? derive(prev) : null;
+  const dNext = typeof derive === "function" ? derive(next) : null;
+
+  // 1. XP changes
+  const xpDelta = (next.xp?.total || 0) - (prev.xp?.total || 0);
+  if (xpDelta !== 0) {
+    const newLogs = (next.xp?.log || []).slice((prev.xp?.log || []).length);
+    const gmLog = newLogs.find((e) => e && e.source === "gm") || newLogs[newLogs.length - 1];
+    const reason = gmLog?.label ? ` (${String(gmLog.label).replace(/^GM:\s*/i, "")})` : "";
+    changes.push(`XP ${xpDelta > 0 ? `+${xpDelta}` : xpDelta}${reason}`);
+  }
+
+  // 2. Wounds / HP changes
+  const maxPrev = dPrev?.wounds ?? 0;
+  const maxNext = dNext?.wounds ?? 0;
+  const wPrev = prev.curWounds != null ? prev.curWounds : maxPrev;
+  const wNext = next.curWounds != null ? next.curWounds : maxNext;
+  if (wPrev !== wNext) {
+    const dw = wNext - wPrev;
+    changes.push(`Wounds ${wPrev} → ${wNext} (${dw > 0 ? `+${dw}` : dw} HP)`);
+  }
+
+  // 3. Conditions changes
+  const cPrev = prev.conditions || {};
+  const cNext = next.conditions || {};
+  const allConds = new Set([...Object.keys(cPrev), ...Object.keys(cNext)]);
+  const condDiffs = [];
+  allConds.forEach((k) => {
+    const a = cPrev[k] || 0;
+    const b = cNext[k] || 0;
+    if (a !== b) condDiffs.push(b > 0 ? `${k} ×${b}` : `−${k}`);
+  });
+  if (condDiffs.length) changes.push(`Conditions: ${condDiffs.join(", ")}`);
+
+  // 4. Corruption & revealed mutations
+  const corrPrev = prev.corruption || 0;
+  const corrNext = next.corruption || 0;
+  if (corrPrev !== corrNext) {
+    const dc = corrNext - corrPrev;
+    changes.push(`Corruption ${corrPrev} → ${corrNext} (${dc > 0 ? `+${dc}` : dc})`);
+  }
+  const prevNotes = String(prev.characterNotes || "");
+  const nextNotes = String(next.characterNotes || "");
+  if (nextNotes.length > prevNotes.length && nextNotes.includes("[Mutation")) {
+    const addedLines = nextNotes.split("\n").filter((l) => l.includes("[Mutation") && !prevNotes.includes(l));
+    if (addedLines.length) changes.push(`Mutation revealed: ${addedLines[0].replace(/^\[Mutation[^\]]*\]\s*/, "").slice(0, 80)}`);
+  }
+
+  // 5. Status & Fate / Fortune
+  if (dPrev?.status && dNext?.status && dPrev.status !== dNext.status) {
+    changes.push(`Status: ${dPrev.status} → ${dNext.status}`);
+  }
+  if ((next.fateLog || []).length > (prev.fateLog || []).length) {
+    const fl = next.fateLog[next.fateLog.length - 1];
+    changes.push(`${fl.stat === "fate" ? "Fate" : "Fortune"} ${fl.delta > 0 ? `+${fl.delta}` : fl.delta}${fl.note ? ` (${fl.note})` : ""}`);
+  } else if ((next.fortuneSpent || 0) < (prev.fortuneSpent || 0) && (next.fortuneSpent || 0) === 0) {
+    changes.push("Fortune restored to full");
+  }
+
+  // 6. Gear additions, GM removals, restore approvals/denials & coins
+  const prevDiscLen = (prev.discardedLog || []).length;
+  const nextDisc = next.discardedLog || [];
+  if (nextDisc.length > prevDiscLen) {
+    const addedGmRems = nextDisc.slice(prevDiscLen).filter((e) => e && e.removedByGm);
+    if (addedGmRems.length) {
+      const names = addedGmRems.map((e) => e.name).slice(0, 3).join(", ");
+      changes.push(`GM removed gear: ${names}${addedGmRems.length > 3 ? ` (+${addedGmRems.length - 3})` : ""}`);
+    }
+  }
+  if (nextDisc.length < prevDiscLen) {
+    const prevGmCount = (prev.discardedLog || []).filter((e) => e && e.removedByGm).length;
+    const nextGmCount = nextDisc.filter((e) => e && e.removedByGm).length;
+    if (nextGmCount < prevGmCount) changes.push("GM restored removed gear");
+  }
+  const newDenied = nextDisc.filter((e, i) => e?.restoreRequest?.status === "denied" && (prev.discardedLog || [])[i]?.restoreRequest?.status !== "denied");
+  if (newDenied.length) changes.push(`GM declined restore for ${newDenied[0].name}`);
+
+  const prevInvCount = (prev.inventory || []).length + (prev.customItems || []).length;
+  const nextInvCount = (next.inventory || []).length + (next.customItems || []).length;
+  if (nextInvCount > prevInvCount) {
+    const addedLoot = (next.inventory || []).slice((prev.inventory || []).length).map((x) => x.name)
+      .concat((next.customItems || []).slice((prev.customItems || []).length).map((x) => x.name));
+    if (addedLoot.length) changes.push(`Gear added: ${addedLoot.slice(0, 3).join(", ")}${addedLoot.length > 3 ? ` (+${addedLoot.length - 3})` : ""}`);
+  }
+  if (typeof purseTotal === "function" && typeof fmtMoney === "function") {
+    const pDiff = purseTotal(next) - purseTotal(prev);
+    if (pDiff !== 0) changes.push(`Purse ${pDiff > 0 ? `+${fmtMoney(pDiff)}` : `−${fmtMoney(Math.abs(pDiff))}`}`);
+  }
+
+  if (!changes.length) return [];
+  const charName = next.name || prev.name || fallbackName;
+  return [{ charName, summary: changes.join(" · ") }];
 }
 
 function toCampaignDoc(cmp) {
@@ -5259,6 +5767,7 @@ async function pushSingleUserChar(charId) {
           reason: "deleted",
         }).catch(() => {});
         await removeCharFromMemberDoc(entry.campaignId, user.uid, charId).catch(() => {});
+        await deletePartyCard(entry.campaignId, charId).catch(() => {});
       }
       const res = await authFetch(url, { method: "DELETE" });
       if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
@@ -5276,9 +5785,25 @@ async function pushSingleUserChar(charId) {
       const latest = loadRoster();
       if (latest.chars[charId] && latest.chars[charId].updatedAt === entry.updatedAt) {
         latest.chars[charId].dirty = false;
+        latest.chars[charId].syncedUpdatedAt = entry.updatedAt;
         saveRoster(latest);
       }
       syncLiveShareIfOwned(charId, entry.data).catch(() => {});
+      if (entry.campaignId && /^cmp_[a-z0-9]{8,20}$/.test(entry.campaignId)) {
+        const joinedEntry = loadPlayerJoinedCampaigns().find((j) => j.campaignId === entry.campaignId);
+        if (joinedEntry) {
+          try {
+            const parsed = JSON.parse(entry.data || "{}");
+            const card = buildPartyCardFromState({
+              charId,
+              ownerUid: user.uid,
+              playerLabel: joinedEntry.playerLabel || user.displayName || user.email?.split("@")[0] || "Player",
+              stateObj: parsed,
+            });
+            if (card) upsertPartyCard(entry.campaignId, card).catch(() => {});
+          } catch { /* ignore */ }
+        }
+      }
     }
     syncState.status = "synced";
     syncState.lastSync = Date.now();
@@ -5314,6 +5839,8 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
       let activeChanged = false;
       let anyChanged = false;
       const toPush = [];
+      const newNotifs = [];
+      const newConflicts = [];
 
       remoteById.forEach((rem, id) => {
         const loc = roster.chars[id];
@@ -5322,7 +5849,43 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
           anyChanged = true;
         } else if (loc.deleted) {
           toPush.push(id);
+        } else if (loc.dirty && rem.updatedAt > (loc.syncedUpdatedAt || 0) && rem.data !== loc.data) {
+          // True two-sided sync conflict between browsers/devices: stash displaced copy safely!
+          if (rem.updatedAt >= (loc.updatedAt || 0)) {
+            const c = pushSyncConflict({
+              charId: id, name: loc.name, species: loc.species, career: loc.career,
+              data: loc.data, updatedAt: loc.updatedAt,
+              reason: "Local unsynced edits were stashed because a newer cloud save arrived from another device/GM.",
+            });
+            if (c) newConflicts.push(c);
+            const diffs = diffCharacterForNotifications(loc.data, rem.data, rem.name);
+            diffs.forEach((d) => {
+              const n = addPlayerNotif({ charId: id, charName: d.charName, kind: "gm", summary: d.summary });
+              if (n) newNotifs.push(n);
+            });
+            roster.chars[id] = rem;
+            anyChanged = true;
+            if (activeId === id) {
+              activeChanged = true;
+              lastKnownActiveUpdatedAt = rem.updatedAt || lastKnownActiveUpdatedAt;
+            }
+          } else {
+            const c = pushSyncConflict({
+              charId: id, name: rem.name, species: rem.species, career: rem.career,
+              data: rem.data, updatedAt: rem.updatedAt,
+              reason: "Cloud version was backed up here before pushing newer local edits from this browser.",
+            });
+            if (c) newConflicts.push(c);
+            toPush.push(id);
+          }
         } else if (rem.updatedAt > (loc.updatedAt || 0)) {
+          if (rem.data !== loc.data) {
+            const diffs = diffCharacterForNotifications(loc.data, rem.data, rem.name);
+            diffs.forEach((d) => {
+              const n = addPlayerNotif({ charId: id, charName: d.charName, kind: "gm", summary: d.summary });
+              if (n) newNotifs.push(n);
+            });
+          }
           roster.chars[id] = rem;
           anyChanged = true;
           if (activeId === id) {
@@ -5331,13 +5894,49 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
           }
         } else if ((loc.updatedAt || 0) > rem.updatedAt || loc.dirty) {
           toPush.push(id);
+        } else if (!loc.syncedUpdatedAt) {
+          loc.syncedUpdatedAt = rem.updatedAt;
         }
       });
 
+      const remoteNames = new Set(remoteDocs.map((r) => String(r.name || "").trim().toLowerCase()).filter(Boolean));
+      let projectedCount = remoteDocs.length;
       Object.values(roster.chars).forEach((loc) => {
         if (!remoteById.has(loc.id)) {
-          if (loc.deleted) delete roster.chars[loc.id];
-          else toPush.push(loc.id);
+          if (loc.deleted) {
+            delete roster.chars[loc.id];
+            return;
+          }
+          const isBlankBoot = !loc.dirty && !loc.species && !loc.career && !loc.name;
+          if (isBlankBoot && remoteDocs.length) return;
+          // Guard against a fresh/other browser's local-only characters overloading or duplicating cloud sync
+          const isNeverSynced = !loc.syncedUpdatedAt;
+          const locNameKey = String(loc.name || "").trim().toLowerCase();
+          const collidesName = isNeverSynced && remoteDocs.length > 0 && locNameKey && remoteNames.has(locNameKey);
+          const overflowsCap = isNeverSynced && remoteDocs.length > 0 && projectedCount >= MAX_CHARS_PER_ACCOUNT;
+          if (collidesName || overflowsCap) {
+            const c = pushSyncConflict({
+              charId: loc.id, name: loc.name, species: loc.species, career: loc.career,
+              data: loc.data, updatedAt: loc.updatedAt,
+              reason: overflowsCap
+                ? `Local character stashed to avoid exceeding the ${MAX_CHARS_PER_ACCOUNT}-character cloud limit.`
+                : `Local browser character "${loc.name}" stashed to avoid duplicating your cloud character.`,
+            });
+            if (c) newConflicts.push(c);
+            delete roster.chars[loc.id];
+            if (activeId === loc.id && remoteDocs.length) {
+              const newestRemote = remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
+              if (newestRemote) {
+                roster.activeId = newestRemote.id;
+                setTabActiveCharId(newestRemote.id);
+                activeChanged = true;
+              }
+            }
+            anyChanged = true;
+            return;
+          }
+          projectedCount += 1;
+          toPush.push(loc.id);
         }
       });
 
@@ -5368,6 +5967,13 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
       syncState.status = "synced";
       syncState.lastSync = Date.now();
       syncState.message = "";
+
+      if (newConflicts.length && typeof window !== "undefined" && typeof window.__onSyncConflicts === "function") {
+        window.__onSyncConflicts(newConflicts);
+      }
+      if (newNotifs.length && typeof window !== "undefined" && typeof window.__onPlayerNotifications === "function") {
+        window.__onPlayerNotifications(newNotifs);
+      }
 
       if (activeChanged && typeof onActiveUpdated === "function") {
         const updated = rosterLoadStateById(rosterActiveId());
@@ -5551,14 +6157,50 @@ function releaseLocalRosterCharFromCampaign(charId) {
 async function syncPlayerCampaigns() {
   const user = getAuthUser();
   if (!user) return [];
+  const prevJoined = loadPlayerJoinedCampaigns();
+  const prevJoinedMap = new Map(prevJoined.map((j) => [j.campaignId, j]));
   const cmps = await runCampaignsQuery("memberUids", user.uid);
   const out = [];
+  const cmpNotifs = [];
   for (const c of cmps) {
     let mem = null;
     try {
       const mRes = await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(c.id)}/members/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`);
       if (mRes.ok) mem = fromMemberDoc(await mRes.json());
     } catch { /* ignore */ }
+    const partyCards = await fetchCampaignPartyCards(c.id);
+    const prevJ = prevJoinedMap.get(c.id);
+    const nextLocks = mem?.setupLocks || {};
+    const nextReqs = mem?.unlockRequests || {};
+    if (prevJ) {
+      const prevLocks = prevJ.setupLocks || {};
+      const prevReqs = prevJ.unlockRequests || {};
+      const rosterSnap = loadRoster();
+      Object.keys(nextLocks).forEach((cid) => {
+        if (prevLocks[cid]?.locked !== nextLocks[cid]?.locked) {
+          const chName = rosterSnap.chars[cid]?.name || "Character";
+          const n = addPlayerNotif({
+            charId: cid,
+            charName: chName,
+            kind: "gm",
+            summary: nextLocks[cid]?.locked ? `GM locked Setup for ${chName}` : `GM unlocked Setup for ${chName}`,
+          });
+          if (n) cmpNotifs.push(n);
+        }
+      });
+      Object.keys(nextReqs).forEach((cid) => {
+        if (nextReqs[cid]?.status === "denied" && prevReqs[cid]?.status !== "denied") {
+          const chName = rosterSnap.chars[cid]?.name || "Character";
+          const n = addPlayerNotif({
+            charId: cid,
+            charName: chName,
+            kind: "gm",
+            summary: `GM declined Setup unlock request for ${chName}`,
+          });
+          if (n) cmpNotifs.push(n);
+        }
+      });
+    }
     out.push({
       campaignId: c.id,
       name: c.name,
@@ -5566,8 +6208,9 @@ async function syncPlayerCampaigns() {
       inviteCode: c.inviteCode,
       charIds: mem?.charIds || [],
       playerLabel: mem?.playerLabel || user.displayName || "",
-      setupLocks: mem?.setupLocks || {},
-      unlockRequests: mem?.unlockRequests || {},
+      setupLocks: nextLocks,
+      unlockRequests: nextReqs,
+      partyCards,
     });
   }
   savePlayerJoinedCampaigns(out);
@@ -5584,6 +6227,13 @@ async function syncPlayerCampaigns() {
       if (pj.charId && approvedCmp.charIds.includes(pj.charId)) {
         toLinkAfterApproval.push({ charId: pj.charId, campaignId: pj.campaignId });
       }
+      const n = addPlayerNotif({
+        charId: pj.charId || "",
+        charName: pj.charName || "",
+        kind: "gm",
+        summary: `GM approved your join request for "${approvedCmp.name || pj.campaignName || "Campaign"}"!`,
+      });
+      if (n) cmpNotifs.push(n);
       continue;
     }
     try {
@@ -5592,6 +6242,15 @@ async function syncPlayerCampaigns() {
       if (rRes.ok) {
         const doc = fromJoinRequestDoc(await rRes.json());
         if (doc) {
+          if (doc.status === "denied" && pj.status !== "denied") {
+            const n = addPlayerNotif({
+              charId: pj.charId || "",
+              charName: pj.charName || "",
+              kind: "gm",
+              summary: `GM declined join request for "${pj.campaignName || "Campaign"}"${doc.deniedReason ? `: ${doc.deniedReason}` : ""}`,
+            });
+            if (n) cmpNotifs.push(n);
+          }
           nextPending.push({
             ...pj,
             status: doc.status,
@@ -5609,6 +6268,24 @@ async function syncPlayerCampaigns() {
   savePlayerPendingJoins(nextPending);
   for (const item of toLinkAfterApproval) {
     await setSingleCharacterCampaignId(item.charId, item.campaignId).catch(() => {});
+    // Also ensure partyCard exists right after approval
+    const joinedObj = joinedMap.get(item.campaignId);
+    const r = loadRoster();
+    const ce = r.chars[item.charId];
+    if (joinedObj && ce?.data) {
+      try {
+        const card = buildPartyCardFromState({
+          charId: item.charId,
+          ownerUid: user.uid,
+          playerLabel: joinedObj.playerLabel || user.displayName || user.email?.split("@")[0] || "Player",
+          stateObj: JSON.parse(ce.data),
+        });
+        if (card) upsertPartyCard(item.campaignId, card).catch(() => {});
+      } catch { /* ignore */ }
+    }
+  }
+  if (cmpNotifs.length && typeof window !== "undefined" && typeof window.__onPlayerNotifications === "function") {
+    window.__onPlayerNotifications(cmpNotifs);
   }
 
   // Also ensure any approved member charIds are linked locally, and release any character removed/kicked from a campaign
@@ -5772,6 +6449,14 @@ async function playerJoinCampaign(rawCode, charId, playerLabel = "", note = "") 
   }
   if (!createRes.ok) throw new Error(`Could not submit join request (HTTP ${createRes.status})`);
 
+  // Pre-link campaignId on the chosen character (if not in another campaign) so GM sees the character
+  // IMMEDIATELY upon approving the join request without waiting for the player to refresh!
+  // (Firestore rules still block GM read until the GM approves & adds uid to memberUids.)
+  const prevCmpId = chosenCharId ? (roster.chars[chosenCharId]?.campaignId || "") : "";
+  if (chosenCharId && !prevCmpId) {
+    await setSingleCharacterCampaignId(chosenCharId, cid).catch(() => {});
+  }
+
   // Pre-mark local pending list so player sees waiting status immediately
   const pendingList = loadPlayerPendingJoins().filter((p) => p.campaignId !== cid);
   pendingList.unshift({
@@ -5795,7 +6480,14 @@ async function playerCancelJoinRequest(campaignId) {
   const reqUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/joinRequests/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`;
   const res = await authFetch(reqUrl, { method: "DELETE" });
   if (!res.ok && res.status !== 404) throw new Error(`Could not cancel join request (HTTP ${res.status})`);
+  const prev = loadPlayerPendingJoins().find((p) => p.campaignId === campaignId);
   savePlayerPendingJoins(loadPlayerPendingJoins().filter((p) => p.campaignId !== campaignId));
+  if (prev?.charId) {
+    const r = loadRoster();
+    if (r.chars[prev.charId]?.campaignId === campaignId) {
+      await setSingleCharacterCampaignId(prev.charId, "").catch(() => {});
+    }
+  }
 }
 
 function playerDismissPendingJoin(campaignId) {
@@ -5815,6 +6507,7 @@ async function archiveAndUnlinkCharFromPrevCampaign(campaignId, uid, charId, pla
     }).catch(() => {});
   }
   await removeCharFromMemberDoc(campaignId, uid, charId).catch(() => {});
+  await deletePartyCard(campaignId, charId).catch(() => {});
   releaseLocalRosterCharFromCampaign(charId);
 }
 
@@ -5888,6 +6581,7 @@ async function playerToggleCampaignChar(campaignId, charId, shouldLink) {
   if (shouldLink) {
     await setSingleCharacterCampaignId(charId, campaignId);
   } else {
+    await deletePartyCard(campaignId, charId).catch(() => {});
     releaseLocalRosterCharFromCampaign(charId);
     await pushSingleUserChar(charId);
   }
@@ -5998,6 +6692,7 @@ async function playerLeaveCampaign(campaignId) {
 
   // 1. Unlink all local characters attached to this campaign & release GM constraints (GM-removed flags, pending requests, setup lock)
   for (const cid of toUnlink) {
+    await deletePartyCard(campaignId, cid).catch(() => {});
     releaseLocalRosterCharFromCampaign(cid);
   }
   for (const cid of toUnlink) await pushSingleUserChar(cid);
@@ -6247,12 +6942,14 @@ async function fetchCampaignMembersWithChars(cmp, { prevParty = null, existingAr
       const cUrl = `${userCharsBaseUrl(slot.uid)}/${encodeURIComponent(slot.charId)}?key=${FIREBASE_API_KEY}`;
       const cRes = await authFetch(cUrl);
       if (cRes.status === 404 || cRes.status === 403) {
-        slot.chars = [];
-        slot.status = "error";
-        slot.error = cRes.status === 403 ? "Player unlinked this character" : "Character deleted or not found";
-        // Fallback auto-archive from GM's last known snapshot if player deleted/unlinked on an older app
         const prevSlot = prevBySlot.get(slot.slotId);
         const cachedData = prevSlot?.chars?.[0]?.data;
+        slot.chars = [];
+        slot.status = "error";
+        slot.error = cRes.status === 403
+          ? (cachedData ? "Player unlinked this character" : "Waiting for player's app to sync character…")
+          : "Character deleted or not found";
+        // Fallback auto-archive from GM's last known snapshot if player deleted/unlinked on an older app
         if (cachedData && !archivedCharIds.has(slot.charId)) {
           const ok = await writeCampaignArchiveSnapshot(cmp.id, {
             ownerUid: slot.uid,
@@ -6275,6 +6972,17 @@ async function fetchCampaignMembersWithChars(cmp, { prevParty = null, existingAr
       slot.lastSync = Date.now();
       slot.status = "synced";
       slot.error = "";
+      if (ch?.data) {
+        try {
+          const card = buildPartyCardFromState({
+            charId: ch.id,
+            ownerUid: slot.uid,
+            playerLabel: slot.playerLabel || "",
+            stateObj: JSON.parse(ch.data),
+          });
+          if (card) upsertPartyCard(cmp.id, card).catch(() => {});
+        } catch { /* ignore */ }
+      }
     } catch (err) {
       slot.status = "error";
       slot.error = err.message || String(err);
@@ -6748,6 +7456,9 @@ async function gmRemovePlayerVault(slotId) {
       reason: "removed",
     }).catch(() => {});
   }
+  if (slot.charId) {
+    await deletePartyCard(cmp.id, slot.charId).catch(() => {});
+  }
 
   // 1. Update Firestore member slot FIRST (or remove charId) so errors abort before mutating local state
   if (removeEntireMember) {
@@ -7041,6 +7752,13 @@ async function gmSaveSlotCharacter(slotId, charId, stateObj) {
     }
   }
   syncLiveShareIfOwned(charId, updated.data).catch(() => {});
+  const card = buildPartyCardFromState({
+    charId,
+    ownerUid: slot.uid,
+    playerLabel: slot.playerLabel || "",
+    stateObj,
+  });
+  if (card) upsertPartyCard(cmp.id, card).catch(() => {});
   return updated;
 }
 
@@ -7339,7 +8057,7 @@ function updateSyncUiOnly() {
    resolvedCareerSkills, creationSkillAdv,
    isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parseAmount, parseCoinsInput, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
-   ownedStorageLocations, containerStorageLabel, migrateState, isSafePortraitDataUrl, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
+   ownedStorageLocations, containerStorageLabel, isMountOrVehicle, allowedStorageLocationsForItem, migrateState, isSafePortraitDataUrl, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
    spellsOfLore, findSpell, findMiracle, invalidMagicItems, pruneInvalidMagic, skillMatchesEntry,
@@ -7349,6 +8067,8 @@ function updateSyncUiOnly() {
    validateCharacterJson, findImportMatch, rosterUpsertImported, getGmSecretDamage, setGmSecretDamage,
    getGmHiddenTalents, toggleGmHiddenTalent, getGmCorruptionRecord, updateGmCorruptionRecord, getGmGearRecord, updateGmGearRecord,
    getGmCombatTracker, updateGmCombatTracker, randomId,
+   loadSyncConflicts, dismissSyncConflict, restoreSyncConflict,
+   loadPlayerNotifs, markAllNotifsRead, clearPlayerNotifs, unreadNotifCount,
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, getActiveGmCampaignId, setActiveGmCampaignId, isGmUnlocked,
    createGmCampaign, regenerateGmInviteCode, deleteGmCampaign,
    gmHubState, syncGmCampaignsFromCloud,
@@ -7396,20 +8116,51 @@ const WH_ICONS = {
   portrait: `<circle cx="12" cy="8.5" r="3.8"/><path d="M5 20c.8-4 3.5-6.2 7-6.2s6.2 2.2 7 6.2"/>`,
   camera: `<path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5V10A1.5 1.5 0 0 1 4 8.5z"/><circle cx="12" cy="14" r="3.2"/>`,
   share: `<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.3 10.8l7.4-4.1M8.3 13.2l7.4 4.1"/>`,
+  bell: `<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>`,
+  eye: `<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>`,
+  users: `<circle cx="9" cy="8.5" r="3.2"/><path d="M3 20c.6-3.6 2.8-5.5 6-5.5s5.4 1.9 6 5.5"/><circle cx="16.5" cy="9.5" r="2.4"/><path d="M15.8 14.8c2.4.4 4.2 2 4.7 5.2"/>`,
 };
 function ico(name, cls = "") {
   const path = WH_ICONS[name] || "";
   return `<svg class="wh-ico${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 }
-function renderPortraitThumb(st, sizeCls = "md", { editable = false } = {}) {
+function renderPortraitThumb(st, sizeCls = "md", { editable = false, placeholder = false } = {}) {
   const src = st && isSafePortraitDataUrl(st.portrait) ? st.portrait : "";
   const inner = src
     ? `<img src="${esc(src)}" alt="${esc(st.name || "Character")} portrait" class="portrait-img">`
     : `<span class="portrait-empty">${ico("portrait", "lg")}</span>`;
-  if (editable) {
-    return `<button type="button" class="portrait-frame ${sizeCls} editable${src ? "" : " is-empty"}" data-act="uploadPortrait" title="${src ? "Change portrait" : "Upload portrait"}" aria-label="${src ? "Change character portrait" : "Upload character portrait"}">${inner}<span class="portrait-cam no-print">${ico("camera")}</span></button>`;
+  const sub = st
+    ? [st.species && SPECIES[st.species] ? SPECIES[st.species].short : (st.species || ""), st.career || ""].filter(Boolean).join(" · ")
+    : "";
+  if (src) {
+    return `<button type="button" class="portrait-frame ${sizeCls}${editable ? " editable" : " viewable"}" data-act="openPortraitModal" data-portrait-src="${esc(src)}" data-portrait-name="${esc(st.name || "Character")}" data-portrait-sub="${esc(sub)}" data-portrait-edit="${editable ? "1" : "0"}" title="${editable ? "View or change portrait" : "View large portrait"}" aria-label="${editable ? "View or change character portrait" : "View large character portrait"}">${inner}${editable ? `<span class="portrait-cam no-print">${ico("camera")}</span>` : ""}</button>`;
   }
-  return src ? `<span class="portrait-frame ${sizeCls}">${inner}</span>` : "";
+  if (editable) {
+    return `<button type="button" class="portrait-frame ${sizeCls} editable is-empty" data-act="uploadPortrait" title="Upload portrait" aria-label="Upload character portrait">${inner}<span class="portrait-cam no-print">${ico("camera")}</span></button>`;
+  }
+  return placeholder ? `<span class="portrait-frame ${sizeCls} is-empty gm-empty-slot" aria-hidden="true">${inner}</span>` : "";
+}
+function drawCroppedPortraitToDataUrl(imgSource, w, h) {
+  const size = 240;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#1b1815";
+  ctx.fillRect(0, 0, size, size);
+  const side = Math.min(w, h);
+  const sx = Math.floor((w - side) / 2);
+  const sy = Math.floor((h - side) / 2);
+  ctx.drawImage(imgSource, sx, sy, side, side, 0, 0, size, size);
+  let dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+  if (dataUrl.length > 26000) dataUrl = canvas.toDataURL("image/jpeg", 0.60);
+  if (dataUrl.length > 34000) {
+    const small = document.createElement("canvas");
+    small.width = 160; small.height = 160;
+    small.getContext("2d").drawImage(canvas, 0, 0, 160, 160);
+    dataUrl = small.toDataURL("image/jpeg", 0.64);
+  }
+  return dataUrl;
 }
 function compressPortraitFile(file) {
   return new Promise((resolve, reject) => {
@@ -7417,33 +8168,30 @@ function compressPortraitFile(file) {
       reject(new Error("Please pick an image file (PNG, JPG, or WebP)."));
       return;
     }
+    const tryBitmapFallback = () => {
+      if (typeof createImageBitmap !== "function") {
+        reject(new Error("Unsupported or unreadable image on this device."));
+        return;
+      }
+      createImageBitmap(file).then((bmp) => {
+        try {
+          const url = drawCroppedPortraitToDataUrl(bmp, bmp.width, bmp.height);
+          if (typeof bmp.close === "function") bmp.close();
+          resolve(url);
+        } catch (err) {
+          if (typeof bmp.close === "function") bmp.close();
+          reject(new Error(err?.message || "Could not process image."));
+        }
+      }).catch(() => reject(new Error("Unsupported or corrupted image.")));
+    };
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read that image."));
+    reader.onerror = () => tryBitmapFallback();
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error("Unsupported or corrupted image."));
+      img.onerror = () => tryBitmapFallback();
       img.onload = () => {
         try {
-          const size = 160;
-          const canvas = document.createElement("canvas");
-          canvas.width = size;
-          canvas.height = size;
-          const ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#1b1815";
-          ctx.fillRect(0, 0, size, size);
-          const side = Math.min(img.width, img.height);
-          const sx = Math.floor((img.width - side) / 2);
-          const sy = Math.floor((img.height - side) / 2);
-          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-          let dataUrl = canvas.toDataURL("image/jpeg", 0.78);
-          if (dataUrl.length > 18000) dataUrl = canvas.toDataURL("image/jpeg", 0.58);
-          if (dataUrl.length > 26000) {
-            const small = document.createElement("canvas");
-            small.width = 128; small.height = 128;
-            small.getContext("2d").drawImage(canvas, 0, 0, 128, 128);
-            dataUrl = small.toDataURL("image/jpeg", 0.62);
-          }
-          resolve(dataUrl);
+          resolve(drawCroppedPortraitToDataUrl(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
         } catch (err) {
           reject(new Error(err?.message || "Could not process image."));
         }
@@ -7535,9 +8283,90 @@ let devUi = {
 let feedbackUi = { open: false, kind: "bug", title: "", details: "", author: "", busy: false, error: "" };
 let shareUi = { open: false, source: "player", slotId: "", charId: "", name: "", shareId: "", shareOwnerUid: "", busy: false, error: "" };
 let sharedView = { shareId: typeof getShareIdFromLocation === "function" ? getShareIdFromLocation() : "", loading: false, error: "", record: null };
+let portraitModal = { open: false, src: "", name: "", sub: "", editable: false };
+let notifUi = { open: false };
+let partyUi = { open: false, campaignId: "" };
+const WAKE_KEY = "dkl-keep-awake-v1";
+let keepAwakeEnabled = safeLocalGet(WAKE_KEY) === "1";
+let wakeLockSentinel = null;
 let charAssignUi = { pickIdx: null, swapCh: null };
 let toastState = { msg: "", kind: "info", timer: null };
 let gmPollTimer = null;
+let playerPollTimer = null;
+function updateWakeBtnDom() {
+  const b = document.getElementById("wakeToggleBtn");
+  if (!b) return;
+  b.classList.toggle("active", !!keepAwakeEnabled);
+  b.setAttribute("aria-pressed", keepAwakeEnabled ? "true" : "false");
+  b.setAttribute("title", keepAwakeEnabled ? "Keep Screen Awake: ON (tap to turn off)" : "Keep Screen Awake: OFF (tap to stay awake)");
+}
+async function applyKeepAwake(enabled, { quiet = false } = {}) {
+  keepAwakeEnabled = !!enabled;
+  safeLocalSet(WAKE_KEY, keepAwakeEnabled ? "1" : "0");
+  updateWakeBtnDom();
+  if (typeof window !== "undefined" && window.AndroidBridge?.setKeepScreenOn) {
+    try { window.AndroidBridge.setKeepScreenOn(keepAwakeEnabled); } catch { /* ignore */ }
+  }
+  if (keepAwakeEnabled) {
+    if (typeof navigator !== "undefined" && navigator.wakeLock?.request) {
+      try {
+        if (!wakeLockSentinel || wakeLockSentinel.released) {
+          wakeLockSentinel = await navigator.wakeLock.request("screen");
+          wakeLockSentinel.addEventListener?.("release", () => { wakeLockSentinel = null; });
+        }
+      } catch { /* fallback to Android bridge or browser unsupported */ }
+    }
+    if (!quiet) showToast("Keep Screen Awake: ON", "ok");
+  } else {
+    if (wakeLockSentinel) {
+      try { await wakeLockSentinel.release(); } catch { /* ignore */ }
+      wakeLockSentinel = null;
+    }
+    if (!quiet) showToast("Keep Screen Awake: OFF", "info");
+  }
+}
+function renderNotifBadgeIntoDom() {
+  const btnEl = document.getElementById("notifBtn");
+  const badgeEl = document.getElementById("notifBadge");
+  if (!btnEl) return;
+  const list = loadPlayerNotifs();
+  const unread = unreadNotifCount();
+  const show = appRole === "player" && !sharedView.shareId && (isSignedIn() || list.length > 0);
+  btnEl.style.display = show ? "" : "none";
+  btnEl.classList.toggle("has-unread", unread > 0);
+  if (badgeEl) {
+    badgeEl.hidden = unread <= 0;
+    badgeEl.textContent = unread > 9 ? "9+" : String(unread);
+  }
+}
+function renderPartyFriendsCardsHtml(partyCards, activeCharId = "") {
+  const cards = Array.isArray(partyCards) ? partyCards : [];
+  if (!cards.length) {
+    return `<p class="small muted" style="margin:6px 0">No party mates synced yet. Characters appear here once party members or the GM syncs.</p>`;
+  }
+  return `<div class="party-friends-grid">${cards.map((c) => {
+    const isMe = activeCharId && c.charId === activeCharId;
+    const wPct = c.maxWounds > 0 ? Math.min(100, Math.round((c.curWounds / c.maxWounds) * 100)) : 100;
+    const wCls = c.maxWounds > 0 && c.curWounds <= Math.max(1, Math.floor(c.maxWounds * 0.35)) ? " over" : c.maxWounds > 0 && c.curWounds < c.maxWounds ? " near" : " ok-fill";
+    const meta = [c.species, c.career ? `${c.career}${c.careerTitle ? ` (${c.careerTitle})` : ""}` : ""].filter(Boolean).join(" · ");
+    const thumb = renderPortraitThumb({ name: c.name, species: c.species, career: c.career, portrait: c.portrait }, "gm", { editable: false, placeholder: true });
+    return `<div class="party-friend-card${isMe ? " is-me" : ""}">
+      <div class="party-friend-head">
+        ${thumb}
+        <div class="party-friend-info">
+          <div class="party-friend-name"><b>${esc(c.name || "Unnamed")}</b>${isMe ? ` <span class="tag active-tag">You</span>` : ""}${c.playerLabel ? ` <span class="tag">${esc(c.playerLabel)}</span>` : ""}</div>
+          <div class="small muted">${esc(meta || "Adventurer")}${c.status ? ` · ${esc(c.status)}` : ""}</div>
+        </div>
+      </div>
+      ${c.maxWounds > 0 ? `<div class="party-friend-hp">
+        <span class="small muted">Wounds</span>
+        <div class="trap-enc-bar"><div class="trap-enc-fill${wCls}" style="width:${wPct}%"></div></div>
+        <b class="small tabular-nums">${c.curWounds}/${c.maxWounds}</b>
+      </div>` : ""}
+      ${c.ambition ? `<div class="small party-friend-amb"><span class="muted">Ambition:</span> ${esc(c.ambition)}</div>` : ""}
+    </div>`;
+  }).join("")}</div>`;
+}
 function showToast(msg, kind = "info") {
   if (toastState.timer) { clearTimeout(toastState.timer); toastState.timer = null; }
   toastState.msg = String(msg || "");
@@ -7577,6 +8406,77 @@ function currentFeedbackContext() {
 function renderModalIntoDom() {
   const el = document.getElementById("appModal");
   if (!el) return;
+  if (portraitModal.open && portraitModal.src) {
+    el.innerHTML = `<div class="modal-backdrop" data-act="closePortraitModalBackdrop" role="dialog" aria-modal="true" aria-label="Character Portrait">
+      <div class="modal-card portrait-modal-card">
+        <div class="fb-modal-head">
+          <div>
+            <h3 style="margin:0">${esc(portraitModal.name || "Character Portrait")}</h3>
+            ${portraitModal.sub ? `<div class="small muted">${esc(portraitModal.sub)}</div>` : ""}
+          </div>
+          <button type="button" class="btn sm" data-act="closePortraitModal" aria-label="Close">×</button>
+        </div>
+        <div class="portrait-modal-img-wrap">
+          <img src="${esc(portraitModal.src)}" alt="${esc(portraitModal.name || "Character")} portrait" class="portrait-modal-img">
+        </div>
+        <div class="modal-actions">
+          ${portraitModal.editable ? `${btn("uploadPortrait", `${ico("camera")} Change Portrait`, "", "primary")}${btn("removePortraitFromModal", "Remove", "", "")}` : ""}
+          ${btn("closePortraitModal", "Close", "", portraitModal.editable ? "" : "primary")}
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
+  if (notifUi.open) {
+    const list = loadPlayerNotifs();
+    const rows = list.length
+      ? list.map((n) => `<div class="notif-row${n.read ? "" : " is-unread"}">
+          <div class="notif-row-head">
+            <b>${esc(n.charName || "Campaign Update")}</b>
+            <span class="small muted">${esc(fmtShortTime(n.ts))}</span>
+          </div>
+          <div class="small">${esc(n.summary)}</div>
+        </div>`).join("")
+      : `<p class="small muted" style="margin:8px 0">No GM changes or campaign notifications yet. When your GM awards XP, changes wounds/conditions, reveals mutations, or updates gear, updates appear here automatically.</p>`;
+    el.innerHTML = `<div class="modal-backdrop" data-act="closeNotifBackdrop" role="dialog" aria-modal="true" aria-label="Campaign Notifications">
+      <div class="modal-card fb-modal-card">
+        <div class="fb-modal-head">
+          <h3>${ico("bell")} Campaign Notifications</h3>
+          <button type="button" class="btn sm" data-act="closeNotifs" aria-label="Close">×</button>
+        </div>
+        <div class="notif-list">${rows}</div>
+        <div class="modal-actions">
+          ${list.length ? btn("clearNotifs", "Clear All", "", "sm") : ""}
+          ${btn("closeNotifs", "Close", "", "sm primary")}
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
+  if (partyUi.open) {
+    const joined = loadPlayerJoinedCampaigns();
+    const cmp = joined.find((j) => j.campaignId === partyUi.campaignId) || joined[0];
+    const cards = cmp?.partyCards || [];
+    const sharedAmbs = [...new Set(cards.map((c) => (c.partyAmbition || "").trim()).filter(Boolean))];
+    el.innerHTML = `<div class="modal-backdrop" data-act="closePartyBackdrop" role="dialog" aria-modal="true" aria-label="Campaign Party">
+      <div class="modal-card party-modal-card">
+        <div class="fb-modal-head">
+          <div>
+            <h3 style="margin:0">${ico("users")} ${esc(cmp?.name || "Campaign Party")}</h3>
+            ${cmp?.gmName ? `<div class="small muted">GM: ${esc(cmp.gmName)} · Basic companion info</div>` : ""}
+          </div>
+          <button type="button" class="btn sm" data-act="closePartyModal" aria-label="Close">×</button>
+        </div>
+        ${sharedAmbs.length ? `<div class="party-shared-amb small"><b>Party Ambition:</b> ${sharedAmbs.map(esc).join(" / ")}</div>` : ""}
+        ${renderPartyFriendsCardsHtml(cards, rosterActiveId())}
+        <div class="modal-actions">
+          ${btn("vaultSync", "↻ Refresh Party", "", "sm")}
+          ${btn("closePartyModal", "Close", "", "sm primary")}
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
   if (pendingImport) {
     const { state, match } = pendingImport;
     const impSp = state.species && SPECIES[state.species] ? SPECIES[state.species].short : (state.species || "—");
@@ -7719,6 +8619,23 @@ function handleJsonImportText(text) {
   showToast(`Imported "${S.name || "Character"}" as a new entry.`, "ok");
   return true;
 }
+function updatePlayerPolling() {
+  if (playerPollTimer) { clearInterval(playerPollTimer); playerPollTimer = null; }
+  if (appRole !== "player" || !isSignedIn() || sharedView.shareId || typeof setInterval !== "function") return;
+  const hasPending = loadPlayerPendingJoins().some((p) => p && p.status === "pending");
+  const hasJoined = loadPlayerJoinedCampaigns().length > 0;
+  if (!hasPending && !hasJoined) return;
+  const t = setInterval(() => {
+    if (appRole !== "player" || !isSignedIn() || sharedView.shareId) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (syncState.status === "syncing") return;
+    const activeTag = typeof document !== "undefined" ? document.activeElement?.tagName : "";
+    if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
+    syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
+  }, 15000);
+  if (t && typeof t.unref === "function") t.unref();
+  playerPollTimer = t;
+}
 function updateGmPolling() {
   if (gmPollTimer) { clearInterval(gmPollTimer); gmPollTimer = null; }
   if (appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher && typeof setInterval === "function") {
@@ -7736,6 +8653,7 @@ function updateGmPolling() {
     if (t && typeof t.unref === "function") t.unref();
     gmPollTimer = t;
   }
+  updatePlayerPolling();
 }
 const THEME_KEY = "dkl-theme";
 function loadTheme() {
@@ -8528,26 +9446,27 @@ function encTotals() {
 }
 function storageSelect(it, locations) {
   const loc = itemStorageLoc(S, it.key);
-  const isCont = containerStorageLabel(it.name) != null;
-  let opts = locations.filter((l) => !isCont || l === "Carried" || l === "Worn");
-  if (itemIsWeapon(S, it)) opts = opts.filter((l) => l !== "Worn");
+  const opts = allowedStorageLocationsForItem(S, it, locations);
   return `<select data-act-change="setItemStorage" data-arg="${esc(it.key)}">${opts.map((l) => opt(l, l, loc === l)).join("")}</select>`;
 }
 function containerPanels(containers) {
   if (!containers.length) return "";
-  return `<div class="gear-subhead"><h3>Containers</h3><span class="small muted">Stowed items count against bag capacity, not yours ${pg(299)}</span></div>
+  return `<div class="gear-subhead"><h3>Containers &amp; Mounts</h3><span class="small muted">Stowed items count against container/mount capacity, not yours ${pg(299)}</span></div>
     <div class="gear-containers-grid">${containers.map((c) => {
       const pct = c.capacity > 0 ? Math.min(100, Math.round((c.used / c.capacity) * 100)) : 0;
       const barCls = c.used > c.capacity ? " over" : c.used >= Math.ceil(c.capacity * 0.8) ? " near" : "";
+      const locBadge = c.mountedOn ? ` <span class="tag gm-src-tag">on ${esc(c.mountedOn)}</span>` : "";
       return `<div class="gear-cont-card">
         <div class="gear-cont-head">
-          <div><b>${esc(c.label)}</b> <span class="small muted">${esc(c.name)}</span></div>
+          <div><b>${esc(c.label)}</b> <span class="small muted">${esc(c.name)}</span>${locBadge}</div>
           <span class="tabular-nums small ${c.used > c.capacity ? "warn" : "ok"}"><b>${c.used}</b> / ${c.capacity} Enc</span>
         </div>
         <div class="trap-enc-bar"><div class="trap-enc-fill${barCls}" style="width:${pct}%"></div></div>
         <ul class="small gear-cont-list">${c.items.length ? c.items.map((i) => {
           const note = itemNoteOf(S, i.key).trim();
-          return `<li><span>${esc(i.name)}${note ? ` <span class="item-note-inline">— ${esc(note)}</span>` : ""}</span><span class="muted tabular-nums">${itemEnc(i)} Enc</span></li>`;
+          const encVal = i._mountedContainerUsed != null ? itemEnc(i) + i._mountedContainerUsed : itemEnc(i);
+          const nestedSub = i._mountedContainerUsed != null ? ` <span class="muted">(${itemEnc(i)} + ${i._mountedContainerUsed} inside)</span>` : "";
+          return `<li><span>${esc(i.name)}${nestedSub}${note ? ` <span class="item-note-inline">— ${esc(note)}</span>` : ""}</span><span class="muted tabular-nums">${encVal} Enc</span></li>`;
         }).join("") : "<li class='muted'>Empty</li>"}</ul>
       </div>`;
     }).join("")}</div>`;
@@ -9074,8 +9993,7 @@ function isShownInCombatTables(st, it) {
 }
 function trappingMoveSelect(row, storageLocs, prefs) {
   if (!prefs.quickMove) return "";
-  let opts = storageLocs.filter((l) => !row.isContainer || l === "Carried" || l === "Worn");
-  if (row.isWeapon) opts = opts.filter((l) => l !== "Worn");
+  const opts = allowedStorageLocationsForItem(S, { name: row.name, key: row.keys[0], category: row.isWeapon ? "weapon" : "trap" }, storageLocs);
   const arg = row.keys.map(encodeURIComponent).join(",");
   return `<select class="no-print trap-move" data-act-change="moveTrappingStack" data-arg="${esc(arg)}" aria-label="Move ${esc(row.name)}">${opts.map((l) => opt(l, l, row.loc === l)).join("")}</select>`;
 }
@@ -9183,6 +10101,12 @@ function containerArtSvg(c) {
     shape = `<path class="container-stroke" d="M6 8 Q18 4 30 8 L26 18 Q18 14 10 18 Z"/><rect class="container-stroke" x="11" y="18" width="14" height="18" rx="4"/><line class="container-stroke" x1="6" y1="8" x2="11" y2="18"/><line class="container-stroke" x1="30" y1="8" x2="25" y2="18"/>`;
   } else if (key.includes("saddlebag")) {
     shape = `<rect class="container-stroke" x="4" y="22" width="12" height="14" rx="3"/><rect class="container-stroke" x="20" y="22" width="12" height="14" rx="3"/><path class="container-stroke" d="M10 22 V18 M26 22 V18"/>`;
+  } else if (key.includes("horse") || key.includes("destrier") || key.includes("pony") || key.includes("mule")) {
+    shape = `<path class="container-stroke" d="M7 28 V20 Q9 15 16 15 H23 L27 9 L31 11 L28 17 V28 M11 28 V22 H23 V28 M11 15 L7 18"/>`;
+  } else if (key.includes("cart") || key.includes("wagon") || key.includes("coach")) {
+    shape = `<rect class="container-stroke" x="5" y="13" width="24" height="11" rx="2"/><circle class="container-stroke" cx="11" cy="28" r="4"/><circle class="container-stroke" cx="24" cy="28" r="4"/><line class="container-stroke" x1="29" y1="20" x2="34" y2="18"/>`;
+  } else if (key.includes("boat") || key.includes("barge") || key.includes("coracle")) {
+    shape = `<path class="container-stroke" d="M4 22 H32 L27 30 H9 Z"/><line class="container-stroke" x1="18" y1="22" x2="18" y2="9"/><path class="container-stroke" d="M18 10 L27 18 H18 Z"/>`;
   } else if (key.includes("large") && key.includes("sack")) {
     shape = `<path class="container-stroke" d="M18 6 L22 14 H14 Z"/><path class="container-stroke" d="M8 14 h20 q6 8 4 24 q-2 6 -12 6 q-10 0 -12 -6 q-2 -16 4 -24 Z"/>`;
   } else if (key.includes("sack")) {
@@ -9216,12 +10140,17 @@ function containerIconSvg(c, st, storageLocs, prefs, { mode = "sheet" } = {}) {
           : `<p class="container-items-empty small muted">Empty</p>`;
       })();
   const over = c.used > c.capacity;
-  const ownEff = Math.max(0, c.ownEnc - (c.loc === "Worn" ? 1 : 0));
+  const ownEff = c.mountedOn ? 0 : Math.max(0, c.ownEnc - (c.loc === "Worn" ? 1 : 0));
+  const locLine = c.mountedOn
+    ? `On <b>${esc(c.mountedOn)}</b> · ${c.ownEnc} + ${c.used} Enc on mount`
+    : c.isMount
+      ? `Mount / Vehicle · Carries up to ${c.capacity} Enc`
+      : `${esc(c.loc)} · Own Enc: ${ownEff}`;
   return `<figure class="container-card${over ? " container-over" : ""}">
     ${containerArtSvg(c)}
     <figcaption class="container-caption">
       <div class="container-head"><b>${esc(c.label)}</b> <span class="container-cap ${over ? "warn" : ""}">${c.used}/${c.capacity} Enc</span></div>
-      <div class="muted small">${esc(c.loc)} · Own Enc: ${ownEff}</div>
+      <div class="muted small">${locLine}</div>
       ${containerCapBarHtml(c)}
       ${itemList}
     </figcaption></figure>`;
@@ -9229,7 +10158,7 @@ function containerIconSvg(c, st, storageLocs, prefs, { mode = "sheet" } = {}) {
 function trappingsContainerArt(containers, st, storageLocs, prefs, { mode = "sheet" } = {}) {
   if (!containers.length) return "";
   return `<div class="trappings-containers-art" aria-label="Containers in use">
-    <div class="trap-panel-head"><b>Containers &amp; Bags</b><span class="small muted">Stowed items use bag capacity</span></div>
+    <div class="trap-panel-head"><b>Containers &amp; Mounts</b><span class="small muted">Stowed items use container/mount capacity</span></div>
     ${containers.map((c) => containerIconSvg(c, st, storageLocs, prefs, { mode })).join("")}
   </div>`;
 }
@@ -9483,7 +10412,7 @@ function sheetMobile(D, { readonly = false } = {}) {
       <div class="m-bag-cap">
         ${containerArtSvg(ct)}
         <div class="m-bag-meta">
-          <div class="m-bag-h"><span>${esc(ct.label)} <span class="muted small">(${esc(ct.loc)})</span></span><span class="${over ? "warn" : "muted"}">${ct.used} / ${ct.capacity}</span></div>
+          <div class="m-bag-h"><span>${esc(ct.label)} <span class="muted small">(${esc(ct.mountedOn ? `on ${ct.mountedOn}` : ct.loc)})</span></span><span class="${over ? "warn" : "muted"}">${ct.used} / ${ct.capacity}</span></div>
           ${containerCapBarHtml(ct)}
         </div>
       </div>
@@ -9597,7 +10526,17 @@ function viewSheet({ readonly = false } = {}) {
   return `<div class="sheet">
     ${readonly ? "" : `<div class="sheet-top-bar no-print">
       <span class="small muted">${S.shareId ? `${ico("share")} Live read-only link active` : ""}</span>
-      ${btn("openSharePlayer", `${ico("share")} ${S.shareId ? "Share Link (Live)" : "Share View"}`, "", S.shareId ? "sm is-shared" : "sm")}
+      <div class="row" style="gap:6px">
+        ${(() => {
+          const cid = rosterActiveId();
+          const joined = isSignedIn() ? loadPlayerJoinedCampaigns() : [];
+          const myCmp = joined.find((j) => (j.charIds || []).includes(cid)) || (joined.length === 1 ? joined[0] : null);
+          if (!myCmp) return "";
+          const cnt = (myCmp.partyCards || []).length;
+          return btn("openPartyModal", `${ico("users")} Party${cnt ? ` (${cnt})` : ""}`, myCmp.campaignId, "sm");
+        })()}
+        ${btn("openSharePlayer", `${ico("share")} ${S.shareId ? "Share Link (Live)" : "Share View"}`, "", S.shareId ? "sm is-shared" : "sm")}
+      </div>
     </div>`}
     <section class="sheet-page sheet-page-1">
     <div class="sheet-head${S.portrait || !readonly ? " has-portrait" : ""}">
@@ -9659,7 +10598,242 @@ function viewSheet({ readonly = false } = {}) {
     ${S.notes ? `<h3>Background notes</h3><p class="small">${esc(S.notes)}</p>` : ""}
     </section>
   </div>
-  ${sheetMobile(D, { readonly })}`;
+  ${sheetMobile(D, { readonly })}
+  ${renderPrintBookSheet(D, { locs, armour, shieldAp, items, total, containers, spells, blessings, miracles })}`;
+}
+function renderPrintBookSheet(D, { locs, armour, shieldAp, items, total, containers, spells, blessings, miracles }) {
+  const c = D.career;
+  const lv = D.level;
+  const spent = xpSpent(S);
+  const avail = S.xp.total - spent;
+  const maxF = D.fortune ?? 0;
+  const curF = Math.max(0, maxF - (S.fortuneSpent || 0));
+  const curW = S.curWounds != null ? S.curWounds : D.wounds;
+  const sb = bonus(D.chars.S.current || 0);
+  const tb = bonus(D.chars.T.current || 0);
+  const wpb = bonus(D.chars.WP.current || 0);
+  const corrMax = tb + wpb;
+  const basicAll = D.skills.filter((s) => !s.advanced);
+  const half = Math.ceil(basicAll.length / 2);
+  const basicLeft = basicAll.slice(0, half);
+  const basicRight = basicAll.slice(half);
+  const advTrained = D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career));
+  const pbSkillRows = (list) => list.map((s) => {
+    const chVal = D.chars[s.char]?.current ?? "";
+    return `<tr class="${s.career ? "pb-car" : ""}">
+      <td>${esc(s.name)}${s.career ? " ★" : ""}</td>
+      <td class="c">${s.char}</td>
+      <td class="c">${chVal}</td>
+      <td class="c">${s.adv || ""}</td>
+      <td class="c pb-tot">${s.value ?? ""}</td>
+    </tr>`;
+  }).join("");
+  const blankRows = (n, cols) => Array.from({ length: n }, () => `<tr class="pb-blank">${"<td>&nbsp;</td>".repeat(cols)}</tr>`).join("");
+  const groupedTals = groupTalentsByName(D.talents);
+  const weapons = sheetWeapons(D);
+  const pursePennies = purseTotal(S);
+  const gc = Math.floor(pursePennies / 240);
+  const ss = Math.floor((pursePennies % 240) / 12);
+  const dd = pursePennies % 12;
+  const portraitSrc = isSafePortraitDataUrl(S.portrait) ? S.portrait : "";
+  const condStr = Object.entries(S.conditions || {}).filter(([, v]) => v > 0).map(([k, v]) => `${k}${v > 1 ? ` ×${v}` : ""}`).join(", ");
+  const crits = (S.criticals || []).filter(Boolean);
+  const containerLabels = new Set(containers.map((ct) => ct.label));
+  const personItems = stackTrappingItems(S, items.filter((it) => !containerLabels.has(itemStorageLoc(S, it.key))), true);
+  const hitRows = [
+    ["Head", "01–09", locs.Head || 0],
+    ["Left Arm", "10–24", locs.Arms || 0],
+    ["Right Arm", "25–44", locs.Arms || 0],
+    ["Body", "45–79", locs.Body || 0],
+    ["Left Leg", "80–89", locs.Legs || 0],
+    ["Right Leg", "90–00", locs.Legs || 0],
+  ];
+  return `<div class="print-book-sheet" aria-hidden="true">
+    <section class="pb-page pb-page-1">
+      <div class="pb-banner">
+        <div class="pb-banner-title">CHARACTER SHEET</div>
+        <div class="pb-banner-sub">${esc(D.sp.name)} · ${esc(c.class)} · ${esc(c.name)} (${esc(lv.title)})</div>
+      </div>
+      <div class="pb-id-wrap${portraitSrc ? " has-portrait" : ""}">
+        <div class="pb-id-grid">
+          <div class="pb-field pb-span-2"><span>Name</span><b>${esc(S.name || "")}</b></div>
+          <div class="pb-field"><span>Species</span><b>${esc(D.sp.name)}</b></div>
+          <div class="pb-field"><span>Class</span><b>${esc(c.class)}</b></div>
+          <div class="pb-field pb-span-2"><span>Career</span><b>${esc(c.name)} — ${esc(lv.title)} (Tier ${S.careerLevel})</b></div>
+          <div class="pb-field"><span>Status</span><b>${esc(D.status)}</b></div>
+          <div class="pb-field"><span>Age / Height</span><b>${esc([S.appearance.age, S.appearance.height].filter(Boolean).join(" / "))}</b></div>
+          <div class="pb-field"><span>Hair / Eyes</span><b>${esc([S.appearance.hair, S.appearance.eyes].filter(Boolean).join(" / "))}</b></div>
+          <div class="pb-field pb-span-3"><span>Appearance</span><b>${esc(S.appearance.desc || "")}</b></div>
+        </div>
+        ${portraitSrc ? `<div class="pb-portrait-box"><img src="${esc(portraitSrc)}" alt=""></div>` : ""}
+      </div>
+
+      <div class="pb-sec-title">CHARACTERISTICS</div>
+      <table class="pb-char-tbl">
+        <thead>
+          <tr><th></th>${CHARS.map((ch) => {
+            const sch = c.advance_scheme[ch];
+            const inSch = sch && sch <= S.careerLevel;
+            return `<th class="${inSch ? "pb-car" : ""}">${ch}${sch ? ` <em>${sch === 1 ? "★" : `L${sch}`}</em>` : ""}</th>`;
+          }).join("")}</tr>
+        </thead>
+        <tbody>
+          <tr><th>Initial</th>${CHARS.map((ch) => `<td>${D.chars[ch].initial ?? ""}</td>`).join("")}</tr>
+          <tr><th>Advances</th>${CHARS.map((ch) => `<td>${D.chars[ch].adv ? `+${D.chars[ch].adv * 5}` : ""}</td>`).join("")}</tr>
+          <tr><th>Other</th>${CHARS.map((ch) => `<td>${D.chars[ch].other || ""}</td>`).join("")}</tr>
+          <tr class="pb-char-cur"><th>Current</th>${CHARS.map((ch) => `<td>${D.chars[ch].current ?? ""}</td>`).join("")}</tr>
+        </tbody>
+      </table>
+
+      <div class="pb-stat-panels">
+        <div class="pb-panel">
+          <div class="pb-panel-h">FATE &amp; FORTUNE</div>
+          <div class="pb-mini-grid">
+            <div><span>Fate</span><b>${D.fate}</b></div>
+            <div><span>Fortune</span><b>${curF} / ${maxF}</b></div>
+          </div>
+        </div>
+        <div class="pb-panel">
+          <div class="pb-panel-h">MOVEMENT</div>
+          <div class="pb-mini-grid pb-mini-3">
+            <div><span>Move</span><b>${D.move}</b></div>
+            <div><span>Walk</span><b>${D.walk}</b></div>
+            <div><span>Run</span><b>${D.run}</b></div>
+          </div>
+        </div>
+        <div class="pb-panel">
+          <div class="pb-panel-h">EXPERIENCE (XP)</div>
+          <div class="pb-mini-grid pb-mini-3">
+            <div><span>Current</span><b>${avail}</b></div>
+            <div><span>Spent</span><b>${spent}</b></div>
+            <div><span>Total</span><b>${S.xp.total}</b></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pb-sec-title">BASIC SKILLS <span class="pb-sub-hint">(★ = Career Skill)</span></div>
+      <div class="pb-two-col">
+        <table class="pb-tbl"><thead><tr><th>Name</th><th class="c">Ch</th><th class="c">Init</th><th class="c">Adv</th><th class="c">Skill</th></tr></thead><tbody>${pbSkillRows(basicLeft)}</tbody></table>
+        <table class="pb-tbl"><thead><tr><th>Name</th><th class="c">Ch</th><th class="c">Init</th><th class="c">Adv</th><th class="c">Skill</th></tr></thead><tbody>${pbSkillRows(basicRight)}</tbody></table>
+      </div>
+
+      <div class="pb-two-col pb-lower-1">
+        <div>
+          <div class="pb-sec-title">GROUPED &amp; ADVANCED SKILLS</div>
+          <table class="pb-tbl"><thead><tr><th>Name</th><th class="c">Ch</th><th class="c">Init</th><th class="c">Adv</th><th class="c">Skill</th></tr></thead>
+            <tbody>${pbSkillRows(advTrained)}${blankRows(Math.max(2, 6 - advTrained.length), 5)}</tbody>
+          </table>
+        </div>
+        <div>
+          <div class="pb-sec-title">AMBITIONS &amp; DOOMING</div>
+          <div class="pb-box">
+            <div class="pb-line"><b>Long-term:</b> ${esc(S.ambition || "")}</div>
+            <div class="pb-line"><b>Party:</b> ${esc(S.partyAmbition || "")}</div>
+            <div class="pb-line"><b>Dooming:</b> <i>${esc(S.dooming?.text || "")}</i></div>
+          </div>
+          <div class="pb-sec-title" style="margin-top:4px">CAREER PATH</div>
+          <div class="pb-career-row">${c.levels.map((l, i) => `<div class="pb-car-step${i + 1 === S.careerLevel ? " is-cur" : ""}"><b>${i + 1}. ${esc(l.title)}</b><span>${esc(`${l.status} ${l.standing}`)}</span></div>`).join("")}</div>
+          <div class="pb-ticks-note">Advancement Ticks: <b>${S.ticks}</b>${ticksNeeded(S) ? ` / ${ticksNeeded(S)}` : " (top tier)"}${S.careerHistory.length ? ` · Previous: ${S.careerHistory.map(esc).join(", ")}` : ""}</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pb-page pb-page-2">
+      <div class="pb-banner pb-banner-sm">
+        <div class="pb-banner-title">${esc(S.name || "CHARACTER SHEET")} — COMBAT, TALENTS &amp; TRAPPINGS</div>
+        <div class="pb-banner-sub">${esc(c.name)} (${esc(lv.title)})</div>
+      </div>
+
+      <div class="pb-two-col pb-combat-top">
+        <div>
+          <div class="pb-sec-title">WOUNDS &amp; CRITICALS</div>
+          <div class="pb-wounds-grid">
+            <div class="pb-w-cell"><span>SB</span><b>${sb}</b></div>
+            <div class="pb-w-cell"><span>2×TB</span><b>${2 * tb}</b></div>
+            <div class="pb-w-cell"><span>WPB</span><b>${wpb}</b></div>
+            <div class="pb-w-cell pb-w-max"><span>Max Wounds</span><b>${D.wounds}</b></div>
+            <div class="pb-w-cell pb-w-cur"><span>Current</span><b>${curW}</b></div>
+          </div>
+          <div class="pb-box pb-crits-box">
+            <div class="pb-line"><b>Conditions:</b> ${esc(condStr || "None")}</div>
+            <div class="pb-line"><b>Corruption:</b> ${S.corruption || 0} / ${corrMax} (TB+WPB)</div>
+            <div class="pb-line"><b>Critical Wounds:</b> ${crits.length ? crits.map(esc).join("; ") : ""}</div>
+          </div>
+        </div>
+        <div>
+          <div class="pb-sec-title">ARMOUR &amp; HIT LOCATIONS${shieldAp > 0 ? ` (Shield +${shieldAp})` : ""}</div>
+          <div class="pb-armour-split">
+            <table class="pb-tbl">
+              <thead><tr><th>Location</th><th class="c">Roll</th><th class="c">AP</th></tr></thead>
+              <tbody>${hitRows.map(([loc, roll, ap]) => `<tr><td>${loc}</td><td class="c">${roll}</td><td class="c pb-tot">${ap}</td></tr>`).join("")}</tbody>
+            </table>
+            <table class="pb-tbl">
+              <thead><tr><th>Armour Worn</th><th class="c">AP</th><th>Loc / Qualities</th></tr></thead>
+              <tbody>${armour.length ? armour.map((a) => `<tr><td>${esc(a.name)}</td><td class="c">${esc(a.ap)}</td><td>${esc([armourLocationsLabel(a), a.qualities && a.qualities !== "–" ? a.qualities : ""].filter(Boolean).join(" · "))}</td></tr>`).join("") : blankRows(3, 3)}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="pb-sec-title">WEAPONS</div>
+      <table class="pb-tbl">
+        <thead><tr><th>Name</th><th>Group</th><th class="c">Enc</th><th>Range / Reach</th><th>Damage</th><th>Qualities</th></tr></thead>
+        <tbody>${weapons.map(({ g, total: dmgTot, quals, note }) => `<tr>
+          <td><b>${esc(g.name)}</b>${note ? ` <i>(${esc(note)})</i>` : ""}</td>
+          <td>${esc(g.group || "")}</td>
+          <td class="c">${esc(g.enc ?? "")}</td>
+          <td>${esc(g.reach || g.range || "")}</td>
+          <td>${g.damage ? `${esc(g.damage)} (${esc(dmgTot)})` : "—"}</td>
+          <td>${esc(quals.join(", "))}</td>
+        </tr>`).join("")}${blankRows(Math.max(1, 3 - weapons.length), 6)}</tbody>
+      </table>
+
+      <div class="pb-sec-title">TALENTS (${groupedTals.length})</div>
+      <table class="pb-tbl">
+        <thead><tr><th style="width:22%">Talent</th><th class="c" style="width:7%">Rank</th><th>Description / Effect</th></tr></thead>
+        <tbody>${groupedTals.length ? groupedTals.map((t) => `<tr><td><b>${esc(t.name)}</b></td><td class="c">${t.count}</td><td>${esc(talentDisplayDesc(t.name, S) || "")}</td></tr>`).join("") : blankRows(2, 3)}</tbody>
+      </table>
+
+      <div class="pb-two-col pb-trappings-split">
+        <div>
+          <div class="pb-sec-title">TRAPPINGS &amp; ENCUMBRANCE (${total} / ${D.enc} Enc on person)</div>
+          <table class="pb-tbl">
+            <thead><tr><th>Item</th><th class="c">Loc</th><th class="c">Enc</th></tr></thead>
+            <tbody>${personItems.map((r) => `<tr><td>${esc(r.name)}${r.qty > 1 ? ` ×${r.qty}` : ""}${r.note ? ` <i>(${esc(r.note)})</i>` : ""}</td><td class="c">${esc(r.loc)}</td><td class="c">${r.effectiveEnc}</td></tr>`).join("")}${blankRows(Math.max(1, 4 - personItems.length), 3)}</tbody>
+          </table>
+        </div>
+        <div>
+          <div class="pb-sec-title">WEALTH &amp; CONTAINERS / MOUNTS</div>
+          <div class="pb-wealth-grid">
+            <div><span>Gold Crowns (GC)</span><b>${gc}</b></div>
+            <div><span>Silver Shillings (s)</span><b>${ss}</b></div>
+            <div><span>Brass Pennies (d)</span><b>${dd}</b></div>
+          </div>
+          ${containers.length ? containers.map((ct) => `<div class="pb-cont-box">
+            <div class="pb-cont-h"><b>${esc(ct.label)}</b>${ct.mountedOn ? ` (on ${esc(ct.mountedOn)})` : ` (${esc(ct.loc)})`} <span>${ct.used}/${ct.capacity} Enc</span></div>
+            <div class="pb-cont-items">${ct.items.length ? ct.items.map((i) => `${esc(i.name)}${i._mountedContainerUsed != null ? ` [${itemEnc(i) + i._mountedContainerUsed}]` : ""}`).join(", ") : "Empty"}</div>
+          </div>`).join("") : `<div class="pb-box"><div class="pb-line muted">No containers or mounts.</div></div>`}
+        </div>
+      </div>
+
+      ${spells.length || blessings.length || miracles.length ? `<div class="pb-sec-title">SPELLS &amp; PRAYERS</div>
+      <table class="pb-tbl">
+        <thead><tr><th>Name</th><th class="c">CN</th><th>Range</th><th>Target</th><th>Duration</th><th>Effect</th></tr></thead>
+        <tbody>
+          ${spells.map((s) => `<tr><td><b>${esc(s.name)}</b> (${esc(s.lore)})</td><td class="c">${esc(s.cn)}</td><td>${esc(s.range)}</td><td>${esc(s.target)}</td><td>${esc(s.duration)}</td><td>${esc(s.desc)}</td></tr>`).join("")}
+          ${blessings.map((b) => { const bl = DATA.blessings.find((x) => x.name === `Blessing of ${b}`) || {}; return `<tr><td><b>Blessing of ${esc(b)}</b></td><td class="c">–</td><td>${esc(bl.range)}</td><td>${esc(bl.target)}</td><td>${esc(bl.duration)}</td><td>${esc(bl.desc)}</td></tr>`; }).join("")}
+          ${miracles.map((m) => `<tr><td><b>${esc(m.name)}</b> (${esc(m.god)})</td><td class="c">–</td><td>${esc(m.range)}</td><td>${esc(m.target)}</td><td>${esc(m.duration)}</td><td>${esc(m.desc)}</td></tr>`).join("")}
+        </tbody>
+      </table>` : ""}
+
+      <div class="pb-sec-title">NOTES &amp; BACKGROUND</div>
+      <div class="pb-box pb-notes-box">
+        ${S.characterNotes ? `<div class="pb-notes-txt">${esc(S.characterNotes)}</div>` : ""}
+        ${S.notes ? `<div class="pb-notes-txt">${esc(S.notes)}</div>` : ""}
+        ${!S.characterNotes && !S.notes ? `<div class="pb-blank-lines"><div></div><div></div><div></div></div>` : ""}
+      </div>
+    </section>
+  </div>`;
 }
 
 /* ---------- advancement ---------- */
@@ -10396,10 +11570,10 @@ function renderGmOverviewCard(p) {
     "overview",
     slotId,
     "gm-card",
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""} ${lockPill}</h3>
         <div class="small muted">${esc(spShort)} · ${esc(carTitle)}</div>
-      </div>
+      </div></div>
       <div class="gm-card-actions">
         <button type="button" class="btn sm${st.shareId ? " is-shared" : ""}" data-act="openShareGm" data-arg="${esc(slotId)}" title="${st.shareId ? "Manage live share link" : "Share read-only sheet"}" aria-label="Share read-only sheet">${ico("share")}</button>
         ${btn("gmInspectSlot", "View Sheet", slotId, "sm")}
@@ -10488,9 +11662,38 @@ function gmPartySkillStats(activeParty) {
   return { top10, lowest10, advancedSkills };
 }
 function renderGmPartyOverviewTab(activeParty) {
+  const partyAmbMap = new Map();
+  activeParty.forEach((p) => {
+    const pa = String(p.st?.partyAmbition || "").trim();
+    if (!pa) return;
+    if (!partyAmbMap.has(pa)) partyAmbMap.set(pa, []);
+    partyAmbMap.get(pa).push(p.st?.name || "Unnamed");
+  });
+  const partyAmbRows = [...partyAmbMap.entries()].map(([txt, names]) =>
+    `<div class="gm-party-amb-item"><b>${esc(txt)}</b> <span class="small muted">(${names.map(esc).join(", ")})</span></div>`
+  ).join("") || `<p class="small muted" style="margin:0">No shared Party Ambition set yet.</p>`;
+  const charAmbRows = activeParty.map((p) => {
+    const amb = String(p.st?.ambition || "").trim();
+    return `<div class="gm-char-amb-row">
+      ${renderPortraitThumb(p.st, "xs", { placeholder: true })}
+      <div class="gm-char-amb-text">
+        <b>${esc(p.st?.name || "Unnamed")}</b> <span class="small muted">${esc(p.D?.career?.name || "")}</span>
+        <div class="small${amb ? "" : " muted"}">${amb ? esc(amb) : "No long-term ambition set"}</div>
+      </div>
+    </div>`;
+  }).join("");
+  const ambitionsBox = activeParty.length ? `<div class="box gm-party-amb-box" style="margin-bottom:12px">
+    <h3>Party &amp; Character Ambitions</h3>
+    <div class="gm-party-amb-shared">
+      <div class="gm-sec-lbl">Party Ambition</div>
+      ${partyAmbRows}
+    </div>
+    <div class="gm-sec-lbl" style="margin-top:10px">Long-Term Ambitions (${activeParty.length})</div>
+    <div class="gm-char-amb-grid">${charAmbRows}</div>
+  </div>` : "";
   const { top10, lowest10, advancedSkills } = gmPartySkillStats(activeParty);
   if (!top10.length) {
-    return `<div class="box"><p class="muted">No character characteristics/skills available yet. Ensure players have completed Characteristics and click <b>↻ Sync All Vaults</b>.</p></div>`;
+    return `${ambitionsBox}<div class="box"><p class="muted">No character characteristics/skills available yet. Ensure players have completed Characteristics and click <b>↻ Sync All Vaults</b>.</p></div>`;
   }
   const renderRows = (list, showWorst) => list.map((s, i) => `<tr>
     <td class="muted tabular-nums">${i + 1}</td>
@@ -10506,7 +11709,7 @@ function renderGmPartyOverviewTab(activeParty) {
         <td class="tabular-nums"><b class="ok">${s.best.value}%</b></td>
       </tr>`).join("")
     : `<tr><td colspan="3" class="muted">No players have advances in Advanced skills yet.</td></tr>`;
-  return `<div class="cols gm-party-ov-cols">
+  return `${ambitionsBox}<div class="cols gm-party-ov-cols">
     <div class="box">
       <h3>Top 10 Skills Overall</h3>
       <p class="small muted">Strongest party skills ranked by highest member score (excluding Languages).</p>
@@ -10569,10 +11772,10 @@ function renderGmXpCard(p) {
     "xp",
     slotId,
     "gm-card",
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}${xpMismatch ? ` · <span class="warn">unlogged XP edit</span>` : ""}</div>
-      </div>
+      </div></div>
       <div class="gm-combat-badges">
         <span class="gm-tb-pill">XP <b class="${availXp < 0 ? "xp-neg" : ""}">${availXp}</b>/${totalXp}</span>
       </div>`,
@@ -10666,10 +11869,10 @@ function renderGmCombatCard(p) {
     "combat",
     slotId,
     `gm-combat-card${secretDmg !== 0 ? " has-secret" : ""}`,
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
-      </div>
+      </div></div>
       <div class="gm-combat-badges">
         <span class="gm-tb-pill${secretDmg !== 0 ? " is-secret" : ""}">HP <b>${secretW}/${maxW}</b>${secretDmg !== 0 ? ` (${deltaTxt})` : ""}</span>
         <span class="gm-tb-pill">TB <b>${tb ?? "–"}</b></span>
@@ -10857,10 +12060,10 @@ function renderGmCorruptionCard(p) {
     "corruption",
     slotId,
     `gm-combat-card gm-corr-card${secretOff !== 0 || overThresh ? " has-secret" : ""}`,
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Threshold (TB+WPB): <b>${corrMax}</b></div>
-      </div>
+      </div></div>
       <div class="gm-combat-badges">
         ${overThresh ? `<span class="crit-pill"><b>Mutation Test!</b></span>` : ""}
         <span class="gm-tb-pill${secretOff !== 0 ? " is-secret" : ""}">Corr <b>${secretC}/${corrMax}</b>${secretOff !== 0 ? ` (${deltaTxt})` : ""}</span>
@@ -11078,10 +12281,10 @@ function renderGmGearCard(p) {
     "gear",
     slotId,
     `gm-combat-card gm-gear-card${hasPending ? " has-secret" : ""}`,
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
-      </div>
+      </div></div>
       <div class="gm-combat-badges">
         ${hasPendingRestore ? `<span class="tag gm-lock-pill req">⏳ Restore Req</span>` : ""}
         ${hasPending ? `<span class="gm-tb-pill is-secret">${esc(pendingSummary)} secret</span>` : ""}
@@ -11419,11 +12622,11 @@ function maskVaultCode(code) {
 function vaultBadgeLabel() {
   const count = rosterEntries().length;
   const c = ico("cloud");
-  if (!isSignedIn()) return `${c} Sign In (${count})`;
-  if (syncState.status === "syncing") return `${c} Syncing… (${count})`;
-  if (syncState.status === "offline") return `${c} Offline (${count})`;
-  if (syncState.status === "error") return `${c} Sync! (${count})`;
-  return `${c} Synced (${count})`;
+  if (!isSignedIn()) return `${c}<span class="vault-hdr-lbl"> Sign In</span> (${count})`;
+  if (syncState.status === "syncing") return `${c}<span class="vault-hdr-lbl"> Syncing…</span> (${count})`;
+  if (syncState.status === "offline") return `${c}<span class="vault-hdr-lbl"> Offline</span> (${count})`;
+  if (syncState.status === "error") return `${c}<span class="vault-hdr-lbl"> Sync!</span> (${count})`;
+  return `${c}<span class="vault-hdr-lbl"> Synced</span> (${count})`;
 }
 function renderVaultDrawer() {
   if (!syncState.drawerOpen) return "";
@@ -11471,10 +12674,14 @@ function renderVaultDrawer() {
           <span><b>${esc(c.name || "(Unnamed)")}</b>${c.career ? ` <span class="muted">· ${esc(c.career)}</span>` : ""}${otherCmp ? ` <span class="tag">in ${esc(otherCmp.name)}</span>` : ""}</span>
         </label>`;
       }).join("");
+      const partyCnt = Array.isArray(j.partyCards) ? j.partyCards.length : 0;
       return `<div class="joined-cmp-row">
         <div class="joined-cmp-head">
           <div><b>${esc(j.name)}</b>${j.gmName ? ` <span class="small muted">GM: ${esc(j.gmName)}</span>` : ""}</div>
-          ${btn("playerLeaveCmp", "Leave", j.campaignId, "sm")}
+          <div class="row" style="gap:5px">
+            ${btn("openPartyModal", `${ico("users")} Party${partyCnt ? ` (${partyCnt})` : ""}`, j.campaignId, "sm")}
+            ${btn("playerLeaveCmp", "Leave", j.campaignId, "sm")}
+          </div>
         </div>
         <div class="small muted">Characters in this campaign (select one or more):</div>
         <div class="joined-char-list">${charChecks}</div>
@@ -11533,22 +12740,41 @@ function renderVaultDrawer() {
         ${btn("authDeleteAcct", "Delete My Account & Cloud Data", "", "sm")}
       </details>`
     : renderAuthCard({ compact: true, note: "Sign in to sync characters across PC & Android and join GM campaigns." });
-  return `<div class="vault-drawer-wrap">
-    <div class="vault-panel">
-      <div class="vault-panel-head">
-        <b>Characters &amp; Firebase Account</b>
-        ${btn("toggleVault", "Close ×", "", "sm")}
+  const conflicts = loadSyncConflicts();
+  const conflictStashHtml = conflicts.length ? `<div class="vault-conflict-stash">
+    <div class="vault-col-head"><span>⚠ Sync Conflict Stash (${conflicts.length})</span></div>
+    <p class="small muted" style="margin:0 0 8px">Saved automatically so switching browsers never overwrites or overloads your cloud characters.</p>
+    <div class="vault-conflict-list">${conflicts.map((c) => `<div class="vault-conflict-row">
+      <div class="vault-char-info">
+        <div class="vault-char-name"><b>${esc(c.name || "(Unnamed)")}</b> <span class="small muted">${esc([c.species, c.career].filter(Boolean).join(" · "))}</span></div>
+        <div class="small muted">${esc(c.reason)} · ${esc(fmtShortTime(c.stashedAt))}</div>
       </div>
-      <div class="vault-cols">
-        <div class="vault-col">
-          <div class="vault-col-head"><span>Your Characters (${list.length} / ${MAX_CHARS_PER_ACCOUNT})</span>${btn("rosterNew", "+ New Character", "", "sm primary", atLimit)}</div>
-          ${atLimit ? `<div class="small muted" style="margin-bottom:6px">Maximum ${MAX_CHARS_PER_ACCOUNT} characters per account reached. Delete an unused character to create another.</div>` : ""}
-          <div class="vault-char-list">${rowsHtml}</div>
+      <div class="vault-char-ctl">
+        ${btn("conflictRestoreCopy", "Restore Copy", c.id, "sm primary", atLimit)}
+        ${c.charId && list.some((x) => x.id === c.charId) ? btn("conflictRestoreOverwrite", "Overwrite", c.id, "sm") : ""}
+        ${btn("conflictDismiss", "Dismiss", c.id, "sm")}
+      </div>
+    </div>`).join("")}</div>
+  </div>` : "";
+  return `<div class="vault-modal-backdrop" data-act="closeVaultBackdrop" role="dialog" aria-modal="true" aria-label="Characters and Firebase Account">
+    <div class="vault-drawer-wrap">
+      <div class="vault-panel">
+        <div class="vault-panel-head">
+          <b>Characters &amp; Firebase Account</b>
+          ${btn("toggleVault", "Close ×", "", "sm")}
         </div>
-        <div class="vault-col vault-cloud-col">
-          <div class="vault-col-head"><span>Firebase Account &amp; Campaigns</span></div>
-          ${cloudHtml}
-          <div class="vault-status">${statusLine}</div>
+        ${conflictStashHtml}
+        <div class="vault-cols">
+          <div class="vault-col">
+            <div class="vault-col-head"><span>Your Characters (${list.length} / ${MAX_CHARS_PER_ACCOUNT})</span>${btn("rosterNew", "+ New Character", "", "sm primary", atLimit)}</div>
+            ${atLimit ? `<div class="small muted" style="margin-bottom:6px">Maximum ${MAX_CHARS_PER_ACCOUNT} characters per account reached. Delete an unused character to create another.</div>` : ""}
+            <div class="vault-char-list">${rowsHtml}</div>
+          </div>
+          <div class="vault-col vault-cloud-col">
+            <div class="vault-col-head"><span>Firebase Account &amp; Campaigns</span></div>
+            ${cloudHtml}
+            <div class="vault-status">${statusLine}</div>
+          </div>
         </div>
       </div>
     </div>
@@ -12157,6 +13383,8 @@ function render() {
     renderMobileBottomNavIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
+    renderNotifBadgeIntoDom();
+    updateWakeBtnDom();
     updateGmPolling();
     syncHeaderHeightVar();
     syncHashFromState({ push: false });
@@ -12199,6 +13427,8 @@ function render() {
     renderMobileBottomNavIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
+    renderNotifBadgeIntoDom();
+    updateWakeBtnDom();
     updateGmPolling();
     syncHeaderHeightVar();
     syncHashFromState({ push: false });
@@ -12241,6 +13471,8 @@ function render() {
     renderGlobalLookupIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
+    renderNotifBadgeIntoDom();
+    updateWakeBtnDom();
     document.getElementById("nav").innerHTML = nav;
     let bodyHtml = VIEWS[step]();
     if (LOCKABLE_SETUP_STEPS.has(step) && step !== "appearance" && (setupLock.locked || setupLock.mode === "gm-unlocked")) {
@@ -12376,13 +13608,64 @@ const ACTIONS = {
   },
   rollEyes: () => { S.appearance.eyes = pick(SPECIES[S.species].eyes); },
   rollHair: () => { S.appearance.hair = pick(SPECIES[S.species].hair); },
+  openPortraitModal: (_, el) => {
+    const src = el?.dataset?.portraitSrc || "";
+    if (!src || !isSafePortraitDataUrl(src)) return;
+    portraitModal = {
+      open: true,
+      src,
+      name: el.dataset.portraitName || "Character Portrait",
+      sub: el.dataset.portraitSub || "",
+      editable: el.dataset.portraitEdit === "1",
+    };
+  },
+  closePortraitModal: () => { portraitModal.open = false; },
+  closePortraitModalBackdrop: (_, el, ev) => {
+    if (!ev || ev.target === el) portraitModal.open = false;
+  },
+  removePortraitFromModal: () => {
+    S.portrait = "";
+    portraitModal.open = false;
+    showToast("Character portrait removed.", "info");
+  },
   uploadPortrait: () => {
+    if (typeof window !== "undefined" && window.AndroidBridge?.pickPortrait) {
+      window.AndroidBridge.pickPortrait();
+      return;
+    }
     const inp = document.getElementById("portraitIn");
-    if (inp) inp.click();
+    if (inp) {
+      inp.value = "";
+      inp.click();
+    }
   },
   removePortrait: () => {
     S.portrait = "";
+    portraitModal.open = false;
     showToast("Character portrait removed.", "info");
+  },
+  toggleNotifs: () => {
+    notifUi.open = !notifUi.open;
+    if (notifUi.open) markAllNotifsRead();
+  },
+  closeNotifs: () => { notifUi.open = false; },
+  closeNotifBackdrop: (_, el, ev) => {
+    if (!ev || ev.target === el) notifUi.open = false;
+  },
+  clearNotifs: () => {
+    clearPlayerNotifs();
+    showToast("Notifications cleared.", "info");
+  },
+  openPartyModal: (campaignId) => {
+    syncState.drawerOpen = false;
+    partyUi = { open: true, campaignId: campaignId || "" };
+  },
+  closePartyModal: () => { partyUi.open = false; },
+  closePartyBackdrop: (_, el, ev) => {
+    if (!ev || ev.target === el) partyUi.open = false;
+  },
+  toggleKeepAwake: () => {
+    applyKeepAwake(!keepAwakeEnabled);
   },
   rollAllAppearance: () => {
     if (!SPECIES[S.species]) return;
@@ -12687,6 +13970,34 @@ const ACTIONS = {
   },
   toggleNavDone: () => { navShowCompleted = !navShowCompleted; },
   toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
+  closeVaultBackdrop: (_, el, ev) => {
+    if (!ev || ev.target === el) syncState.drawerOpen = false;
+  },
+  conflictRestoreCopy: (conflictId) => {
+    const res = restoreSyncConflict(conflictId, "copy");
+    if (!res.ok) { showToast(res.error || "Could not restore character.", "error"); return; }
+    S = res.state;
+    step = defaultStepForCharacter(S);
+    safeSessionSet(STEP_KEY, step);
+    loadUndoStackForChar(res.id);
+    syncState.drawerOpen = false;
+    showToast(`Restored "${S.name}" as a new copy.`, "ok");
+  },
+  conflictRestoreOverwrite: (conflictId) => {
+    if (!confirm("Overwrite your current character with this stashed version?")) return;
+    const res = restoreSyncConflict(conflictId, "overwrite");
+    if (!res.ok) { showToast(res.error || "Could not restore character.", "error"); return; }
+    S = res.state;
+    step = defaultStepForCharacter(S);
+    safeSessionSet(STEP_KEY, step);
+    loadUndoStackForChar(res.id);
+    syncState.drawerOpen = false;
+    showToast(`Restored stashed version of "${S.name}".`, "ok");
+  },
+  conflictDismiss: (conflictId) => {
+    dismissSyncConflict(conflictId);
+    showToast("Removed stashed conflict.", "info");
+  },
   rosterOpen: (id) => {
     const next = rosterLoadStateById(id);
     if (next) {
@@ -13493,9 +14804,14 @@ const ACTIONS = {
   saveJson: () => {
     const exportObj = Object.assign({ _charId: rosterActiveId() }, S);
     const json = JSON.stringify(exportObj, null, 1);
+    if (!json || json.length < 2) {
+      showToast("Could not serialize character data.", "error");
+      return;
+    }
     const filename = `${(S.name || "character").replace(/[^\w-]+/g, "_")}.character.json`;
     if (window.AndroidBridge?.saveFile) {
-      window.AndroidBridge.saveFile(filename, "application/json", bytesToBase64(new TextEncoder().encode(json)));
+      const encoded = utf8ToBase64(json);
+      window.AndroidBridge.saveFile(filename, "application/json", encoded);
       return;
     }
     const blob = new Blob([json], { type: "application/json" });
@@ -13652,7 +14968,7 @@ const ACTIONS = {
     const json = JSON.stringify(payload, null, 2);
     const fn = `dkl_debug_${Date.now()}.json`;
     if (window.AndroidBridge?.saveFile) {
-      window.AndroidBridge.saveFile(fn, "application/json", bytesToBase64(new TextEncoder().encode(json)));
+      window.AndroidBridge.saveFile(fn, "application/json", utf8ToBase64(json));
       showToast("Debug snapshot exported.", "ok");
       return;
     }
@@ -13980,7 +15296,7 @@ const ACTIONS = {
     const json = JSON.stringify(Object.assign({ _charId: arc.charId }, obj), null, 1);
     const filename = `${(arc.name || obj.name || "archived_character").replace(/[^\w-]+/g, "_")}.character.json`;
     if (window.AndroidBridge?.saveFile) {
-      window.AndroidBridge.saveFile(filename, "application/json", bytesToBase64(new TextEncoder().encode(json)));
+      window.AndroidBridge.saveFile(filename, "application/json", utf8ToBase64(json));
       return;
     }
     const blob = new Blob([json], { type: "application/json" });
@@ -14797,11 +16113,18 @@ const ACTIONS = {
 };
 function bytesToBase64(bytes) {
   let bin = "";
-  const chunk = 0x8000;
+  const chunk = 0x4000;
   for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    const slice = bytes.subarray(i, Math.min(i + chunk, bytes.length));
+    for (let j = 0; j < slice.length; j++) bin += String.fromCharCode(slice[j]);
   }
   return btoa(bin);
+}
+function utf8ToBase64(str) {
+  if (typeof TextEncoder === "function") {
+    return bytesToBase64(new TextEncoder().encode(String(str)));
+  }
+  return btoa(unescape(encodeURIComponent(String(str))));
 }
 function clampCareerAdv() {
   Object.keys(S.careerAdv).forEach((n) => {
@@ -14837,7 +16160,7 @@ document.addEventListener("click", (ev) => {
   const actName = el.dataset.act;
   const actArg = el.dataset.arg;
   const preserveClickFocus = ["charBonus", "careerAdv", "setCareerAdv", "toggleSpeciesSkill", "toggleSpell", "toggleMiracle"].includes(actName);
-  fn(actArg, el);
+  fn(actArg, el, ev);
   render();
   if (preserveClickFocus && actArg !== undefined) {
     const match = [...document.querySelectorAll(`[data-act="${actName}"]`)].find((n) => n.dataset.arg === actArg && !n.disabled);
@@ -15142,7 +16465,10 @@ document.addEventListener("change", (ev) => {
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
     let closed = false;
-    if (shareUi.open) { shareUi.open = false; shareUi.error = ""; closed = true; }
+    if (portraitModal.open) { portraitModal.open = false; closed = true; }
+    else if (notifUi.open) { notifUi.open = false; closed = true; }
+    else if (partyUi.open) { partyUi.open = false; closed = true; }
+    else if (shareUi.open) { shareUi.open = false; shareUi.error = ""; closed = true; }
     else if (feedbackUi.open) { feedbackUi.open = false; feedbackUi.error = ""; closed = true; }
     else if (pendingImport) { pendingImport = null; closed = true; }
     else if (gmUi.moreOpen) { gmUi.moreOpen = false; closed = true; }
@@ -15170,6 +16496,7 @@ if (portraitInEl && portraitInEl.addEventListener) {
     if (!f) return;
     compressPortraitFile(f).then((dataUrl) => {
       S.portrait = dataUrl;
+      if (portraitModal.open) portraitModal.src = dataUrl;
       showToast("Portrait updated.", "ok");
       render();
     }).catch((err) => {
@@ -15179,6 +16506,7 @@ if (portraitInEl && portraitInEl.addEventListener) {
   });
 }
 applyTheme(loadTheme());
+if (keepAwakeEnabled) applyKeepAwake(true, { quiet: true });
 if (sharedView.shareId) {
   loadSharedCharacterFromUrl();
 } else {
@@ -15207,8 +16535,42 @@ if (typeof window !== "undefined" && window.addEventListener) {
       syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
     }
   });
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      if (keepAwakeEnabled) applyKeepAwake(true, { quiet: true });
+      if (!isSignedIn()) return;
+      if (appRole === "player" && !sharedView.shareId) {
+        syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
+      }
+    });
+  }
 }
 if (typeof window !== "undefined") {
+  window.__onNativePortraitPicked = (dataUrl, errMsg) => {
+    if (errMsg) {
+      showToast(errMsg, "error");
+      return;
+    }
+    if (!dataUrl || !isSafePortraitDataUrl(dataUrl)) return;
+    S.portrait = dataUrl;
+    if (portraitModal.open) portraitModal.src = dataUrl;
+    showToast("Portrait updated.", "ok");
+    render();
+  };
+  window.__onPlayerNotifications = (added) => {
+    renderNotifBadgeIntoDom();
+    if (Array.isArray(added) && added.length) {
+      const first = added[0];
+      const more = added.length > 1 ? ` (+${added.length - 1} more)` : "";
+      showToast(`GM Update (${first.charName || "Campaign"}): ${first.summary}${more}`, "info");
+    }
+  };
+  window.__onSyncConflicts = (added) => {
+    if (Array.isArray(added) && added.length) {
+      showToast(`Sync conflict stashed (${added.length}) — open Account to review or restore.`, "info");
+    }
+  };
   window.__onCrossTabRosterChange = (info) => {
     if (!info) return;
     if (info.sameChar && info.type === "char-deleted") {

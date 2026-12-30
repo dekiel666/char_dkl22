@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -12,6 +15,7 @@ import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.util.Base64
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.ValueCallback
@@ -41,8 +45,10 @@ import androidx.webkit.WebViewAssetLoader
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -57,6 +63,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_INDEX_SHA = "index_sha"
         private const val KEY_TEMPLATE_ETAG = "template_etag"
         private const val KEY_APK_ASSET_SHA = "apk_asset_sha"
+        private const val KEY_PENDING_SAVE_NAME = "pending_save_name"
     }
 
     private lateinit var webView: WebView
@@ -81,20 +88,66 @@ class MainActivity : AppCompatActivity() {
         callback.onReceiveValue(if (uri != null) arrayOf(uri) else null)
     }
 
+    private val pickPortraitLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri == null) {
+            deliverNativePortraitResult(null, null)
+            return@registerForActivityResult
+        }
+        ioExecutor.execute {
+            try {
+                val dataUrl = decodeAndCompressPortrait(uri)
+                deliverNativePortraitResult(dataUrl, null)
+            } catch (e: Exception) {
+                deliverNativePortraitResult(null, e.message ?: "Could not load selected image.")
+            }
+        }
+    }
+
     private val saveFileLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val bytes = pendingSaveBytes
-        val name = pendingSaveName
+        val cacheFile = File(cacheDir, "pending_export.bin")
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val bytes = pendingSaveBytes ?: if (cacheFile.isFile && cacheFile.length() > 0L) {
+            try { cacheFile.readBytes() } catch (_: Exception) { null }
+        } else null
+        val name = pendingSaveName.ifBlank { prefs.getString(KEY_PENDING_SAVE_NAME, "character") ?: "character" }
         pendingSaveBytes = null
-        if (result.resultCode != Activity.RESULT_OK || bytes == null) return@registerForActivityResult
+        try { if (cacheFile.exists()) cacheFile.delete() } catch (_: Exception) {}
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        if (bytes == null || bytes.isEmpty()) {
+            Toast.makeText(this, "Save failed: export data was empty.", Toast.LENGTH_LONG).show()
+            return@registerForActivityResult
+        }
         val uri = result.data?.data ?: return@registerForActivityResult
         try {
-            contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(bytes)
-                out.flush()
+            var wrote = false
+            try {
+                contentResolver.openFileDescriptor(uri, "wt")?.use { pfd ->
+                    FileOutputStream(pfd.fileDescriptor).use { fos ->
+                        fos.write(bytes)
+                        fos.flush()
+                        try { pfd.fileDescriptor.sync() } catch (_: Exception) {}
+                    }
+                    wrote = true
+                }
+            } catch (_: Exception) {
+                wrote = false
             }
-            Toast.makeText(this, "Saved $name", Toast.LENGTH_SHORT).show()
+            if (!wrote) {
+                val stream = contentResolver.openOutputStream(uri, "wt")
+                    ?: contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Unable to open destination file.")
+                stream.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                }
+            }
+            val kb = if (bytes.size >= 1024) "${(bytes.size + 512) / 1024} KB" else "${bytes.size} B"
+            Toast.makeText(this, "Saved $name ($kb)", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
@@ -176,15 +229,13 @@ class MainActivity : AppCompatActivity() {
                     val intent = if (wantsImage) {
                         Intent(Intent.ACTION_GET_CONTENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             type = "image/*"
-                            putExtra(
-                                Intent.EXTRA_MIME_TYPES,
-                                arrayOf("image/jpeg", "image/png", "image/webp", "image/*")
-                            )
                         }
                     } else {
                         Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             type = "*/*"
                             putExtra(
                                 Intent.EXTRA_MIME_TYPES,
@@ -456,8 +507,17 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 try {
                     val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                    if (bytes.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "Nothing to save (empty file).", Toast.LENGTH_LONG).show()
+                        return@runOnUiThread
+                    }
                     pendingSaveBytes = bytes
                     pendingSaveName = filename
+                    try {
+                        writeAtomic(File(cacheDir, "pending_export.bin"), bytes)
+                        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                            .edit().putString(KEY_PENDING_SAVE_NAME, filename).apply()
+                    } catch (_: Exception) {}
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = mimeType.ifBlank { "application/octet-stream" }
@@ -471,6 +531,30 @@ class MainActivity : AppCompatActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
+            }
+        }
+
+        @JavascriptInterface
+        fun pickPortrait() {
+            runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        type = "image/*"
+                    }
+                    pickPortraitLauncher.launch(Intent.createChooser(intent, "Select Portrait Image"))
+                } catch (e: Exception) {
+                    deliverNativePortraitResult(null, e.message ?: "Could not open image picker.")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setKeepScreenOn(enabled: Boolean) {
+            runOnUiThread {
+                if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
 
@@ -563,6 +647,56 @@ class MainActivity : AppCompatActivity() {
                     deliverNativeGoogleResult(null, e.message ?: "Google Sign-In failed to start.")
                 }
             }
+        }
+    }
+
+    private fun decodeAndCompressPortrait(uri: Uri): String {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalArgumentException("Unsupported or unreadable image.")
+        }
+        var sample = 1
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDim / sample > 960) sample *= 2
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val src = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+            ?: throw IllegalArgumentException("Could not decode image.")
+        try {
+            val side = minOf(src.width, src.height)
+            val sx = (src.width - side) / 2
+            val sy = (src.height - side) / 2
+            val cropped = Bitmap.createBitmap(src, sx, sy, side, side)
+            val targetSize = 240
+            val outBmp = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(outBmp)
+            canvas.drawColor(Color.parseColor("#1b1815"))
+            val scaled = Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
+            canvas.drawBitmap(scaled, 0f, 0f, null)
+            if (cropped !== src) cropped.recycle()
+            if (scaled !== cropped) scaled.recycle()
+            var q = 80
+            var bytes: ByteArray
+            do {
+                val baos = ByteArrayOutputStream()
+                outBmp.compress(Bitmap.CompressFormat.JPEG, q, baos)
+                bytes = baos.toByteArray()
+                q -= 14
+            } while (bytes.size > 22000 && q >= 40)
+            outBmp.recycle()
+            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            return "data:image/jpeg;base64,$b64"
+        } finally {
+            if (!src.isRecycled) src.recycle()
+        }
+    }
+
+    private fun deliverNativePortraitResult(dataUrl: String?, errorMsg: String?) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            val urlJs = if (dataUrl != null) JSONObject.quote(dataUrl) else "null"
+            val errJs = if (errorMsg != null) JSONObject.quote(errorMsg) else "null"
+            webView.evaluateJavascript("window.__onNativePortraitPicked && window.__onNativePortraitPicked($urlJs, $errJs);", null)
         }
     }
 

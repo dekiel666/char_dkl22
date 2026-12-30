@@ -22,14 +22,15 @@ rules_version = '2';
 // Access Model:
 //   Non-anonymous Firebase Authentication (`isNonAnonymousUser()`) is
 //   required for all account, character, campaign, member, join request,
-//   character archive, GM secret, invite, and share write operations.
+//   character archive, GM secret, party card, invite, and share write operations.
 //   Anonymous Firebase Auth sessions are explicitly blocked here and may
 //   ONLY create `/feedback` reports.
 //   Strict PII separation on /users/{uid}; mutual-consent GM access
 //   to campaign-linked player characters; GM-approved campaign membership
 //   via invite-code gated join requests; permanent GM character archives
 //   with a 14-day deleted-character restore window; strictly GM-only
-//   secrets subcollection.
+//   secrets subcollection; non-sensitive party summary cards readable by
+//   approved campaign members and GMs.
 //
 // 1. Collection: /users/{uid}
 //    Document ID: Firebase Auth UID
@@ -157,7 +158,34 @@ rules_version = '2';
 //      - data:      string (required, 2..100000 chars)
 //    Access: STRICTLY non-anonymous GM ONLY (get, list <= 20, create, update, delete).
 //
-// 8. Collection: /invites/{inviteCode}
+// 8. Subcollection: /campaigns/{campaignId}/partyCards/{charId}
+//    Document ID (`charId`): ^[a-zA-Z0-9_-]{8,40}$
+//    Fields (exact 14 required fields; no extra fields; NO PII / no email):
+//      - charId:        string (required, ^[a-zA-Z0-9_-]{8,40}$, must equal doc ID, immutable)
+//      - ownerUid:      string (required, 1..128 chars, immutable)
+//      - playerLabel:   string (required, 0..60 chars)
+//      - name:          string (required, 0..120 chars)
+//      - species:       string (required, 0..40 chars)
+//      - career:        string (required, 0..80 chars)
+//      - careerTitle:   string (required, 0..80 chars)
+//      - status:        string (required, 0..40 chars)
+//      - curWounds:     int    (required, 0..999)
+//      - maxWounds:     int    (required, 0..999)
+//      - ambition:      string (required, 0..300 chars)
+//      - partyAmbition: string (required, 0..300 chars)
+//      - portrait:      string (required, 0..80000 chars; "" or
+//                               ^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]{16,}$)
+//      - updatedAt:     int    (required, 1..9999999999999)
+//    Access (strictly `isNonAnonymousUser()`):
+//      - get: Campaign GM or approved member + valid charId.
+//      - list: Campaign GM or approved member + explicit request.query.limit in 1..50.
+//      - create: Valid charId + full schema + either campaign GM (ownerUid in parent
+//        campaign's memberUids or gmUids) or approved campaign member (ownerUid == auth.uid).
+//      - update: Valid charId + full schema + immutable charId & ownerUid + either
+//        campaign GM or approved campaign member (resource.data.ownerUid == auth.uid).
+//      - delete: Valid charId + either campaign GM or card owner (resource.data.ownerUid == auth.uid).
+//
+// 9. Collection: /invites/{inviteCode}
 //    Document ID (`inviteCode`): ^[A-Z0-9-]{6,24}$
 //    Fields (exact required set):
 //      - campaignId: string (required, ^cmp_[a-z0-9]{8,20}$, immutable)
@@ -173,7 +201,7 @@ rules_version = '2';
 // ---------------------------------------------------------------
 // IN-APP FEEDBACK TRACKER (Hardened — Developer Read/Triage Only)
 // ---------------------------------------------------------------
-// 9. Collection: /feedback/{reportId}
+// 10. Collection: /feedback/{reportId}
 //    Document ID (`reportId`): ^fb_[a-z0-9]{8,20}$
 //    Fields (exact required set; NO PII / NO email / NO uid fields allowed):
 //      - kind:        string (required, 'bug' | 'idea', immutable)
@@ -199,7 +227,7 @@ rules_version = '2';
 // ---------------------------------------------------------------
 // LIVE READ-ONLY CHARACTER VIEW SHARING (Option B)
 // ---------------------------------------------------------------
-// 10. Collection: /shares/{shareId}
+// 11. Collection: /shares/{shareId}
 //    Document ID (`shareId`): ^shr_[a-zA-Z0-9_-]{12,24}$
 //    Fields (exact required set; no PII / no email):
 //      - ownerUid:  string (required, 1..128 chars, immutable; must match creator UID)
@@ -271,6 +299,13 @@ service cloud.firestore {
              (email == '' || email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$'));
     }
 
+    function isValidPortraitDataUri(val) {
+      return val is string &&
+             val.size() <= 80000 &&
+             (val == '' ||
+              val.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]{16,}$'));
+    }
+
     function isValidDocCharId(id) {
       return id is string && id.matches('^[a-zA-Z0-9_-]{8,40}$');
     }
@@ -338,6 +373,23 @@ service cloud.firestore {
       return isNonAnonymousUser() &&
              campaignExists(campaignId) &&
              request.auth.uid in get(/databases/$(database)/documents/campaigns/$(campaignId)).data.memberUids;
+    }
+
+    function isCampaignParticipant(campaignId) {
+      let cmpPath = /databases/$(database)/documents/campaigns/$(campaignId);
+      return isNonAnonymousUser() &&
+             exists(cmpPath) &&
+             (request.auth.uid in get(cmpPath).data.gmUids ||
+              request.auth.uid in get(cmpPath).data.memberUids);
+    }
+
+    function isCampaignGmForParticipant(campaignId, targetUid) {
+      let cmpPath = /databases/$(database)/documents/campaigns/$(campaignId);
+      return isNonAnonymousUser() &&
+             exists(cmpPath) &&
+             request.auth.uid in get(cmpPath).data.gmUids &&
+             (targetUid in get(cmpPath).data.memberUids ||
+              targetUid in get(cmpPath).data.gmUids);
     }
 
     function isJoinRequestCampaignMatch(cmp, inviteCode) {
@@ -474,6 +526,29 @@ service cloud.firestore {
       return hasExactFields(data, ['updatedAt', 'data']) &&
              isValidEpochInt(data.updatedAt) &&
              data.data is string && data.data.size() >= 2 && data.data.size() <= 100000;
+    }
+
+    function isValidPartyCard(data, charId) {
+      return hasExactFields(data, [
+               'charId', 'ownerUid', 'playerLabel', 'name', 'species', 'career',
+               'careerTitle', 'status', 'curWounds', 'maxWounds', 'ambition',
+               'partyAmbition', 'portrait', 'updatedAt'
+             ]) &&
+             isValidDocCharId(data.charId) &&
+             data.charId == charId &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.playerLabel is string && data.playerLabel.size() <= 60 &&
+             data.name is string && data.name.size() <= 120 &&
+             data.species is string && data.species.size() <= 40 &&
+             data.career is string && data.career.size() <= 80 &&
+             data.careerTitle is string && data.careerTitle.size() <= 80 &&
+             data.status is string && data.status.size() <= 40 &&
+             data.curWounds is int && data.curWounds >= 0 && data.curWounds <= 999 &&
+             data.maxWounds is int && data.maxWounds >= 0 && data.maxWounds <= 999 &&
+             data.ambition is string && data.ambition.size() <= 300 &&
+             data.partyAmbition is string && data.partyAmbition.size() <= 300 &&
+             isValidPortraitDataUri(data.portrait) &&
+             isValidEpochInt(data.updatedAt);
     }
 
     function isValidInvite(data) {
@@ -804,10 +879,61 @@ service cloud.firestore {
                          isValidSecretDocId(docId) &&
                          isCampaignGm(campaignId);
       }
+
+      // =============================================================
+      // 8. /campaigns/{campaignId}/partyCards/{charId} — Party Summary Cards
+      // =============================================================
+
+      match /partyCards/{charId} {
+        // Approved campaign members and GMs can read individual party cards.
+        allow get: if isValidCampaignId(campaignId) &&
+                      isValidDocCharId(charId) &&
+                      isCampaignParticipant(campaignId);
+
+        // Approved campaign members and GMs can list party cards (bounded <= 50).
+        // Do not reference charId in list rules.
+        allow list: if isValidCampaignId(campaignId) &&
+                       isCampaignParticipant(campaignId) &&
+                       request.query.limit is int &&
+                       request.query.limit > 0 &&
+                       request.query.limit <= 50;
+
+        // Campaign GM can create a card for any current member or GM;
+        // approved campaign member can create their own card.
+        allow create: if isValidCampaignId(campaignId) &&
+                         isValidDocCharId(charId) &&
+                         isNonAnonymousUser() &&
+                         isValidPartyCard(request.resource.data, charId) &&
+                         (isCampaignGmForParticipant(campaignId, request.resource.data.ownerUid) ||
+                          (isCampaignMember(campaignId) &&
+                           request.resource.data.ownerUid == request.auth.uid));
+
+        // Full schema validation + immutable charId & ownerUid on every update.
+        // Campaign GM can update any card in the campaign; approved member can
+        // update only their own card.
+        allow update: if isValidCampaignId(campaignId) &&
+                         isValidDocCharId(charId) &&
+                         isNonAnonymousUser() &&
+                         isValidPartyCard(request.resource.data, charId) &&
+                         request.resource.data.charId == resource.data.charId &&
+                         request.resource.data.ownerUid == resource.data.ownerUid &&
+                         (isCampaignGm(campaignId) ||
+                          (isCampaignMember(campaignId) &&
+                           resource.data.ownerUid == request.auth.uid));
+
+        // Campaign GM can delete any card in the campaign; card owner can delete
+        // their own card (including cleanup after leaving the campaign).
+        allow delete: if isValidCampaignId(campaignId) &&
+                         isValidDocCharId(charId) &&
+                         isNonAnonymousUser() &&
+                         (isCampaignGm(campaignId) ||
+                          (resource != null &&
+                           resource.data.ownerUid == request.auth.uid));
+      }
     }
 
     // ===============================================================
-    // 8. /invites/{inviteCode} — Invite Lookup (Non-Enumerable)
+    // 9. /invites/{inviteCode} — Invite Lookup (Non-Enumerable)
     // ===============================================================
 
     match /invites/{inviteCode} {
@@ -843,7 +969,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 9. /feedback/{reportId} — In-App Bug Reports & Ideas (Hardened)
+    // 10. /feedback/{reportId} — In-App Bug Reports & Ideas (Hardened)
     // ===============================================================
 
     match /feedback/{reportId} {
@@ -873,7 +999,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 10. /shares/{shareId} — Live Read-Only Character View Sharing
+    // 11. /shares/{shareId} — Live Read-Only Character View Sharing
     // ===============================================================
 
     match /shares/{shareId} {

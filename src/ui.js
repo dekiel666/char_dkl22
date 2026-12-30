@@ -6,7 +6,7 @@
    resolvedCareerSkills, creationSkillAdv,
    isCareerSkill, careerListsSkill, talentAdvanceCareerSkills, careerLevelSkills, derive, parseAmount, parseCoinsInput, parsePrice, fmtMoney, rollWealth, gearIndex, findGear, gearForInventoryItem, encOf,
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
-   ownedStorageLocations, containerStorageLabel, migrateState, isSafePortraitDataUrl, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
+   ownedStorageLocations, containerStorageLabel, isMountOrVehicle, allowedStorageLocationsForItem, migrateState, isSafePortraitDataUrl, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
    startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
    spellsOfLore, findSpell, findMiracle, invalidMagicItems, pruneInvalidMagic, skillMatchesEntry,
@@ -16,6 +16,8 @@
    validateCharacterJson, findImportMatch, rosterUpsertImported, getGmSecretDamage, setGmSecretDamage,
    getGmHiddenTalents, toggleGmHiddenTalent, getGmCorruptionRecord, updateGmCorruptionRecord, getGmGearRecord, updateGmGearRecord,
    getGmCombatTracker, updateGmCombatTracker, randomId,
+   loadSyncConflicts, dismissSyncConflict, restoreSyncConflict,
+   loadPlayerNotifs, markAllNotifsRead, clearPlayerNotifs, unreadNotifCount,
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, getActiveGmCampaignId, setActiveGmCampaignId, isGmUnlocked,
    createGmCampaign, regenerateGmInviteCode, deleteGmCampaign,
    gmHubState, syncGmCampaignsFromCloud,
@@ -63,20 +65,51 @@ const WH_ICONS = {
   portrait: `<circle cx="12" cy="8.5" r="3.8"/><path d="M5 20c.8-4 3.5-6.2 7-6.2s6.2 2.2 7 6.2"/>`,
   camera: `<path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5V10A1.5 1.5 0 0 1 4 8.5z"/><circle cx="12" cy="14" r="3.2"/>`,
   share: `<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.3 10.8l7.4-4.1M8.3 13.2l7.4 4.1"/>`,
+  bell: `<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>`,
+  eye: `<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>`,
+  users: `<circle cx="9" cy="8.5" r="3.2"/><path d="M3 20c.6-3.6 2.8-5.5 6-5.5s5.4 1.9 6 5.5"/><circle cx="16.5" cy="9.5" r="2.4"/><path d="M15.8 14.8c2.4.4 4.2 2 4.7 5.2"/>`,
 };
 function ico(name, cls = "") {
   const path = WH_ICONS[name] || "";
   return `<svg class="wh-ico${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 }
-function renderPortraitThumb(st, sizeCls = "md", { editable = false } = {}) {
+function renderPortraitThumb(st, sizeCls = "md", { editable = false, placeholder = false } = {}) {
   const src = st && isSafePortraitDataUrl(st.portrait) ? st.portrait : "";
   const inner = src
     ? `<img src="${esc(src)}" alt="${esc(st.name || "Character")} portrait" class="portrait-img">`
     : `<span class="portrait-empty">${ico("portrait", "lg")}</span>`;
-  if (editable) {
-    return `<button type="button" class="portrait-frame ${sizeCls} editable${src ? "" : " is-empty"}" data-act="uploadPortrait" title="${src ? "Change portrait" : "Upload portrait"}" aria-label="${src ? "Change character portrait" : "Upload character portrait"}">${inner}<span class="portrait-cam no-print">${ico("camera")}</span></button>`;
+  const sub = st
+    ? [st.species && SPECIES[st.species] ? SPECIES[st.species].short : (st.species || ""), st.career || ""].filter(Boolean).join(" · ")
+    : "";
+  if (src) {
+    return `<button type="button" class="portrait-frame ${sizeCls}${editable ? " editable" : " viewable"}" data-act="openPortraitModal" data-portrait-src="${esc(src)}" data-portrait-name="${esc(st.name || "Character")}" data-portrait-sub="${esc(sub)}" data-portrait-edit="${editable ? "1" : "0"}" title="${editable ? "View or change portrait" : "View large portrait"}" aria-label="${editable ? "View or change character portrait" : "View large character portrait"}">${inner}${editable ? `<span class="portrait-cam no-print">${ico("camera")}</span>` : ""}</button>`;
   }
-  return src ? `<span class="portrait-frame ${sizeCls}">${inner}</span>` : "";
+  if (editable) {
+    return `<button type="button" class="portrait-frame ${sizeCls} editable is-empty" data-act="uploadPortrait" title="Upload portrait" aria-label="Upload character portrait">${inner}<span class="portrait-cam no-print">${ico("camera")}</span></button>`;
+  }
+  return placeholder ? `<span class="portrait-frame ${sizeCls} is-empty gm-empty-slot" aria-hidden="true">${inner}</span>` : "";
+}
+function drawCroppedPortraitToDataUrl(imgSource, w, h) {
+  const size = 240;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#1b1815";
+  ctx.fillRect(0, 0, size, size);
+  const side = Math.min(w, h);
+  const sx = Math.floor((w - side) / 2);
+  const sy = Math.floor((h - side) / 2);
+  ctx.drawImage(imgSource, sx, sy, side, side, 0, 0, size, size);
+  let dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+  if (dataUrl.length > 26000) dataUrl = canvas.toDataURL("image/jpeg", 0.60);
+  if (dataUrl.length > 34000) {
+    const small = document.createElement("canvas");
+    small.width = 160; small.height = 160;
+    small.getContext("2d").drawImage(canvas, 0, 0, 160, 160);
+    dataUrl = small.toDataURL("image/jpeg", 0.64);
+  }
+  return dataUrl;
 }
 function compressPortraitFile(file) {
   return new Promise((resolve, reject) => {
@@ -84,33 +117,30 @@ function compressPortraitFile(file) {
       reject(new Error("Please pick an image file (PNG, JPG, or WebP)."));
       return;
     }
+    const tryBitmapFallback = () => {
+      if (typeof createImageBitmap !== "function") {
+        reject(new Error("Unsupported or unreadable image on this device."));
+        return;
+      }
+      createImageBitmap(file).then((bmp) => {
+        try {
+          const url = drawCroppedPortraitToDataUrl(bmp, bmp.width, bmp.height);
+          if (typeof bmp.close === "function") bmp.close();
+          resolve(url);
+        } catch (err) {
+          if (typeof bmp.close === "function") bmp.close();
+          reject(new Error(err?.message || "Could not process image."));
+        }
+      }).catch(() => reject(new Error("Unsupported or corrupted image.")));
+    };
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read that image."));
+    reader.onerror = () => tryBitmapFallback();
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error("Unsupported or corrupted image."));
+      img.onerror = () => tryBitmapFallback();
       img.onload = () => {
         try {
-          const size = 160;
-          const canvas = document.createElement("canvas");
-          canvas.width = size;
-          canvas.height = size;
-          const ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#1b1815";
-          ctx.fillRect(0, 0, size, size);
-          const side = Math.min(img.width, img.height);
-          const sx = Math.floor((img.width - side) / 2);
-          const sy = Math.floor((img.height - side) / 2);
-          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-          let dataUrl = canvas.toDataURL("image/jpeg", 0.78);
-          if (dataUrl.length > 18000) dataUrl = canvas.toDataURL("image/jpeg", 0.58);
-          if (dataUrl.length > 26000) {
-            const small = document.createElement("canvas");
-            small.width = 128; small.height = 128;
-            small.getContext("2d").drawImage(canvas, 0, 0, 128, 128);
-            dataUrl = small.toDataURL("image/jpeg", 0.62);
-          }
-          resolve(dataUrl);
+          resolve(drawCroppedPortraitToDataUrl(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
         } catch (err) {
           reject(new Error(err?.message || "Could not process image."));
         }
@@ -202,9 +232,90 @@ let devUi = {
 let feedbackUi = { open: false, kind: "bug", title: "", details: "", author: "", busy: false, error: "" };
 let shareUi = { open: false, source: "player", slotId: "", charId: "", name: "", shareId: "", shareOwnerUid: "", busy: false, error: "" };
 let sharedView = { shareId: typeof getShareIdFromLocation === "function" ? getShareIdFromLocation() : "", loading: false, error: "", record: null };
+let portraitModal = { open: false, src: "", name: "", sub: "", editable: false };
+let notifUi = { open: false };
+let partyUi = { open: false, campaignId: "" };
+const WAKE_KEY = "dkl-keep-awake-v1";
+let keepAwakeEnabled = safeLocalGet(WAKE_KEY) === "1";
+let wakeLockSentinel = null;
 let charAssignUi = { pickIdx: null, swapCh: null };
 let toastState = { msg: "", kind: "info", timer: null };
 let gmPollTimer = null;
+let playerPollTimer = null;
+function updateWakeBtnDom() {
+  const b = document.getElementById("wakeToggleBtn");
+  if (!b) return;
+  b.classList.toggle("active", !!keepAwakeEnabled);
+  b.setAttribute("aria-pressed", keepAwakeEnabled ? "true" : "false");
+  b.setAttribute("title", keepAwakeEnabled ? "Keep Screen Awake: ON (tap to turn off)" : "Keep Screen Awake: OFF (tap to stay awake)");
+}
+async function applyKeepAwake(enabled, { quiet = false } = {}) {
+  keepAwakeEnabled = !!enabled;
+  safeLocalSet(WAKE_KEY, keepAwakeEnabled ? "1" : "0");
+  updateWakeBtnDom();
+  if (typeof window !== "undefined" && window.AndroidBridge?.setKeepScreenOn) {
+    try { window.AndroidBridge.setKeepScreenOn(keepAwakeEnabled); } catch { /* ignore */ }
+  }
+  if (keepAwakeEnabled) {
+    if (typeof navigator !== "undefined" && navigator.wakeLock?.request) {
+      try {
+        if (!wakeLockSentinel || wakeLockSentinel.released) {
+          wakeLockSentinel = await navigator.wakeLock.request("screen");
+          wakeLockSentinel.addEventListener?.("release", () => { wakeLockSentinel = null; });
+        }
+      } catch { /* fallback to Android bridge or browser unsupported */ }
+    }
+    if (!quiet) showToast("Keep Screen Awake: ON", "ok");
+  } else {
+    if (wakeLockSentinel) {
+      try { await wakeLockSentinel.release(); } catch { /* ignore */ }
+      wakeLockSentinel = null;
+    }
+    if (!quiet) showToast("Keep Screen Awake: OFF", "info");
+  }
+}
+function renderNotifBadgeIntoDom() {
+  const btnEl = document.getElementById("notifBtn");
+  const badgeEl = document.getElementById("notifBadge");
+  if (!btnEl) return;
+  const list = loadPlayerNotifs();
+  const unread = unreadNotifCount();
+  const show = appRole === "player" && !sharedView.shareId && (isSignedIn() || list.length > 0);
+  btnEl.style.display = show ? "" : "none";
+  btnEl.classList.toggle("has-unread", unread > 0);
+  if (badgeEl) {
+    badgeEl.hidden = unread <= 0;
+    badgeEl.textContent = unread > 9 ? "9+" : String(unread);
+  }
+}
+function renderPartyFriendsCardsHtml(partyCards, activeCharId = "") {
+  const cards = Array.isArray(partyCards) ? partyCards : [];
+  if (!cards.length) {
+    return `<p class="small muted" style="margin:6px 0">No party mates synced yet. Characters appear here once party members or the GM syncs.</p>`;
+  }
+  return `<div class="party-friends-grid">${cards.map((c) => {
+    const isMe = activeCharId && c.charId === activeCharId;
+    const wPct = c.maxWounds > 0 ? Math.min(100, Math.round((c.curWounds / c.maxWounds) * 100)) : 100;
+    const wCls = c.maxWounds > 0 && c.curWounds <= Math.max(1, Math.floor(c.maxWounds * 0.35)) ? " over" : c.maxWounds > 0 && c.curWounds < c.maxWounds ? " near" : " ok-fill";
+    const meta = [c.species, c.career ? `${c.career}${c.careerTitle ? ` (${c.careerTitle})` : ""}` : ""].filter(Boolean).join(" · ");
+    const thumb = renderPortraitThumb({ name: c.name, species: c.species, career: c.career, portrait: c.portrait }, "gm", { editable: false, placeholder: true });
+    return `<div class="party-friend-card${isMe ? " is-me" : ""}">
+      <div class="party-friend-head">
+        ${thumb}
+        <div class="party-friend-info">
+          <div class="party-friend-name"><b>${esc(c.name || "Unnamed")}</b>${isMe ? ` <span class="tag active-tag">You</span>` : ""}${c.playerLabel ? ` <span class="tag">${esc(c.playerLabel)}</span>` : ""}</div>
+          <div class="small muted">${esc(meta || "Adventurer")}${c.status ? ` · ${esc(c.status)}` : ""}</div>
+        </div>
+      </div>
+      ${c.maxWounds > 0 ? `<div class="party-friend-hp">
+        <span class="small muted">Wounds</span>
+        <div class="trap-enc-bar"><div class="trap-enc-fill${wCls}" style="width:${wPct}%"></div></div>
+        <b class="small tabular-nums">${c.curWounds}/${c.maxWounds}</b>
+      </div>` : ""}
+      ${c.ambition ? `<div class="small party-friend-amb"><span class="muted">Ambition:</span> ${esc(c.ambition)}</div>` : ""}
+    </div>`;
+  }).join("")}</div>`;
+}
 function showToast(msg, kind = "info") {
   if (toastState.timer) { clearTimeout(toastState.timer); toastState.timer = null; }
   toastState.msg = String(msg || "");
@@ -244,6 +355,77 @@ function currentFeedbackContext() {
 function renderModalIntoDom() {
   const el = document.getElementById("appModal");
   if (!el) return;
+  if (portraitModal.open && portraitModal.src) {
+    el.innerHTML = `<div class="modal-backdrop" data-act="closePortraitModalBackdrop" role="dialog" aria-modal="true" aria-label="Character Portrait">
+      <div class="modal-card portrait-modal-card">
+        <div class="fb-modal-head">
+          <div>
+            <h3 style="margin:0">${esc(portraitModal.name || "Character Portrait")}</h3>
+            ${portraitModal.sub ? `<div class="small muted">${esc(portraitModal.sub)}</div>` : ""}
+          </div>
+          <button type="button" class="btn sm" data-act="closePortraitModal" aria-label="Close">×</button>
+        </div>
+        <div class="portrait-modal-img-wrap">
+          <img src="${esc(portraitModal.src)}" alt="${esc(portraitModal.name || "Character")} portrait" class="portrait-modal-img">
+        </div>
+        <div class="modal-actions">
+          ${portraitModal.editable ? `${btn("uploadPortrait", `${ico("camera")} Change Portrait`, "", "primary")}${btn("removePortraitFromModal", "Remove", "", "")}` : ""}
+          ${btn("closePortraitModal", "Close", "", portraitModal.editable ? "" : "primary")}
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
+  if (notifUi.open) {
+    const list = loadPlayerNotifs();
+    const rows = list.length
+      ? list.map((n) => `<div class="notif-row${n.read ? "" : " is-unread"}">
+          <div class="notif-row-head">
+            <b>${esc(n.charName || "Campaign Update")}</b>
+            <span class="small muted">${esc(fmtShortTime(n.ts))}</span>
+          </div>
+          <div class="small">${esc(n.summary)}</div>
+        </div>`).join("")
+      : `<p class="small muted" style="margin:8px 0">No GM changes or campaign notifications yet. When your GM awards XP, changes wounds/conditions, reveals mutations, or updates gear, updates appear here automatically.</p>`;
+    el.innerHTML = `<div class="modal-backdrop" data-act="closeNotifBackdrop" role="dialog" aria-modal="true" aria-label="Campaign Notifications">
+      <div class="modal-card fb-modal-card">
+        <div class="fb-modal-head">
+          <h3>${ico("bell")} Campaign Notifications</h3>
+          <button type="button" class="btn sm" data-act="closeNotifs" aria-label="Close">×</button>
+        </div>
+        <div class="notif-list">${rows}</div>
+        <div class="modal-actions">
+          ${list.length ? btn("clearNotifs", "Clear All", "", "sm") : ""}
+          ${btn("closeNotifs", "Close", "", "sm primary")}
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
+  if (partyUi.open) {
+    const joined = loadPlayerJoinedCampaigns();
+    const cmp = joined.find((j) => j.campaignId === partyUi.campaignId) || joined[0];
+    const cards = cmp?.partyCards || [];
+    const sharedAmbs = [...new Set(cards.map((c) => (c.partyAmbition || "").trim()).filter(Boolean))];
+    el.innerHTML = `<div class="modal-backdrop" data-act="closePartyBackdrop" role="dialog" aria-modal="true" aria-label="Campaign Party">
+      <div class="modal-card party-modal-card">
+        <div class="fb-modal-head">
+          <div>
+            <h3 style="margin:0">${ico("users")} ${esc(cmp?.name || "Campaign Party")}</h3>
+            ${cmp?.gmName ? `<div class="small muted">GM: ${esc(cmp.gmName)} · Basic companion info</div>` : ""}
+          </div>
+          <button type="button" class="btn sm" data-act="closePartyModal" aria-label="Close">×</button>
+        </div>
+        ${sharedAmbs.length ? `<div class="party-shared-amb small"><b>Party Ambition:</b> ${sharedAmbs.map(esc).join(" / ")}</div>` : ""}
+        ${renderPartyFriendsCardsHtml(cards, rosterActiveId())}
+        <div class="modal-actions">
+          ${btn("vaultSync", "↻ Refresh Party", "", "sm")}
+          ${btn("closePartyModal", "Close", "", "sm primary")}
+        </div>
+      </div>
+    </div>`;
+    return;
+  }
   if (pendingImport) {
     const { state, match } = pendingImport;
     const impSp = state.species && SPECIES[state.species] ? SPECIES[state.species].short : (state.species || "—");
@@ -386,6 +568,23 @@ function handleJsonImportText(text) {
   showToast(`Imported "${S.name || "Character"}" as a new entry.`, "ok");
   return true;
 }
+function updatePlayerPolling() {
+  if (playerPollTimer) { clearInterval(playerPollTimer); playerPollTimer = null; }
+  if (appRole !== "player" || !isSignedIn() || sharedView.shareId || typeof setInterval !== "function") return;
+  const hasPending = loadPlayerPendingJoins().some((p) => p && p.status === "pending");
+  const hasJoined = loadPlayerJoinedCampaigns().length > 0;
+  if (!hasPending && !hasJoined) return;
+  const t = setInterval(() => {
+    if (appRole !== "player" || !isSignedIn() || sharedView.shareId) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (syncState.status === "syncing") return;
+    const activeTag = typeof document !== "undefined" ? document.activeElement?.tagName : "";
+    if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
+    syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
+  }, 15000);
+  if (t && typeof t.unref === "function") t.unref();
+  playerPollTimer = t;
+}
 function updateGmPolling() {
   if (gmPollTimer) { clearInterval(gmPollTimer); gmPollTimer = null; }
   if (appRole === "gm" && isSignedIn() && getActiveGmCampaign() && !gmUi.showSwitcher && typeof setInterval === "function") {
@@ -403,6 +602,7 @@ function updateGmPolling() {
     if (t && typeof t.unref === "function") t.unref();
     gmPollTimer = t;
   }
+  updatePlayerPolling();
 }
 const THEME_KEY = "dkl-theme";
 function loadTheme() {
@@ -1195,26 +1395,27 @@ function encTotals() {
 }
 function storageSelect(it, locations) {
   const loc = itemStorageLoc(S, it.key);
-  const isCont = containerStorageLabel(it.name) != null;
-  let opts = locations.filter((l) => !isCont || l === "Carried" || l === "Worn");
-  if (itemIsWeapon(S, it)) opts = opts.filter((l) => l !== "Worn");
+  const opts = allowedStorageLocationsForItem(S, it, locations);
   return `<select data-act-change="setItemStorage" data-arg="${esc(it.key)}">${opts.map((l) => opt(l, l, loc === l)).join("")}</select>`;
 }
 function containerPanels(containers) {
   if (!containers.length) return "";
-  return `<div class="gear-subhead"><h3>Containers</h3><span class="small muted">Stowed items count against bag capacity, not yours ${pg(299)}</span></div>
+  return `<div class="gear-subhead"><h3>Containers &amp; Mounts</h3><span class="small muted">Stowed items count against container/mount capacity, not yours ${pg(299)}</span></div>
     <div class="gear-containers-grid">${containers.map((c) => {
       const pct = c.capacity > 0 ? Math.min(100, Math.round((c.used / c.capacity) * 100)) : 0;
       const barCls = c.used > c.capacity ? " over" : c.used >= Math.ceil(c.capacity * 0.8) ? " near" : "";
+      const locBadge = c.mountedOn ? ` <span class="tag gm-src-tag">on ${esc(c.mountedOn)}</span>` : "";
       return `<div class="gear-cont-card">
         <div class="gear-cont-head">
-          <div><b>${esc(c.label)}</b> <span class="small muted">${esc(c.name)}</span></div>
+          <div><b>${esc(c.label)}</b> <span class="small muted">${esc(c.name)}</span>${locBadge}</div>
           <span class="tabular-nums small ${c.used > c.capacity ? "warn" : "ok"}"><b>${c.used}</b> / ${c.capacity} Enc</span>
         </div>
         <div class="trap-enc-bar"><div class="trap-enc-fill${barCls}" style="width:${pct}%"></div></div>
         <ul class="small gear-cont-list">${c.items.length ? c.items.map((i) => {
           const note = itemNoteOf(S, i.key).trim();
-          return `<li><span>${esc(i.name)}${note ? ` <span class="item-note-inline">— ${esc(note)}</span>` : ""}</span><span class="muted tabular-nums">${itemEnc(i)} Enc</span></li>`;
+          const encVal = i._mountedContainerUsed != null ? itemEnc(i) + i._mountedContainerUsed : itemEnc(i);
+          const nestedSub = i._mountedContainerUsed != null ? ` <span class="muted">(${itemEnc(i)} + ${i._mountedContainerUsed} inside)</span>` : "";
+          return `<li><span>${esc(i.name)}${nestedSub}${note ? ` <span class="item-note-inline">— ${esc(note)}</span>` : ""}</span><span class="muted tabular-nums">${encVal} Enc</span></li>`;
         }).join("") : "<li class='muted'>Empty</li>"}</ul>
       </div>`;
     }).join("")}</div>`;
@@ -1741,8 +1942,7 @@ function isShownInCombatTables(st, it) {
 }
 function trappingMoveSelect(row, storageLocs, prefs) {
   if (!prefs.quickMove) return "";
-  let opts = storageLocs.filter((l) => !row.isContainer || l === "Carried" || l === "Worn");
-  if (row.isWeapon) opts = opts.filter((l) => l !== "Worn");
+  const opts = allowedStorageLocationsForItem(S, { name: row.name, key: row.keys[0], category: row.isWeapon ? "weapon" : "trap" }, storageLocs);
   const arg = row.keys.map(encodeURIComponent).join(",");
   return `<select class="no-print trap-move" data-act-change="moveTrappingStack" data-arg="${esc(arg)}" aria-label="Move ${esc(row.name)}">${opts.map((l) => opt(l, l, row.loc === l)).join("")}</select>`;
 }
@@ -1850,6 +2050,12 @@ function containerArtSvg(c) {
     shape = `<path class="container-stroke" d="M6 8 Q18 4 30 8 L26 18 Q18 14 10 18 Z"/><rect class="container-stroke" x="11" y="18" width="14" height="18" rx="4"/><line class="container-stroke" x1="6" y1="8" x2="11" y2="18"/><line class="container-stroke" x1="30" y1="8" x2="25" y2="18"/>`;
   } else if (key.includes("saddlebag")) {
     shape = `<rect class="container-stroke" x="4" y="22" width="12" height="14" rx="3"/><rect class="container-stroke" x="20" y="22" width="12" height="14" rx="3"/><path class="container-stroke" d="M10 22 V18 M26 22 V18"/>`;
+  } else if (key.includes("horse") || key.includes("destrier") || key.includes("pony") || key.includes("mule")) {
+    shape = `<path class="container-stroke" d="M7 28 V20 Q9 15 16 15 H23 L27 9 L31 11 L28 17 V28 M11 28 V22 H23 V28 M11 15 L7 18"/>`;
+  } else if (key.includes("cart") || key.includes("wagon") || key.includes("coach")) {
+    shape = `<rect class="container-stroke" x="5" y="13" width="24" height="11" rx="2"/><circle class="container-stroke" cx="11" cy="28" r="4"/><circle class="container-stroke" cx="24" cy="28" r="4"/><line class="container-stroke" x1="29" y1="20" x2="34" y2="18"/>`;
+  } else if (key.includes("boat") || key.includes("barge") || key.includes("coracle")) {
+    shape = `<path class="container-stroke" d="M4 22 H32 L27 30 H9 Z"/><line class="container-stroke" x1="18" y1="22" x2="18" y2="9"/><path class="container-stroke" d="M18 10 L27 18 H18 Z"/>`;
   } else if (key.includes("large") && key.includes("sack")) {
     shape = `<path class="container-stroke" d="M18 6 L22 14 H14 Z"/><path class="container-stroke" d="M8 14 h20 q6 8 4 24 q-2 6 -12 6 q-10 0 -12 -6 q-2 -16 4 -24 Z"/>`;
   } else if (key.includes("sack")) {
@@ -1883,12 +2089,17 @@ function containerIconSvg(c, st, storageLocs, prefs, { mode = "sheet" } = {}) {
           : `<p class="container-items-empty small muted">Empty</p>`;
       })();
   const over = c.used > c.capacity;
-  const ownEff = Math.max(0, c.ownEnc - (c.loc === "Worn" ? 1 : 0));
+  const ownEff = c.mountedOn ? 0 : Math.max(0, c.ownEnc - (c.loc === "Worn" ? 1 : 0));
+  const locLine = c.mountedOn
+    ? `On <b>${esc(c.mountedOn)}</b> · ${c.ownEnc} + ${c.used} Enc on mount`
+    : c.isMount
+      ? `Mount / Vehicle · Carries up to ${c.capacity} Enc`
+      : `${esc(c.loc)} · Own Enc: ${ownEff}`;
   return `<figure class="container-card${over ? " container-over" : ""}">
     ${containerArtSvg(c)}
     <figcaption class="container-caption">
       <div class="container-head"><b>${esc(c.label)}</b> <span class="container-cap ${over ? "warn" : ""}">${c.used}/${c.capacity} Enc</span></div>
-      <div class="muted small">${esc(c.loc)} · Own Enc: ${ownEff}</div>
+      <div class="muted small">${locLine}</div>
       ${containerCapBarHtml(c)}
       ${itemList}
     </figcaption></figure>`;
@@ -1896,7 +2107,7 @@ function containerIconSvg(c, st, storageLocs, prefs, { mode = "sheet" } = {}) {
 function trappingsContainerArt(containers, st, storageLocs, prefs, { mode = "sheet" } = {}) {
   if (!containers.length) return "";
   return `<div class="trappings-containers-art" aria-label="Containers in use">
-    <div class="trap-panel-head"><b>Containers &amp; Bags</b><span class="small muted">Stowed items use bag capacity</span></div>
+    <div class="trap-panel-head"><b>Containers &amp; Mounts</b><span class="small muted">Stowed items use container/mount capacity</span></div>
     ${containers.map((c) => containerIconSvg(c, st, storageLocs, prefs, { mode })).join("")}
   </div>`;
 }
@@ -2150,7 +2361,7 @@ function sheetMobile(D, { readonly = false } = {}) {
       <div class="m-bag-cap">
         ${containerArtSvg(ct)}
         <div class="m-bag-meta">
-          <div class="m-bag-h"><span>${esc(ct.label)} <span class="muted small">(${esc(ct.loc)})</span></span><span class="${over ? "warn" : "muted"}">${ct.used} / ${ct.capacity}</span></div>
+          <div class="m-bag-h"><span>${esc(ct.label)} <span class="muted small">(${esc(ct.mountedOn ? `on ${ct.mountedOn}` : ct.loc)})</span></span><span class="${over ? "warn" : "muted"}">${ct.used} / ${ct.capacity}</span></div>
           ${containerCapBarHtml(ct)}
         </div>
       </div>
@@ -2264,7 +2475,17 @@ function viewSheet({ readonly = false } = {}) {
   return `<div class="sheet">
     ${readonly ? "" : `<div class="sheet-top-bar no-print">
       <span class="small muted">${S.shareId ? `${ico("share")} Live read-only link active` : ""}</span>
-      ${btn("openSharePlayer", `${ico("share")} ${S.shareId ? "Share Link (Live)" : "Share View"}`, "", S.shareId ? "sm is-shared" : "sm")}
+      <div class="row" style="gap:6px">
+        ${(() => {
+          const cid = rosterActiveId();
+          const joined = isSignedIn() ? loadPlayerJoinedCampaigns() : [];
+          const myCmp = joined.find((j) => (j.charIds || []).includes(cid)) || (joined.length === 1 ? joined[0] : null);
+          if (!myCmp) return "";
+          const cnt = (myCmp.partyCards || []).length;
+          return btn("openPartyModal", `${ico("users")} Party${cnt ? ` (${cnt})` : ""}`, myCmp.campaignId, "sm");
+        })()}
+        ${btn("openSharePlayer", `${ico("share")} ${S.shareId ? "Share Link (Live)" : "Share View"}`, "", S.shareId ? "sm is-shared" : "sm")}
+      </div>
     </div>`}
     <section class="sheet-page sheet-page-1">
     <div class="sheet-head${S.portrait || !readonly ? " has-portrait" : ""}">
@@ -2326,7 +2547,242 @@ function viewSheet({ readonly = false } = {}) {
     ${S.notes ? `<h3>Background notes</h3><p class="small">${esc(S.notes)}</p>` : ""}
     </section>
   </div>
-  ${sheetMobile(D, { readonly })}`;
+  ${sheetMobile(D, { readonly })}
+  ${renderPrintBookSheet(D, { locs, armour, shieldAp, items, total, containers, spells, blessings, miracles })}`;
+}
+function renderPrintBookSheet(D, { locs, armour, shieldAp, items, total, containers, spells, blessings, miracles }) {
+  const c = D.career;
+  const lv = D.level;
+  const spent = xpSpent(S);
+  const avail = S.xp.total - spent;
+  const maxF = D.fortune ?? 0;
+  const curF = Math.max(0, maxF - (S.fortuneSpent || 0));
+  const curW = S.curWounds != null ? S.curWounds : D.wounds;
+  const sb = bonus(D.chars.S.current || 0);
+  const tb = bonus(D.chars.T.current || 0);
+  const wpb = bonus(D.chars.WP.current || 0);
+  const corrMax = tb + wpb;
+  const basicAll = D.skills.filter((s) => !s.advanced);
+  const half = Math.ceil(basicAll.length / 2);
+  const basicLeft = basicAll.slice(0, half);
+  const basicRight = basicAll.slice(half);
+  const advTrained = D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career));
+  const pbSkillRows = (list) => list.map((s) => {
+    const chVal = D.chars[s.char]?.current ?? "";
+    return `<tr class="${s.career ? "pb-car" : ""}">
+      <td>${esc(s.name)}${s.career ? " ★" : ""}</td>
+      <td class="c">${s.char}</td>
+      <td class="c">${chVal}</td>
+      <td class="c">${s.adv || ""}</td>
+      <td class="c pb-tot">${s.value ?? ""}</td>
+    </tr>`;
+  }).join("");
+  const blankRows = (n, cols) => Array.from({ length: n }, () => `<tr class="pb-blank">${"<td>&nbsp;</td>".repeat(cols)}</tr>`).join("");
+  const groupedTals = groupTalentsByName(D.talents);
+  const weapons = sheetWeapons(D);
+  const pursePennies = purseTotal(S);
+  const gc = Math.floor(pursePennies / 240);
+  const ss = Math.floor((pursePennies % 240) / 12);
+  const dd = pursePennies % 12;
+  const portraitSrc = isSafePortraitDataUrl(S.portrait) ? S.portrait : "";
+  const condStr = Object.entries(S.conditions || {}).filter(([, v]) => v > 0).map(([k, v]) => `${k}${v > 1 ? ` ×${v}` : ""}`).join(", ");
+  const crits = (S.criticals || []).filter(Boolean);
+  const containerLabels = new Set(containers.map((ct) => ct.label));
+  const personItems = stackTrappingItems(S, items.filter((it) => !containerLabels.has(itemStorageLoc(S, it.key))), true);
+  const hitRows = [
+    ["Head", "01–09", locs.Head || 0],
+    ["Left Arm", "10–24", locs.Arms || 0],
+    ["Right Arm", "25–44", locs.Arms || 0],
+    ["Body", "45–79", locs.Body || 0],
+    ["Left Leg", "80–89", locs.Legs || 0],
+    ["Right Leg", "90–00", locs.Legs || 0],
+  ];
+  return `<div class="print-book-sheet" aria-hidden="true">
+    <section class="pb-page pb-page-1">
+      <div class="pb-banner">
+        <div class="pb-banner-title">CHARACTER SHEET</div>
+        <div class="pb-banner-sub">${esc(D.sp.name)} · ${esc(c.class)} · ${esc(c.name)} (${esc(lv.title)})</div>
+      </div>
+      <div class="pb-id-wrap${portraitSrc ? " has-portrait" : ""}">
+        <div class="pb-id-grid">
+          <div class="pb-field pb-span-2"><span>Name</span><b>${esc(S.name || "")}</b></div>
+          <div class="pb-field"><span>Species</span><b>${esc(D.sp.name)}</b></div>
+          <div class="pb-field"><span>Class</span><b>${esc(c.class)}</b></div>
+          <div class="pb-field pb-span-2"><span>Career</span><b>${esc(c.name)} — ${esc(lv.title)} (Tier ${S.careerLevel})</b></div>
+          <div class="pb-field"><span>Status</span><b>${esc(D.status)}</b></div>
+          <div class="pb-field"><span>Age / Height</span><b>${esc([S.appearance.age, S.appearance.height].filter(Boolean).join(" / "))}</b></div>
+          <div class="pb-field"><span>Hair / Eyes</span><b>${esc([S.appearance.hair, S.appearance.eyes].filter(Boolean).join(" / "))}</b></div>
+          <div class="pb-field pb-span-3"><span>Appearance</span><b>${esc(S.appearance.desc || "")}</b></div>
+        </div>
+        ${portraitSrc ? `<div class="pb-portrait-box"><img src="${esc(portraitSrc)}" alt=""></div>` : ""}
+      </div>
+
+      <div class="pb-sec-title">CHARACTERISTICS</div>
+      <table class="pb-char-tbl">
+        <thead>
+          <tr><th></th>${CHARS.map((ch) => {
+            const sch = c.advance_scheme[ch];
+            const inSch = sch && sch <= S.careerLevel;
+            return `<th class="${inSch ? "pb-car" : ""}">${ch}${sch ? ` <em>${sch === 1 ? "★" : `L${sch}`}</em>` : ""}</th>`;
+          }).join("")}</tr>
+        </thead>
+        <tbody>
+          <tr><th>Initial</th>${CHARS.map((ch) => `<td>${D.chars[ch].initial ?? ""}</td>`).join("")}</tr>
+          <tr><th>Advances</th>${CHARS.map((ch) => `<td>${D.chars[ch].adv ? `+${D.chars[ch].adv * 5}` : ""}</td>`).join("")}</tr>
+          <tr><th>Other</th>${CHARS.map((ch) => `<td>${D.chars[ch].other || ""}</td>`).join("")}</tr>
+          <tr class="pb-char-cur"><th>Current</th>${CHARS.map((ch) => `<td>${D.chars[ch].current ?? ""}</td>`).join("")}</tr>
+        </tbody>
+      </table>
+
+      <div class="pb-stat-panels">
+        <div class="pb-panel">
+          <div class="pb-panel-h">FATE &amp; FORTUNE</div>
+          <div class="pb-mini-grid">
+            <div><span>Fate</span><b>${D.fate}</b></div>
+            <div><span>Fortune</span><b>${curF} / ${maxF}</b></div>
+          </div>
+        </div>
+        <div class="pb-panel">
+          <div class="pb-panel-h">MOVEMENT</div>
+          <div class="pb-mini-grid pb-mini-3">
+            <div><span>Move</span><b>${D.move}</b></div>
+            <div><span>Walk</span><b>${D.walk}</b></div>
+            <div><span>Run</span><b>${D.run}</b></div>
+          </div>
+        </div>
+        <div class="pb-panel">
+          <div class="pb-panel-h">EXPERIENCE (XP)</div>
+          <div class="pb-mini-grid pb-mini-3">
+            <div><span>Current</span><b>${avail}</b></div>
+            <div><span>Spent</span><b>${spent}</b></div>
+            <div><span>Total</span><b>${S.xp.total}</b></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pb-sec-title">BASIC SKILLS <span class="pb-sub-hint">(★ = Career Skill)</span></div>
+      <div class="pb-two-col">
+        <table class="pb-tbl"><thead><tr><th>Name</th><th class="c">Ch</th><th class="c">Init</th><th class="c">Adv</th><th class="c">Skill</th></tr></thead><tbody>${pbSkillRows(basicLeft)}</tbody></table>
+        <table class="pb-tbl"><thead><tr><th>Name</th><th class="c">Ch</th><th class="c">Init</th><th class="c">Adv</th><th class="c">Skill</th></tr></thead><tbody>${pbSkillRows(basicRight)}</tbody></table>
+      </div>
+
+      <div class="pb-two-col pb-lower-1">
+        <div>
+          <div class="pb-sec-title">GROUPED &amp; ADVANCED SKILLS</div>
+          <table class="pb-tbl"><thead><tr><th>Name</th><th class="c">Ch</th><th class="c">Init</th><th class="c">Adv</th><th class="c">Skill</th></tr></thead>
+            <tbody>${pbSkillRows(advTrained)}${blankRows(Math.max(2, 6 - advTrained.length), 5)}</tbody>
+          </table>
+        </div>
+        <div>
+          <div class="pb-sec-title">AMBITIONS &amp; DOOMING</div>
+          <div class="pb-box">
+            <div class="pb-line"><b>Long-term:</b> ${esc(S.ambition || "")}</div>
+            <div class="pb-line"><b>Party:</b> ${esc(S.partyAmbition || "")}</div>
+            <div class="pb-line"><b>Dooming:</b> <i>${esc(S.dooming?.text || "")}</i></div>
+          </div>
+          <div class="pb-sec-title" style="margin-top:4px">CAREER PATH</div>
+          <div class="pb-career-row">${c.levels.map((l, i) => `<div class="pb-car-step${i + 1 === S.careerLevel ? " is-cur" : ""}"><b>${i + 1}. ${esc(l.title)}</b><span>${esc(`${l.status} ${l.standing}`)}</span></div>`).join("")}</div>
+          <div class="pb-ticks-note">Advancement Ticks: <b>${S.ticks}</b>${ticksNeeded(S) ? ` / ${ticksNeeded(S)}` : " (top tier)"}${S.careerHistory.length ? ` · Previous: ${S.careerHistory.map(esc).join(", ")}` : ""}</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pb-page pb-page-2">
+      <div class="pb-banner pb-banner-sm">
+        <div class="pb-banner-title">${esc(S.name || "CHARACTER SHEET")} — COMBAT, TALENTS &amp; TRAPPINGS</div>
+        <div class="pb-banner-sub">${esc(c.name)} (${esc(lv.title)})</div>
+      </div>
+
+      <div class="pb-two-col pb-combat-top">
+        <div>
+          <div class="pb-sec-title">WOUNDS &amp; CRITICALS</div>
+          <div class="pb-wounds-grid">
+            <div class="pb-w-cell"><span>SB</span><b>${sb}</b></div>
+            <div class="pb-w-cell"><span>2×TB</span><b>${2 * tb}</b></div>
+            <div class="pb-w-cell"><span>WPB</span><b>${wpb}</b></div>
+            <div class="pb-w-cell pb-w-max"><span>Max Wounds</span><b>${D.wounds}</b></div>
+            <div class="pb-w-cell pb-w-cur"><span>Current</span><b>${curW}</b></div>
+          </div>
+          <div class="pb-box pb-crits-box">
+            <div class="pb-line"><b>Conditions:</b> ${esc(condStr || "None")}</div>
+            <div class="pb-line"><b>Corruption:</b> ${S.corruption || 0} / ${corrMax} (TB+WPB)</div>
+            <div class="pb-line"><b>Critical Wounds:</b> ${crits.length ? crits.map(esc).join("; ") : ""}</div>
+          </div>
+        </div>
+        <div>
+          <div class="pb-sec-title">ARMOUR &amp; HIT LOCATIONS${shieldAp > 0 ? ` (Shield +${shieldAp})` : ""}</div>
+          <div class="pb-armour-split">
+            <table class="pb-tbl">
+              <thead><tr><th>Location</th><th class="c">Roll</th><th class="c">AP</th></tr></thead>
+              <tbody>${hitRows.map(([loc, roll, ap]) => `<tr><td>${loc}</td><td class="c">${roll}</td><td class="c pb-tot">${ap}</td></tr>`).join("")}</tbody>
+            </table>
+            <table class="pb-tbl">
+              <thead><tr><th>Armour Worn</th><th class="c">AP</th><th>Loc / Qualities</th></tr></thead>
+              <tbody>${armour.length ? armour.map((a) => `<tr><td>${esc(a.name)}</td><td class="c">${esc(a.ap)}</td><td>${esc([armourLocationsLabel(a), a.qualities && a.qualities !== "–" ? a.qualities : ""].filter(Boolean).join(" · "))}</td></tr>`).join("") : blankRows(3, 3)}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="pb-sec-title">WEAPONS</div>
+      <table class="pb-tbl">
+        <thead><tr><th>Name</th><th>Group</th><th class="c">Enc</th><th>Range / Reach</th><th>Damage</th><th>Qualities</th></tr></thead>
+        <tbody>${weapons.map(({ g, total: dmgTot, quals, note }) => `<tr>
+          <td><b>${esc(g.name)}</b>${note ? ` <i>(${esc(note)})</i>` : ""}</td>
+          <td>${esc(g.group || "")}</td>
+          <td class="c">${esc(g.enc ?? "")}</td>
+          <td>${esc(g.reach || g.range || "")}</td>
+          <td>${g.damage ? `${esc(g.damage)} (${esc(dmgTot)})` : "—"}</td>
+          <td>${esc(quals.join(", "))}</td>
+        </tr>`).join("")}${blankRows(Math.max(1, 3 - weapons.length), 6)}</tbody>
+      </table>
+
+      <div class="pb-sec-title">TALENTS (${groupedTals.length})</div>
+      <table class="pb-tbl">
+        <thead><tr><th style="width:22%">Talent</th><th class="c" style="width:7%">Rank</th><th>Description / Effect</th></tr></thead>
+        <tbody>${groupedTals.length ? groupedTals.map((t) => `<tr><td><b>${esc(t.name)}</b></td><td class="c">${t.count}</td><td>${esc(talentDisplayDesc(t.name, S) || "")}</td></tr>`).join("") : blankRows(2, 3)}</tbody>
+      </table>
+
+      <div class="pb-two-col pb-trappings-split">
+        <div>
+          <div class="pb-sec-title">TRAPPINGS &amp; ENCUMBRANCE (${total} / ${D.enc} Enc on person)</div>
+          <table class="pb-tbl">
+            <thead><tr><th>Item</th><th class="c">Loc</th><th class="c">Enc</th></tr></thead>
+            <tbody>${personItems.map((r) => `<tr><td>${esc(r.name)}${r.qty > 1 ? ` ×${r.qty}` : ""}${r.note ? ` <i>(${esc(r.note)})</i>` : ""}</td><td class="c">${esc(r.loc)}</td><td class="c">${r.effectiveEnc}</td></tr>`).join("")}${blankRows(Math.max(1, 4 - personItems.length), 3)}</tbody>
+          </table>
+        </div>
+        <div>
+          <div class="pb-sec-title">WEALTH &amp; CONTAINERS / MOUNTS</div>
+          <div class="pb-wealth-grid">
+            <div><span>Gold Crowns (GC)</span><b>${gc}</b></div>
+            <div><span>Silver Shillings (s)</span><b>${ss}</b></div>
+            <div><span>Brass Pennies (d)</span><b>${dd}</b></div>
+          </div>
+          ${containers.length ? containers.map((ct) => `<div class="pb-cont-box">
+            <div class="pb-cont-h"><b>${esc(ct.label)}</b>${ct.mountedOn ? ` (on ${esc(ct.mountedOn)})` : ` (${esc(ct.loc)})`} <span>${ct.used}/${ct.capacity} Enc</span></div>
+            <div class="pb-cont-items">${ct.items.length ? ct.items.map((i) => `${esc(i.name)}${i._mountedContainerUsed != null ? ` [${itemEnc(i) + i._mountedContainerUsed}]` : ""}`).join(", ") : "Empty"}</div>
+          </div>`).join("") : `<div class="pb-box"><div class="pb-line muted">No containers or mounts.</div></div>`}
+        </div>
+      </div>
+
+      ${spells.length || blessings.length || miracles.length ? `<div class="pb-sec-title">SPELLS &amp; PRAYERS</div>
+      <table class="pb-tbl">
+        <thead><tr><th>Name</th><th class="c">CN</th><th>Range</th><th>Target</th><th>Duration</th><th>Effect</th></tr></thead>
+        <tbody>
+          ${spells.map((s) => `<tr><td><b>${esc(s.name)}</b> (${esc(s.lore)})</td><td class="c">${esc(s.cn)}</td><td>${esc(s.range)}</td><td>${esc(s.target)}</td><td>${esc(s.duration)}</td><td>${esc(s.desc)}</td></tr>`).join("")}
+          ${blessings.map((b) => { const bl = DATA.blessings.find((x) => x.name === `Blessing of ${b}`) || {}; return `<tr><td><b>Blessing of ${esc(b)}</b></td><td class="c">–</td><td>${esc(bl.range)}</td><td>${esc(bl.target)}</td><td>${esc(bl.duration)}</td><td>${esc(bl.desc)}</td></tr>`; }).join("")}
+          ${miracles.map((m) => `<tr><td><b>${esc(m.name)}</b> (${esc(m.god)})</td><td class="c">–</td><td>${esc(m.range)}</td><td>${esc(m.target)}</td><td>${esc(m.duration)}</td><td>${esc(m.desc)}</td></tr>`).join("")}
+        </tbody>
+      </table>` : ""}
+
+      <div class="pb-sec-title">NOTES &amp; BACKGROUND</div>
+      <div class="pb-box pb-notes-box">
+        ${S.characterNotes ? `<div class="pb-notes-txt">${esc(S.characterNotes)}</div>` : ""}
+        ${S.notes ? `<div class="pb-notes-txt">${esc(S.notes)}</div>` : ""}
+        ${!S.characterNotes && !S.notes ? `<div class="pb-blank-lines"><div></div><div></div><div></div></div>` : ""}
+      </div>
+    </section>
+  </div>`;
 }
 
 /* ---------- advancement ---------- */
@@ -3063,10 +3519,10 @@ function renderGmOverviewCard(p) {
     "overview",
     slotId,
     "gm-card",
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""} ${lockPill}</h3>
         <div class="small muted">${esc(spShort)} · ${esc(carTitle)}</div>
-      </div>
+      </div></div>
       <div class="gm-card-actions">
         <button type="button" class="btn sm${st.shareId ? " is-shared" : ""}" data-act="openShareGm" data-arg="${esc(slotId)}" title="${st.shareId ? "Manage live share link" : "Share read-only sheet"}" aria-label="Share read-only sheet">${ico("share")}</button>
         ${btn("gmInspectSlot", "View Sheet", slotId, "sm")}
@@ -3155,9 +3611,38 @@ function gmPartySkillStats(activeParty) {
   return { top10, lowest10, advancedSkills };
 }
 function renderGmPartyOverviewTab(activeParty) {
+  const partyAmbMap = new Map();
+  activeParty.forEach((p) => {
+    const pa = String(p.st?.partyAmbition || "").trim();
+    if (!pa) return;
+    if (!partyAmbMap.has(pa)) partyAmbMap.set(pa, []);
+    partyAmbMap.get(pa).push(p.st?.name || "Unnamed");
+  });
+  const partyAmbRows = [...partyAmbMap.entries()].map(([txt, names]) =>
+    `<div class="gm-party-amb-item"><b>${esc(txt)}</b> <span class="small muted">(${names.map(esc).join(", ")})</span></div>`
+  ).join("") || `<p class="small muted" style="margin:0">No shared Party Ambition set yet.</p>`;
+  const charAmbRows = activeParty.map((p) => {
+    const amb = String(p.st?.ambition || "").trim();
+    return `<div class="gm-char-amb-row">
+      ${renderPortraitThumb(p.st, "xs", { placeholder: true })}
+      <div class="gm-char-amb-text">
+        <b>${esc(p.st?.name || "Unnamed")}</b> <span class="small muted">${esc(p.D?.career?.name || "")}</span>
+        <div class="small${amb ? "" : " muted"}">${amb ? esc(amb) : "No long-term ambition set"}</div>
+      </div>
+    </div>`;
+  }).join("");
+  const ambitionsBox = activeParty.length ? `<div class="box gm-party-amb-box" style="margin-bottom:12px">
+    <h3>Party &amp; Character Ambitions</h3>
+    <div class="gm-party-amb-shared">
+      <div class="gm-sec-lbl">Party Ambition</div>
+      ${partyAmbRows}
+    </div>
+    <div class="gm-sec-lbl" style="margin-top:10px">Long-Term Ambitions (${activeParty.length})</div>
+    <div class="gm-char-amb-grid">${charAmbRows}</div>
+  </div>` : "";
   const { top10, lowest10, advancedSkills } = gmPartySkillStats(activeParty);
   if (!top10.length) {
-    return `<div class="box"><p class="muted">No character characteristics/skills available yet. Ensure players have completed Characteristics and click <b>↻ Sync All Vaults</b>.</p></div>`;
+    return `${ambitionsBox}<div class="box"><p class="muted">No character characteristics/skills available yet. Ensure players have completed Characteristics and click <b>↻ Sync All Vaults</b>.</p></div>`;
   }
   const renderRows = (list, showWorst) => list.map((s, i) => `<tr>
     <td class="muted tabular-nums">${i + 1}</td>
@@ -3173,7 +3658,7 @@ function renderGmPartyOverviewTab(activeParty) {
         <td class="tabular-nums"><b class="ok">${s.best.value}%</b></td>
       </tr>`).join("")
     : `<tr><td colspan="3" class="muted">No players have advances in Advanced skills yet.</td></tr>`;
-  return `<div class="cols gm-party-ov-cols">
+  return `${ambitionsBox}<div class="cols gm-party-ov-cols">
     <div class="box">
       <h3>Top 10 Skills Overall</h3>
       <p class="small muted">Strongest party skills ranked by highest member score (excluding Languages).</p>
@@ -3236,10 +3721,10 @@ function renderGmXpCard(p) {
     "xp",
     slotId,
     "gm-card",
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}${xpMismatch ? ` · <span class="warn">unlogged XP edit</span>` : ""}</div>
-      </div>
+      </div></div>
       <div class="gm-combat-badges">
         <span class="gm-tb-pill">XP <b class="${availXp < 0 ? "xp-neg" : ""}">${availXp}</b>/${totalXp}</span>
       </div>`,
@@ -3333,10 +3818,10 @@ function renderGmCombatCard(p) {
     "combat",
     slotId,
     `gm-combat-card${secretDmg !== 0 ? " has-secret" : ""}`,
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
-      </div>
+      </div></div>
       <div class="gm-combat-badges">
         <span class="gm-tb-pill${secretDmg !== 0 ? " is-secret" : ""}">HP <b>${secretW}/${maxW}</b>${secretDmg !== 0 ? ` (${deltaTxt})` : ""}</span>
         <span class="gm-tb-pill">TB <b>${tb ?? "–"}</b></span>
@@ -3524,10 +4009,10 @@ function renderGmCorruptionCard(p) {
     "corruption",
     slotId,
     `gm-combat-card gm-corr-card${secretOff !== 0 || overThresh ? " has-secret" : ""}`,
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")} · Threshold (TB+WPB): <b>${corrMax}</b></div>
-      </div>
+      </div></div>
       <div class="gm-combat-badges">
         ${overThresh ? `<span class="crit-pill"><b>Mutation Test!</b></span>` : ""}
         <span class="gm-tb-pill${secretOff !== 0 ? " is-secret" : ""}">Corr <b>${secretC}/${corrMax}</b>${secretOff !== 0 ? ` (${deltaTxt})` : ""}</span>
@@ -3745,10 +4230,10 @@ function renderGmGearCard(p) {
     "gear",
     slotId,
     `gm-combat-card gm-gear-card${hasPending ? " has-secret" : ""}`,
-    `${renderPortraitThumb(st, "gm")}<div class="gm-card-title">
+    `<div class="gm-head-id">${renderPortraitThumb(st, "gm", { placeholder: true })}<div class="gm-card-title">
         <h3>${esc(st.name || "Unnamed")}${slot.playerLabel ? ` <span class="tag">${esc(slot.playerLabel)}</span>` : ""}</h3>
         <div class="small muted">${esc(D.career ? D.career.name : "No career")}</div>
-      </div>
+      </div></div>
       <div class="gm-combat-badges">
         ${hasPendingRestore ? `<span class="tag gm-lock-pill req">⏳ Restore Req</span>` : ""}
         ${hasPending ? `<span class="gm-tb-pill is-secret">${esc(pendingSummary)} secret</span>` : ""}
@@ -4086,11 +4571,11 @@ function maskVaultCode(code) {
 function vaultBadgeLabel() {
   const count = rosterEntries().length;
   const c = ico("cloud");
-  if (!isSignedIn()) return `${c} Sign In (${count})`;
-  if (syncState.status === "syncing") return `${c} Syncing… (${count})`;
-  if (syncState.status === "offline") return `${c} Offline (${count})`;
-  if (syncState.status === "error") return `${c} Sync! (${count})`;
-  return `${c} Synced (${count})`;
+  if (!isSignedIn()) return `${c}<span class="vault-hdr-lbl"> Sign In</span> (${count})`;
+  if (syncState.status === "syncing") return `${c}<span class="vault-hdr-lbl"> Syncing…</span> (${count})`;
+  if (syncState.status === "offline") return `${c}<span class="vault-hdr-lbl"> Offline</span> (${count})`;
+  if (syncState.status === "error") return `${c}<span class="vault-hdr-lbl"> Sync!</span> (${count})`;
+  return `${c}<span class="vault-hdr-lbl"> Synced</span> (${count})`;
 }
 function renderVaultDrawer() {
   if (!syncState.drawerOpen) return "";
@@ -4138,10 +4623,14 @@ function renderVaultDrawer() {
           <span><b>${esc(c.name || "(Unnamed)")}</b>${c.career ? ` <span class="muted">· ${esc(c.career)}</span>` : ""}${otherCmp ? ` <span class="tag">in ${esc(otherCmp.name)}</span>` : ""}</span>
         </label>`;
       }).join("");
+      const partyCnt = Array.isArray(j.partyCards) ? j.partyCards.length : 0;
       return `<div class="joined-cmp-row">
         <div class="joined-cmp-head">
           <div><b>${esc(j.name)}</b>${j.gmName ? ` <span class="small muted">GM: ${esc(j.gmName)}</span>` : ""}</div>
-          ${btn("playerLeaveCmp", "Leave", j.campaignId, "sm")}
+          <div class="row" style="gap:5px">
+            ${btn("openPartyModal", `${ico("users")} Party${partyCnt ? ` (${partyCnt})` : ""}`, j.campaignId, "sm")}
+            ${btn("playerLeaveCmp", "Leave", j.campaignId, "sm")}
+          </div>
         </div>
         <div class="small muted">Characters in this campaign (select one or more):</div>
         <div class="joined-char-list">${charChecks}</div>
@@ -4200,22 +4689,41 @@ function renderVaultDrawer() {
         ${btn("authDeleteAcct", "Delete My Account & Cloud Data", "", "sm")}
       </details>`
     : renderAuthCard({ compact: true, note: "Sign in to sync characters across PC & Android and join GM campaigns." });
-  return `<div class="vault-drawer-wrap">
-    <div class="vault-panel">
-      <div class="vault-panel-head">
-        <b>Characters &amp; Firebase Account</b>
-        ${btn("toggleVault", "Close ×", "", "sm")}
+  const conflicts = loadSyncConflicts();
+  const conflictStashHtml = conflicts.length ? `<div class="vault-conflict-stash">
+    <div class="vault-col-head"><span>⚠ Sync Conflict Stash (${conflicts.length})</span></div>
+    <p class="small muted" style="margin:0 0 8px">Saved automatically so switching browsers never overwrites or overloads your cloud characters.</p>
+    <div class="vault-conflict-list">${conflicts.map((c) => `<div class="vault-conflict-row">
+      <div class="vault-char-info">
+        <div class="vault-char-name"><b>${esc(c.name || "(Unnamed)")}</b> <span class="small muted">${esc([c.species, c.career].filter(Boolean).join(" · "))}</span></div>
+        <div class="small muted">${esc(c.reason)} · ${esc(fmtShortTime(c.stashedAt))}</div>
       </div>
-      <div class="vault-cols">
-        <div class="vault-col">
-          <div class="vault-col-head"><span>Your Characters (${list.length} / ${MAX_CHARS_PER_ACCOUNT})</span>${btn("rosterNew", "+ New Character", "", "sm primary", atLimit)}</div>
-          ${atLimit ? `<div class="small muted" style="margin-bottom:6px">Maximum ${MAX_CHARS_PER_ACCOUNT} characters per account reached. Delete an unused character to create another.</div>` : ""}
-          <div class="vault-char-list">${rowsHtml}</div>
+      <div class="vault-char-ctl">
+        ${btn("conflictRestoreCopy", "Restore Copy", c.id, "sm primary", atLimit)}
+        ${c.charId && list.some((x) => x.id === c.charId) ? btn("conflictRestoreOverwrite", "Overwrite", c.id, "sm") : ""}
+        ${btn("conflictDismiss", "Dismiss", c.id, "sm")}
+      </div>
+    </div>`).join("")}</div>
+  </div>` : "";
+  return `<div class="vault-modal-backdrop" data-act="closeVaultBackdrop" role="dialog" aria-modal="true" aria-label="Characters and Firebase Account">
+    <div class="vault-drawer-wrap">
+      <div class="vault-panel">
+        <div class="vault-panel-head">
+          <b>Characters &amp; Firebase Account</b>
+          ${btn("toggleVault", "Close ×", "", "sm")}
         </div>
-        <div class="vault-col vault-cloud-col">
-          <div class="vault-col-head"><span>Firebase Account &amp; Campaigns</span></div>
-          ${cloudHtml}
-          <div class="vault-status">${statusLine}</div>
+        ${conflictStashHtml}
+        <div class="vault-cols">
+          <div class="vault-col">
+            <div class="vault-col-head"><span>Your Characters (${list.length} / ${MAX_CHARS_PER_ACCOUNT})</span>${btn("rosterNew", "+ New Character", "", "sm primary", atLimit)}</div>
+            ${atLimit ? `<div class="small muted" style="margin-bottom:6px">Maximum ${MAX_CHARS_PER_ACCOUNT} characters per account reached. Delete an unused character to create another.</div>` : ""}
+            <div class="vault-char-list">${rowsHtml}</div>
+          </div>
+          <div class="vault-col vault-cloud-col">
+            <div class="vault-col-head"><span>Firebase Account &amp; Campaigns</span></div>
+            ${cloudHtml}
+            <div class="vault-status">${statusLine}</div>
+          </div>
         </div>
       </div>
     </div>
@@ -4824,6 +5332,8 @@ function render() {
     renderMobileBottomNavIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
+    renderNotifBadgeIntoDom();
+    updateWakeBtnDom();
     updateGmPolling();
     syncHeaderHeightVar();
     syncHashFromState({ push: false });
@@ -4866,6 +5376,8 @@ function render() {
     renderMobileBottomNavIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
+    renderNotifBadgeIntoDom();
+    updateWakeBtnDom();
     updateGmPolling();
     syncHeaderHeightVar();
     syncHashFromState({ push: false });
@@ -4908,6 +5420,8 @@ function render() {
     renderGlobalLookupIntoDom();
     renderModalIntoDom();
     renderToastIntoDom();
+    renderNotifBadgeIntoDom();
+    updateWakeBtnDom();
     document.getElementById("nav").innerHTML = nav;
     let bodyHtml = VIEWS[step]();
     if (LOCKABLE_SETUP_STEPS.has(step) && step !== "appearance" && (setupLock.locked || setupLock.mode === "gm-unlocked")) {
@@ -5043,13 +5557,64 @@ const ACTIONS = {
   },
   rollEyes: () => { S.appearance.eyes = pick(SPECIES[S.species].eyes); },
   rollHair: () => { S.appearance.hair = pick(SPECIES[S.species].hair); },
+  openPortraitModal: (_, el) => {
+    const src = el?.dataset?.portraitSrc || "";
+    if (!src || !isSafePortraitDataUrl(src)) return;
+    portraitModal = {
+      open: true,
+      src,
+      name: el.dataset.portraitName || "Character Portrait",
+      sub: el.dataset.portraitSub || "",
+      editable: el.dataset.portraitEdit === "1",
+    };
+  },
+  closePortraitModal: () => { portraitModal.open = false; },
+  closePortraitModalBackdrop: (_, el, ev) => {
+    if (!ev || ev.target === el) portraitModal.open = false;
+  },
+  removePortraitFromModal: () => {
+    S.portrait = "";
+    portraitModal.open = false;
+    showToast("Character portrait removed.", "info");
+  },
   uploadPortrait: () => {
+    if (typeof window !== "undefined" && window.AndroidBridge?.pickPortrait) {
+      window.AndroidBridge.pickPortrait();
+      return;
+    }
     const inp = document.getElementById("portraitIn");
-    if (inp) inp.click();
+    if (inp) {
+      inp.value = "";
+      inp.click();
+    }
   },
   removePortrait: () => {
     S.portrait = "";
+    portraitModal.open = false;
     showToast("Character portrait removed.", "info");
+  },
+  toggleNotifs: () => {
+    notifUi.open = !notifUi.open;
+    if (notifUi.open) markAllNotifsRead();
+  },
+  closeNotifs: () => { notifUi.open = false; },
+  closeNotifBackdrop: (_, el, ev) => {
+    if (!ev || ev.target === el) notifUi.open = false;
+  },
+  clearNotifs: () => {
+    clearPlayerNotifs();
+    showToast("Notifications cleared.", "info");
+  },
+  openPartyModal: (campaignId) => {
+    syncState.drawerOpen = false;
+    partyUi = { open: true, campaignId: campaignId || "" };
+  },
+  closePartyModal: () => { partyUi.open = false; },
+  closePartyBackdrop: (_, el, ev) => {
+    if (!ev || ev.target === el) partyUi.open = false;
+  },
+  toggleKeepAwake: () => {
+    applyKeepAwake(!keepAwakeEnabled);
   },
   rollAllAppearance: () => {
     if (!SPECIES[S.species]) return;
@@ -5354,6 +5919,34 @@ const ACTIONS = {
   },
   toggleNavDone: () => { navShowCompleted = !navShowCompleted; },
   toggleVault: () => { syncState.drawerOpen = !syncState.drawerOpen; },
+  closeVaultBackdrop: (_, el, ev) => {
+    if (!ev || ev.target === el) syncState.drawerOpen = false;
+  },
+  conflictRestoreCopy: (conflictId) => {
+    const res = restoreSyncConflict(conflictId, "copy");
+    if (!res.ok) { showToast(res.error || "Could not restore character.", "error"); return; }
+    S = res.state;
+    step = defaultStepForCharacter(S);
+    safeSessionSet(STEP_KEY, step);
+    loadUndoStackForChar(res.id);
+    syncState.drawerOpen = false;
+    showToast(`Restored "${S.name}" as a new copy.`, "ok");
+  },
+  conflictRestoreOverwrite: (conflictId) => {
+    if (!confirm("Overwrite your current character with this stashed version?")) return;
+    const res = restoreSyncConflict(conflictId, "overwrite");
+    if (!res.ok) { showToast(res.error || "Could not restore character.", "error"); return; }
+    S = res.state;
+    step = defaultStepForCharacter(S);
+    safeSessionSet(STEP_KEY, step);
+    loadUndoStackForChar(res.id);
+    syncState.drawerOpen = false;
+    showToast(`Restored stashed version of "${S.name}".`, "ok");
+  },
+  conflictDismiss: (conflictId) => {
+    dismissSyncConflict(conflictId);
+    showToast("Removed stashed conflict.", "info");
+  },
   rosterOpen: (id) => {
     const next = rosterLoadStateById(id);
     if (next) {
@@ -6160,9 +6753,14 @@ const ACTIONS = {
   saveJson: () => {
     const exportObj = Object.assign({ _charId: rosterActiveId() }, S);
     const json = JSON.stringify(exportObj, null, 1);
+    if (!json || json.length < 2) {
+      showToast("Could not serialize character data.", "error");
+      return;
+    }
     const filename = `${(S.name || "character").replace(/[^\w-]+/g, "_")}.character.json`;
     if (window.AndroidBridge?.saveFile) {
-      window.AndroidBridge.saveFile(filename, "application/json", bytesToBase64(new TextEncoder().encode(json)));
+      const encoded = utf8ToBase64(json);
+      window.AndroidBridge.saveFile(filename, "application/json", encoded);
       return;
     }
     const blob = new Blob([json], { type: "application/json" });
@@ -6319,7 +6917,7 @@ const ACTIONS = {
     const json = JSON.stringify(payload, null, 2);
     const fn = `dkl_debug_${Date.now()}.json`;
     if (window.AndroidBridge?.saveFile) {
-      window.AndroidBridge.saveFile(fn, "application/json", bytesToBase64(new TextEncoder().encode(json)));
+      window.AndroidBridge.saveFile(fn, "application/json", utf8ToBase64(json));
       showToast("Debug snapshot exported.", "ok");
       return;
     }
@@ -6647,7 +7245,7 @@ const ACTIONS = {
     const json = JSON.stringify(Object.assign({ _charId: arc.charId }, obj), null, 1);
     const filename = `${(arc.name || obj.name || "archived_character").replace(/[^\w-]+/g, "_")}.character.json`;
     if (window.AndroidBridge?.saveFile) {
-      window.AndroidBridge.saveFile(filename, "application/json", bytesToBase64(new TextEncoder().encode(json)));
+      window.AndroidBridge.saveFile(filename, "application/json", utf8ToBase64(json));
       return;
     }
     const blob = new Blob([json], { type: "application/json" });
@@ -7464,11 +8062,18 @@ const ACTIONS = {
 };
 function bytesToBase64(bytes) {
   let bin = "";
-  const chunk = 0x8000;
+  const chunk = 0x4000;
   for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    const slice = bytes.subarray(i, Math.min(i + chunk, bytes.length));
+    for (let j = 0; j < slice.length; j++) bin += String.fromCharCode(slice[j]);
   }
   return btoa(bin);
+}
+function utf8ToBase64(str) {
+  if (typeof TextEncoder === "function") {
+    return bytesToBase64(new TextEncoder().encode(String(str)));
+  }
+  return btoa(unescape(encodeURIComponent(String(str))));
 }
 function clampCareerAdv() {
   Object.keys(S.careerAdv).forEach((n) => {
@@ -7504,7 +8109,7 @@ document.addEventListener("click", (ev) => {
   const actName = el.dataset.act;
   const actArg = el.dataset.arg;
   const preserveClickFocus = ["charBonus", "careerAdv", "setCareerAdv", "toggleSpeciesSkill", "toggleSpell", "toggleMiracle"].includes(actName);
-  fn(actArg, el);
+  fn(actArg, el, ev);
   render();
   if (preserveClickFocus && actArg !== undefined) {
     const match = [...document.querySelectorAll(`[data-act="${actName}"]`)].find((n) => n.dataset.arg === actArg && !n.disabled);
@@ -7809,7 +8414,10 @@ document.addEventListener("change", (ev) => {
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
     let closed = false;
-    if (shareUi.open) { shareUi.open = false; shareUi.error = ""; closed = true; }
+    if (portraitModal.open) { portraitModal.open = false; closed = true; }
+    else if (notifUi.open) { notifUi.open = false; closed = true; }
+    else if (partyUi.open) { partyUi.open = false; closed = true; }
+    else if (shareUi.open) { shareUi.open = false; shareUi.error = ""; closed = true; }
     else if (feedbackUi.open) { feedbackUi.open = false; feedbackUi.error = ""; closed = true; }
     else if (pendingImport) { pendingImport = null; closed = true; }
     else if (gmUi.moreOpen) { gmUi.moreOpen = false; closed = true; }
@@ -7837,6 +8445,7 @@ if (portraitInEl && portraitInEl.addEventListener) {
     if (!f) return;
     compressPortraitFile(f).then((dataUrl) => {
       S.portrait = dataUrl;
+      if (portraitModal.open) portraitModal.src = dataUrl;
       showToast("Portrait updated.", "ok");
       render();
     }).catch((err) => {
@@ -7846,6 +8455,7 @@ if (portraitInEl && portraitInEl.addEventListener) {
   });
 }
 applyTheme(loadTheme());
+if (keepAwakeEnabled) applyKeepAwake(true, { quiet: true });
 if (sharedView.shareId) {
   loadSharedCharacterFromUrl();
 } else {
@@ -7874,8 +8484,42 @@ if (typeof window !== "undefined" && window.addEventListener) {
       syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
     }
   });
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      if (keepAwakeEnabled) applyKeepAwake(true, { quiet: true });
+      if (!isSignedIn()) return;
+      if (appRole === "player" && !sharedView.shareId) {
+        syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
+      }
+    });
+  }
 }
 if (typeof window !== "undefined") {
+  window.__onNativePortraitPicked = (dataUrl, errMsg) => {
+    if (errMsg) {
+      showToast(errMsg, "error");
+      return;
+    }
+    if (!dataUrl || !isSafePortraitDataUrl(dataUrl)) return;
+    S.portrait = dataUrl;
+    if (portraitModal.open) portraitModal.src = dataUrl;
+    showToast("Portrait updated.", "ok");
+    render();
+  };
+  window.__onPlayerNotifications = (added) => {
+    renderNotifBadgeIntoDom();
+    if (Array.isArray(added) && added.length) {
+      const first = added[0];
+      const more = added.length > 1 ? ` (+${added.length - 1} more)` : "";
+      showToast(`GM Update (${first.charName || "Campaign"}): ${first.summary}${more}`, "info");
+    }
+  };
+  window.__onSyncConflicts = (added) => {
+    if (Array.isArray(added) && added.length) {
+      showToast(`Sync conflict stashed (${added.length}) — open Account to review or restore.`, "info");
+    }
+  };
   window.__onCrossTabRosterChange = (info) => {
     if (!info) return;
     if (info.sameChar && info.type === "char-deleted") {

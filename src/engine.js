@@ -747,6 +747,14 @@ function containerStorageLabel(name) {
   return name;
 }
 
+function isMountOrVehicle(name) {
+  const raw = String(name || "").trim();
+  if (!raw || containerCarryCapacity(raw) == null) return false;
+  const g = findGear(raw);
+  if (g?.table === "ANIMALS AND VEHICLES") return true;
+  return /\b(horse|warhorse|destrier|pony|mule|cart|wagon|coach|barge|boat|coracle)\b/i.test(raw);
+}
+
 function itemStorageLoc(st, key) {
   st.itemLoc = st.itemLoc || {};
   if (st.itemLoc[key]) return st.itemLoc[key];
@@ -763,25 +771,52 @@ function ownedStorageLocations(st) {
   return [...set];
 }
 
+function allowedStorageLocationsForItem(st, it, locations = null) {
+  const locs = Array.isArray(locations) ? locations : ownedStorageLocations(st);
+  const myLabel = containerStorageLabel(it.name);
+  const isCont = myLabel != null;
+  const myIsMount = isMountOrVehicle(it.name);
+  if (myIsMount) {
+    // Mounts/vehicles stay Carried (with party) or on a larger vehicle (never Worn or inside a Pouch)
+    const enc = itemEnc(it);
+    return locs.filter((l) => l === "Carried" || (enc > 0 && l === "Worn") || (l !== myLabel && isMountOrVehicle(l)));
+  }
+  if (isCont) {
+    // Portable containers (Saddlebags, Backpack, Sack, Pouch...) can be Carried, Worn, or loaded onto any owned Mount/Vehicle
+    return locs.filter((l) => l === "Carried" || l === "Worn" || (l !== myLabel && isMountOrVehicle(l)));
+  }
+  let opts = locs.slice();
+  if (itemIsWeapon(st, it)) opts = opts.filter((l) => l !== "Worn");
+  return opts;
+}
+
 function computeEncumbrance(st) {
   const items = inventoryItems(st);
   const containers = {};
+  const containerItems = [];
   items.forEach((it) => {
     const label = containerStorageLabel(it.name);
     if (!label) return;
     containers[label] = {
-      label, name: it.name, capacity: containerCarryCapacity(it.name), loc: itemStorageLoc(st, it.key), ownEnc: itemEnc(it), used: 0, items: [], containerKey: it.key,
+      label,
+      name: it.name,
+      capacity: containerCarryCapacity(it.name),
+      loc: itemStorageLoc(st, it.key),
+      ownEnc: itemEnc(it),
+      used: 0,
+      items: [],
+      containerKey: it.key,
+      isMount: isMountOrVehicle(it.name),
+      mountedOn: "",
     };
+    containerItems.push({ it, label });
   });
   let personTotal = 0;
+  // Pass 1: assign all non-container items so container `used` totals are known
   items.forEach((it) => {
+    if (containerStorageLabel(it.name) != null) return;
     const loc = itemStorageLoc(st, it.key);
     const enc = itemEnc(it);
-    const isContainer = containerStorageLabel(it.name) != null;
-    if (isContainer && (loc === "Worn" || loc === "Carried")) {
-      personTotal += Math.max(0, enc - (loc === "Worn" ? 1 : 0));
-      return;
-    }
     if (containers[loc]) {
       containers[loc].used += enc;
       containers[loc].items.push(it);
@@ -789,6 +824,22 @@ function computeEncumbrance(st) {
     }
     if (loc === "Worn") personTotal += Math.max(0, enc - 1);
     else personTotal += enc;
+  });
+  // Pass 2: assign containers themselves (either on person or loaded onto a Mount/Vehicle!)
+  containerItems.forEach(({ it, label }) => {
+    const c = containers[label];
+    const loc = c.loc;
+    const host = loc !== label && containers[loc] && containers[loc].isMount ? containers[loc] : null;
+    if (host) {
+      c.mountedOn = host.label;
+      const totalMountedEnc = c.ownEnc + c.used;
+      host.used += totalMountedEnc;
+      host.items.push(Object.assign({}, it, { _mountedContainerUsed: c.used, _mountedContainerLabel: c.label }));
+    } else if (loc === "Worn") {
+      personTotal += Math.max(0, c.ownEnc - 1);
+    } else {
+      personTotal += c.ownEnc;
+    }
   });
   return { items, personTotal, containers: Object.values(containers) };
 }

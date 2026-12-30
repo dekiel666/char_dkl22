@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "ut
 const dataJson = html.match(/const DATA = (.*?);<\/script>/s)[1];
 const ctx = { console, Math, JSON };
 vm.createContext(ctx);
-vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, groupTalentsByName, trappingCategory, gearForArmourSheet, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent};`, ctx);
+vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, groupTalentsByName, trappingCategory, gearForArmourSheet, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent, isMountOrVehicle, allowedStorageLocationsForItem, computeEncumbrance};`, ctx);
 const A = ctx.api;
 let fails = 0;
 const check = (cond, msg) => { if (!cond) { fails++; console.log("FAIL", msg); } };
@@ -151,6 +151,29 @@ check(evil.charOther.WS === undefined && evil.charOther.T === 5, "migrateState s
 check(evil.xp.total === 0, "migrateState coerces xp.total");
 check(evil.xp.log[0].award === undefined && evil.xp.log[0].cost === 0 && evil.xp.log[1].award === 50, "migrateState coerces xp.log award/cost");
 check(A.xpSpent(evil) === 0, "xpSpent returns numeric total");
+
+// Feedback #4: Saddlebags assigned to Horse (nested container on mount)
+check(A.isMountOrVehicle("Riding Horse"), "Riding Horse recognized as mount/vehicle");
+check(!A.isMountOrVehicle("Saddlebags"), "Saddlebags is portable container, not mount");
+const horseSt = A.migrateState(Object.assign(A.newState(), {
+  species: "human", career: "Soldier",
+  inventory: [
+    { name: "Riding Horse", price: 0, enc: "–", loot: true },
+    { name: "Saddlebags", price: 0, enc: "4", loot: true },
+    { name: "Rope", price: 0, enc: "1", loot: true },
+  ],
+  itemLoc: { "buy:1": "Riding Horse", "buy:2": "Saddlebags" },
+}));
+const sbOpts = A.allowedStorageLocationsForItem(horseSt, { name: "Saddlebags", key: "buy:1" });
+check(sbOpts.includes("Riding Horse"), `Saddlebags allowed locs should include Riding Horse, got ${JSON.stringify(sbOpts)}`);
+const horseEnc = A.computeEncumbrance(horseSt);
+const sbCont = horseEnc.containers.find((c) => c.label === "Saddlebags");
+const hrCont = horseEnc.containers.find((c) => c.label === "Riding Horse");
+check(sbCont && sbCont.mountedOn === "Riding Horse" && sbCont.used === 1, `Saddlebags mounted state invalid: ${JSON.stringify(sbCont)}`);
+check(hrCont && hrCont.used === 5, `Riding Horse should carry Saddlebags(4)+Rope(1)=5 Enc, got ${hrCont?.used}`);
+const unmountedSt = Object.assign({}, horseSt, { itemLoc: { "buy:1": "Carried", "buy:2": "Saddlebags" } });
+const unmountedEnc = A.computeEncumbrance(unmountedSt);
+check(unmountedEnc.personTotal - horseEnc.personTotal === 4, `Mounting Saddlebags on Riding Horse should reduce person Enc by 4 (unmounted=${unmountedEnc.personTotal}, mounted=${horseEnc.personTotal})`);
 
 console.log(fails ? `${fails} FAILURES` : "ALL CHECKS PASSED");
 process.exit(fails ? 1 : 0);

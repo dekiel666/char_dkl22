@@ -1489,6 +1489,185 @@ if (!isMainThread) {
         Object.entries(drop5Res).forEach(([k, v]) => {
           if (!v) failures.push(`drop5: failed check ${k}`);
         });
+
+        // 14-item Playtest Feedback Batch Checks
+        const fb14Res = await probe.w.eval(`(async () => {
+          const origFetch = window.fetch;
+          const origConfirm = window.confirm;
+          const origBridge = window.AndroidBridge;
+          window.confirm = () => true;
+
+          // #1 & #2 & #13: AndroidBridge saveJson, pickPortrait, #portraitIn outside .actions, Keep Awake
+          const bridgeLog = [];
+          window.AndroidBridge = {
+            saveFile: (fn, mime, b64) => bridgeLog.push({ op: "saveFile", fn, mime, len: (b64 || "").length }),
+            pickPortrait: () => bridgeLog.push({ op: "pickPortrait" }),
+            setKeepScreenOn: (on) => bridgeLog.push({ op: "keepOn", on }),
+          };
+          appRole = "player"; step = "sheet";
+          saveRoster({ activeId: null, chars: {} });
+          S = rosterCreateNew(migrateState(Object.assign(newState(), {
+            species: "human", career: "Soldier", name: "Dietrich", charMethod: "P",
+            points: { WS: 14, BS: 10, S: 14, T: 14, I: 10, Ag: 10, Dex: 8, Int: 8, WP: 6, Fel: 6 },
+            ambition: "Become Captain", partyAmbition: "Save Middenheim",
+            inventory: [
+              { name: "Riding Horse", price: 0, enc: "–", loot: true },
+              { name: "Saddlebags", price: 0, enc: "4", loot: true },
+              { name: "Rope", price: 0, enc: "1", loot: true },
+            ],
+            itemLoc: { "buy:1": "Riding Horse", "buy:2": "Saddlebags" },
+          })));
+          ACTIONS.saveJson();
+          const saveCall = bridgeLog.find((x) => x.op === "saveFile");
+          const fb1AndroidJsonNonEmpty = !!saveCall && saveCall.len > 40;
+
+          const portraitOutsideActions = !document.querySelector(".actions #portraitIn") && !!document.getElementById("portraitIn");
+          ACTIONS.uploadPortrait();
+          const pickedNative = bridgeLog.some((x) => x.op === "pickPortrait");
+          const sampleJpg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==";
+          window.__onNativePortraitPicked(sampleJpg, null);
+          const fb2MobilePortraitFixed = portraitOutsideActions && pickedNative && S.portrait === sampleJpg;
+
+          // #13: Keep Screen Awake toggle
+          keepAwakeEnabled = false;
+          ACTIONS.toggleKeepAwake();
+          render();
+          const wakeBtn = document.getElementById("wakeToggleBtn");
+          const fb13KeepAwake = keepAwakeEnabled && wakeBtn?.getAttribute("aria-pressed") === "true" && bridgeLog.some((x) => x.op === "keepOn" && x.on === true);
+          ACTIONS.toggleKeepAwake();
+
+          // #4: Saddlebags on Horse in Gear Shop & Sheet
+          step = "gear"; shopFilter.tab = "owned"; render();
+          const sbSel = document.querySelector('select[data-act-change="setItemStorage"][data-arg="buy:1"]');
+          const fb4SaddlebagsOnHorseUi = !!sbSel && [...sbSel.options].some((o) => o.value === "Riding Horse") && document.getElementById("main").textContent.toLowerCase().includes("on riding horse");
+
+          // #5: Portrait Lightbox Modal instead of immediate file picker
+          step = "sheet"; render();
+          const pBtn = document.querySelector('.sheet button[data-act="openPortraitModal"]');
+          if (pBtn) pBtn.click();
+          const fb5PortraitLightbox = portraitModal.open && !!document.querySelector(".portrait-modal-card .portrait-modal-img");
+          ACTIONS.closePortraitModal();
+
+          // #14: Official Book-Style Print Sheet rendered in DOM
+          const fb14PrintBookSheet = !!document.querySelector(".print-book-sheet .pb-page-1")
+            && !!document.querySelector(".print-book-sheet .pb-page-2")
+            && !!document.querySelector(".print-book-sheet .pb-char-tbl")
+            && document.querySelector(".print-book-sheet").textContent.includes("HIT LOCATIONS");
+
+          // #7: Synced / Account opens as fixed modal popup overlay
+          ACTIONS.toggleVault();
+          render();
+          const fb7SyncedPopupModal = syncState.drawerOpen && !!document.querySelector("#vaultDrawer .vault-modal-backdrop");
+          ACTIONS.toggleVault();
+
+          // #9: Sync Conflict Stash on two-sided conflict
+          saveSyncConflicts([]);
+          const cid = rosterActiveId();
+          const locRoster = loadRoster();
+          locRoster.chars[cid].dirty = true;
+          locRoster.chars[cid].syncedUpdatedAt = 1000;
+          locRoster.chars[cid].updatedAt = 1500;
+          saveRoster(locRoster);
+          const remoteCopy = Object.assign({}, S, { name: "Dietrich Cloud", xp: { total: 100, log: [{ label: "GM: Boss", award: 100, source: "gm" }] }, curWounds: 8, corruption: 2 });
+          saveAuthSession({ uid: "u9", email: "u9@test.com", displayName: "U9", idToken: "t", refreshToken: "r", expiresAt: Date.now() + 3600000 });
+          window.fetch = async (url) => {
+            if (String(url).includes("/characters?")) {
+              return { ok: true, status: 200, json: async () => ({ documents: [{
+                name: "projects/char-dkl22-vault/databases/(default)/documents/users/u9/characters/" + cid,
+                fields: {
+                  name: { stringValue: "Dietrich Cloud" },
+                  species: { stringValue: "Human" },
+                  career: { stringValue: "Soldier" },
+                  campaignId: { stringValue: "" },
+                  updatedAt: { integerValue: "2000" },
+                  data: { stringValue: JSON.stringify(remoteCopy) },
+                },
+              }] }) };
+            }
+            if (String(url).includes(":runQuery")) return { ok: true, status: 200, json: async () => [] };
+            return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+          };
+          clearPlayerNotifs();
+          await syncAccountNow({ onActiveUpdated: applySyncedActiveCharacter, onAnyUpdated: () => render() });
+          const stashed = loadSyncConflicts();
+          const fb9ConflictStash = stashed.length === 1 && stashed[0].charId === cid;
+          const fb12GmNotifications = loadPlayerNotifs().length >= 1 && loadPlayerNotifs()[0].summary.includes("XP +100") && loadPlayerNotifs()[0].summary.includes("Wounds");
+          const recov = restoreSyncConflict(stashed[0].id, "copy");
+          const fb9RestoreWorks = recov.ok && loadSyncConflicts().length === 0;
+
+          // #3: playerJoinCampaign pre-links campaignId on chosen unlinked character
+          const joinCharId = rosterActiveId();
+          const rJoin = loadRoster();
+          rJoin.chars[joinCharId].campaignId = "";
+          saveRoster(rJoin);
+          window.fetch = async (url, opts) => {
+            if (String(url).includes("/invites/WFRP-JOIN-1111")) {
+              return { ok: true, status: 200, json: async () => ({
+                name: "projects/char-dkl22-vault/databases/(default)/documents/invites/WFRP-JOIN-1111",
+                fields: { campaignId: { stringValue: "cmp_join00001" }, name: { stringValue: "JoinTest" }, gmName: { stringValue: "GM" }, gmUid: { stringValue: "gmOther" }, createdAt: { integerValue: "1000" } },
+              }) };
+            }
+            if (String(url).includes("/members/u9")) return { ok: false, status: 404, json: async () => ({}) };
+            if (String(url).includes("/joinRequests/u9") && (!opts || !opts.method)) return { ok: false, status: 404, json: async () => ({}) };
+            return { ok: true, status: 200, json: async () => ({ fields: {} }) };
+          };
+          await playerJoinCampaign("WFRP-JOIN-1111", joinCharId, "U9", "hi");
+          const linkedImmediately = loadRoster().chars[joinCharId]?.campaignId === "cmp_join00001";
+          await playerCancelJoinRequest("cmp_join00001");
+          const unlinkedOnCancel = loadRoster().chars[joinCharId]?.campaignId === "";
+          const fb3InstantJoinPrelink = linkedImmediately && unlinkedOnCancel;
+
+          // #11: Campaign Party Mates modal
+          savePlayerJoinedCampaigns([{
+            campaignId: "cmp_party0001", name: "Reikland", gmName: "GM", inviteCode: "WFRP-PRTY-1111",
+            charIds: [joinCharId], playerLabel: "U9", setupLocks: {}, unlockRequests: {},
+            partyCards: [
+              { charId: "ch_friend0001", ownerUid: "uFriend", playerLabel: "Anna", name: "Brigitte", species: "Human", career: "Witch Hunter", careerTitle: "Interrogator", status: "Silver 1", curWounds: 11, maxWounds: 14, ambition: "Burn Heretics", partyAmbition: "Save Middenheim", portrait: sampleJpg, updatedAt: 1000 },
+            ],
+          }]);
+          ACTIONS.openPartyModal("cmp_party0001");
+          render();
+          const fb11CampaignFriends = !!document.querySelector(".party-modal-card .party-friend-card") && document.getElementById("appModal").textContent.includes("Brigitte");
+          ACTIONS.closePartyModal();
+
+          // #6 & #10: GM portrait left-alignment (.gm-head-id) + Ambitions in GM Party Overview
+          saveGmCampaigns([{
+            id: "cmp_gm140001", name: "GmCheck", gmUid: "u9", gmUids: ["u9"], gmName: "GM",
+            inviteCode: "WFRP-GM14-0001", memberUids: ["p1"], order: ["p1:char_gm140001"],
+            createdAt: 1000, updatedAt: Date.now(),
+            party: [{ slotId: "p1:char_gm140001", uid: "p1", memberUid: "p1", playerLabel: "P1", charId: "char_gm140001", selectedCharId: "char_gm140001", status: "synced", chars: [{ id: "char_gm140001", name: "Dietrich", data: JSON.stringify(S) }] }],
+            secrets: {}, hiddenTalents: {}, corruptionData: {}, gearData: {},
+          }]);
+          setActiveGmCampaignId("cmp_gm140001");
+          gmHubState.verified = true;
+          appRole = "gm"; gmUi.showSwitcher = false; gmUi.tab = "overview"; render();
+          const fb6GmHeadIdConsistent = !!document.querySelector(".gm-card-head .gm-head-id .portrait-frame");
+          gmUi.tab = "party"; render();
+          const fb10GmPartyAmbitions = !!document.querySelector(".gm-party-amb-box") && document.getElementById("main").textContent.includes("Save Middenheim") && document.getElementById("main").textContent.includes("Become Captain");
+
+          window.AndroidBridge = origBridge;
+          window.confirm = origConfirm;
+          window.fetch = origFetch;
+          return {
+            fb1AndroidJsonNonEmpty,
+            fb2MobilePortraitFixed,
+            fb3InstantJoinPrelink,
+            fb4SaddlebagsOnHorseUi,
+            fb5PortraitLightbox,
+            fb6GmHeadIdConsistent,
+            fb7SyncedPopupModal,
+            fb9ConflictStash,
+            fb9RestoreWorks,
+            fb10GmPartyAmbitions,
+            fb11CampaignFriends,
+            fb12GmNotifications,
+            fb13KeepAwake,
+            fb14PrintBookSheet,
+          };
+        })()`);
+        Object.entries(fb14Res).forEach(([k, v]) => {
+          if (!v) failures.push(`fb14: failed check ${k}`);
+        });
       } catch (e) {
         failures.push("feature/security check EXCEPTION: " + (e.stack || e.message));
       }

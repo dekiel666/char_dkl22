@@ -1,4 +1,4 @@
-/* global S, newState, migrateState, releaseCharacterFromCampaignConstraints, SPECIES, render */
+/* global S, newState, migrateState, releaseCharacterFromCampaignConstraints, SPECIES, render, derive, isSafePortraitDataUrl, fmtMoney, purseTotal, inventoryItems */
 
 const NATIVE_OAUTH_HANDOFF = (() => {
   try {
@@ -37,6 +37,8 @@ const TAB_ACTIVE_CHAR_KEY = "dkl-tab-char-v1";
 const ROSTER_CHANNEL_NAME = "dkl-char-sync";
 const JOINED_CMPS_KEY = "dkl-joined-cmps-v1";
 const PENDING_JOINS_KEY = "dkl-pending-joins-v1";
+const CONFLICT_STASH_KEY = "dkl-sync-conflicts-v1";
+const NOTIFS_KEY = "dkl-notifs-v1";
 const ANON_FB_KEY = "dkl-anon-fb-v1";
 const MAX_CHARS_PER_ACCOUNT = 10;
 const ARCHIVE_RESTORE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
@@ -1077,17 +1079,320 @@ function fromUserCharDoc(doc) {
   const f = doc?.fields || {};
   const id = String(doc?.name || "").split("/").pop();
   if (!id || !f.data?.stringValue) return null;
+  const updatedAt = readFsInt(f, "updatedAt") || 1;
   return {
     id,
     name: readFsStr(f, "name"),
     species: readFsStr(f, "species"),
     career: readFsStr(f, "career"),
     campaignId: readFsStr(f, "campaignId"),
-    updatedAt: readFsInt(f, "updatedAt") || 1,
+    updatedAt,
+    syncedUpdatedAt: updatedAt,
     data: f.data.stringValue,
     dirty: false,
     deleted: false,
   };
+}
+
+function toPartyCardDoc(card) {
+  const now = Date.now();
+  const safePortrait = typeof isSafePortraitDataUrl === "function" && isSafePortraitDataUrl(card.portrait) ? card.portrait : "";
+  return {
+    fields: {
+      charId: fsStr(String(card.charId || "")),
+      ownerUid: fsStr(String(card.ownerUid || "")),
+      playerLabel: fsStr(String(card.playerLabel || "").slice(0, 60)),
+      name: fsStr(String(card.name || "").slice(0, 120)),
+      species: fsStr(String(card.species || "").slice(0, 40)),
+      career: fsStr(String(card.career || "").slice(0, 80)),
+      careerTitle: fsStr(String(card.careerTitle || "").slice(0, 80)),
+      status: fsStr(String(card.status || "").slice(0, 40)),
+      curWounds: fsNonNegInt(Math.min(999, Math.max(0, Math.trunc(+card.curWounds || 0)))),
+      maxWounds: fsNonNegInt(Math.min(999, Math.max(0, Math.trunc(+card.maxWounds || 0)))),
+      ambition: fsStr(String(card.ambition || "").slice(0, 300)),
+      partyAmbition: fsStr(String(card.partyAmbition || "").slice(0, 300)),
+      portrait: fsStr(safePortrait.slice(0, 80000)),
+      updatedAt: fsInt(card.updatedAt || now),
+    },
+  };
+}
+
+function fromPartyCardDoc(doc) {
+  const f = doc?.fields || {};
+  const charId = readFsStr(f, "charId") || String(doc?.name || "").split("/").pop();
+  if (!charId || !/^[a-zA-Z0-9_-]{8,40}$/.test(charId)) return null;
+  const rawPortrait = readFsStr(f, "portrait");
+  return {
+    charId,
+    ownerUid: readFsStr(f, "ownerUid"),
+    playerLabel: readFsStr(f, "playerLabel"),
+    name: readFsStr(f, "name"),
+    species: readFsStr(f, "species"),
+    career: readFsStr(f, "career"),
+    careerTitle: readFsStr(f, "careerTitle"),
+    status: readFsStr(f, "status"),
+    curWounds: readFsInt(f, "curWounds"),
+    maxWounds: readFsInt(f, "maxWounds"),
+    ambition: readFsStr(f, "ambition"),
+    partyAmbition: readFsStr(f, "partyAmbition"),
+    portrait: typeof isSafePortraitDataUrl === "function" && isSafePortraitDataUrl(rawPortrait) ? rawPortrait : "",
+    updatedAt: readFsInt(f, "updatedAt") || 1,
+  };
+}
+
+function buildPartyCardFromState({ charId, ownerUid, playerLabel = "", stateObj }) {
+  if (!charId || !ownerUid || !stateObj) return null;
+  const st = migrateState(Object.assign(newState(), JSON.parse(JSON.stringify(stateObj))));
+  const D = typeof derive === "function" ? derive(st) : null;
+  const maxW = Math.max(0, Math.trunc(D?.wounds ?? 0));
+  const curW = st.curWounds != null ? Math.max(0, Math.min(maxW || 999, Math.trunc(+st.curWounds || 0))) : maxW;
+  const spName = st.species && typeof SPECIES !== "undefined" && SPECIES[st.species] ? SPECIES[st.species].short : (st.species || "");
+  return {
+    charId,
+    ownerUid,
+    playerLabel: String(playerLabel || "").slice(0, 60),
+    name: String(st.name || "Unnamed").slice(0, 120),
+    species: spName,
+    career: String(st.career || "").slice(0, 80),
+    careerTitle: String(D?.level?.title || "").slice(0, 80),
+    status: String(D?.status || "").slice(0, 40),
+    curWounds: curW,
+    maxWounds: maxW,
+    ambition: String(st.ambition || "").slice(0, 300),
+    partyAmbition: String(st.partyAmbition || "").slice(0, 300),
+    portrait: typeof isSafePortraitDataUrl === "function" && isSafePortraitDataUrl(st.portrait) ? st.portrait : "",
+    updatedAt: Date.now(),
+  };
+}
+
+async function upsertPartyCard(campaignId, card) {
+  if (!campaignId || !/^cmp_[a-z0-9]{8,20}$/.test(campaignId) || !card?.charId || !card?.ownerUid || !isSignedIn()) return false;
+  const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/partyCards/${encodeURIComponent(card.charId)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(toPartyCardDoc(card)),
+  });
+  return !!res.ok;
+}
+
+async function deletePartyCard(campaignId, charId) {
+  if (!campaignId || !/^cmp_[a-z0-9]{8,20}$/.test(campaignId) || !charId || !isSignedIn()) return false;
+  const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/partyCards/${encodeURIComponent(charId)}?key=${FIREBASE_API_KEY}`;
+  const res = await authFetch(url, { method: "DELETE" });
+  return !!res.ok || res.status === 404;
+}
+
+async function fetchCampaignPartyCards(campaignId) {
+  if (!campaignId || !/^cmp_[a-z0-9]{8,20}$/.test(campaignId) || !isSignedIn()) return [];
+  try {
+    const url = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/partyCards?pageSize=50&key=${FIREBASE_API_KEY}`;
+    const res = await authFetch(url);
+    if (!res.ok) return [];
+    const body = await res.json();
+    return (body.documents || [])
+      .map(fromPartyCardDoc)
+      .filter(Boolean)
+      .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  } catch {
+    return [];
+  }
+}
+
+/* ---------- Sync Conflict Stash (#9) & Player Notifications (#12) ---------- */
+function loadSyncConflicts() {
+  try {
+    const raw = JSON.parse(safeLocalGet(CONFLICT_STASH_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((c) => c && c.id && c.data) : [];
+  } catch { return []; }
+}
+function saveSyncConflicts(list) {
+  safeLocalSet(CONFLICT_STASH_KEY, JSON.stringify((Array.isArray(list) ? list : []).slice(0, 12)));
+}
+function pushSyncConflict({ charId, name, species, career, data, updatedAt, reason }) {
+  if (!data) return null;
+  const list = loadSyncConflicts();
+  // Deduplicate identical data snapshot for same charId
+  if (list.some((c) => c.charId === charId && c.data === data)) return null;
+  const item = {
+    id: randomId("cnf_", 10),
+    charId: String(charId || ""),
+    name: String(name || "Unnamed").slice(0, 120),
+    species: String(species || "").slice(0, 40),
+    career: String(career || "").slice(0, 80),
+    data: String(data),
+    updatedAt: Math.trunc(+updatedAt || Date.now()),
+    stashedAt: Date.now(),
+    reason: String(reason || "Sync conflict detected").slice(0, 200),
+  };
+  list.unshift(item);
+  saveSyncConflicts(list);
+  return item;
+}
+function dismissSyncConflict(conflictId) {
+  saveSyncConflicts(loadSyncConflicts().filter((c) => c.id !== conflictId));
+}
+function restoreSyncConflict(conflictId, mode = "copy") {
+  const list = loadSyncConflicts();
+  const item = list.find((c) => c.id === conflictId);
+  if (!item) return { ok: false, error: "Stashed conflict not found." };
+  const res = validateCharacterJson(item.data);
+  if (!res.ok) return { ok: false, error: res.error || "Stashed character data is invalid." };
+  const st = res.state;
+  const roster = loadRoster();
+  if (mode === "overwrite" && item.charId && roster.chars[item.charId] && !roster.chars[item.charId].deleted) {
+    const out = rosterUpsertImported(st, { mode: "overwrite", targetId: item.charId });
+    dismissSyncConflict(conflictId);
+    return { ok: true, id: out.id, state: out.state, mode: "overwrite" };
+  }
+  if (rosterEntries().length >= MAX_CHARS_PER_ACCOUNT) {
+    return { ok: false, error: `Maximum ${MAX_CHARS_PER_ACCOUNT} characters per account reached. Delete a character or use Overwrite instead.` };
+  }
+  st.name = `${st.name || "Unnamed"} (Recovered)`.slice(0, 120);
+  const created = rosterCreateNew(st);
+  dismissSyncConflict(conflictId);
+  return { ok: true, id: rosterActiveId(), state: created, mode: "copy" };
+}
+
+function loadPlayerNotifs() {
+  try {
+    const raw = JSON.parse(safeLocalGet(NOTIFS_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((n) => n && n.id && n.summary) : [];
+  } catch { return []; }
+}
+function savePlayerNotifs(list) {
+  safeLocalSet(NOTIFS_KEY, JSON.stringify((Array.isArray(list) ? list : []).slice(0, 30)));
+}
+function addPlayerNotif({ charId = "", charName = "", kind = "gm", summary = "" }) {
+  const clean = String(summary || "").trim().slice(0, 260);
+  if (!clean) return null;
+  const list = loadPlayerNotifs();
+  const item = {
+    id: randomId("ntf_", 10),
+    charId: String(charId || ""),
+    charName: String(charName || "").slice(0, 80),
+    kind: String(kind || "gm"),
+    summary: clean,
+    ts: Date.now(),
+    read: false,
+  };
+  list.unshift(item);
+  savePlayerNotifs(list);
+  return item;
+}
+function markAllNotifsRead() {
+  const list = loadPlayerNotifs();
+  let changed = false;
+  list.forEach((n) => { if (!n.read) { n.read = true; changed = true; } });
+  if (changed) savePlayerNotifs(list);
+}
+function clearPlayerNotifs() {
+  savePlayerNotifs([]);
+}
+function unreadNotifCount() {
+  return loadPlayerNotifs().filter((n) => !n.read).length;
+}
+
+function diffCharacterForNotifications(prevDataStr, nextDataStr, fallbackName = "Character") {
+  if (!prevDataStr || !nextDataStr || prevDataStr === nextDataStr) return [];
+  let prev, next;
+  try {
+    prev = migrateState(Object.assign(newState(), JSON.parse(prevDataStr)));
+    next = migrateState(Object.assign(newState(), JSON.parse(nextDataStr)));
+  } catch { return []; }
+  const changes = [];
+  const dPrev = typeof derive === "function" ? derive(prev) : null;
+  const dNext = typeof derive === "function" ? derive(next) : null;
+
+  // 1. XP changes
+  const xpDelta = (next.xp?.total || 0) - (prev.xp?.total || 0);
+  if (xpDelta !== 0) {
+    const newLogs = (next.xp?.log || []).slice((prev.xp?.log || []).length);
+    const gmLog = newLogs.find((e) => e && e.source === "gm") || newLogs[newLogs.length - 1];
+    const reason = gmLog?.label ? ` (${String(gmLog.label).replace(/^GM:\s*/i, "")})` : "";
+    changes.push(`XP ${xpDelta > 0 ? `+${xpDelta}` : xpDelta}${reason}`);
+  }
+
+  // 2. Wounds / HP changes
+  const maxPrev = dPrev?.wounds ?? 0;
+  const maxNext = dNext?.wounds ?? 0;
+  const wPrev = prev.curWounds != null ? prev.curWounds : maxPrev;
+  const wNext = next.curWounds != null ? next.curWounds : maxNext;
+  if (wPrev !== wNext) {
+    const dw = wNext - wPrev;
+    changes.push(`Wounds ${wPrev} → ${wNext} (${dw > 0 ? `+${dw}` : dw} HP)`);
+  }
+
+  // 3. Conditions changes
+  const cPrev = prev.conditions || {};
+  const cNext = next.conditions || {};
+  const allConds = new Set([...Object.keys(cPrev), ...Object.keys(cNext)]);
+  const condDiffs = [];
+  allConds.forEach((k) => {
+    const a = cPrev[k] || 0;
+    const b = cNext[k] || 0;
+    if (a !== b) condDiffs.push(b > 0 ? `${k} ×${b}` : `−${k}`);
+  });
+  if (condDiffs.length) changes.push(`Conditions: ${condDiffs.join(", ")}`);
+
+  // 4. Corruption & revealed mutations
+  const corrPrev = prev.corruption || 0;
+  const corrNext = next.corruption || 0;
+  if (corrPrev !== corrNext) {
+    const dc = corrNext - corrPrev;
+    changes.push(`Corruption ${corrPrev} → ${corrNext} (${dc > 0 ? `+${dc}` : dc})`);
+  }
+  const prevNotes = String(prev.characterNotes || "");
+  const nextNotes = String(next.characterNotes || "");
+  if (nextNotes.length > prevNotes.length && nextNotes.includes("[Mutation")) {
+    const addedLines = nextNotes.split("\n").filter((l) => l.includes("[Mutation") && !prevNotes.includes(l));
+    if (addedLines.length) changes.push(`Mutation revealed: ${addedLines[0].replace(/^\[Mutation[^\]]*\]\s*/, "").slice(0, 80)}`);
+  }
+
+  // 5. Status & Fate / Fortune
+  if (dPrev?.status && dNext?.status && dPrev.status !== dNext.status) {
+    changes.push(`Status: ${dPrev.status} → ${dNext.status}`);
+  }
+  if ((next.fateLog || []).length > (prev.fateLog || []).length) {
+    const fl = next.fateLog[next.fateLog.length - 1];
+    changes.push(`${fl.stat === "fate" ? "Fate" : "Fortune"} ${fl.delta > 0 ? `+${fl.delta}` : fl.delta}${fl.note ? ` (${fl.note})` : ""}`);
+  } else if ((next.fortuneSpent || 0) < (prev.fortuneSpent || 0) && (next.fortuneSpent || 0) === 0) {
+    changes.push("Fortune restored to full");
+  }
+
+  // 6. Gear additions, GM removals, restore approvals/denials & coins
+  const prevDiscLen = (prev.discardedLog || []).length;
+  const nextDisc = next.discardedLog || [];
+  if (nextDisc.length > prevDiscLen) {
+    const addedGmRems = nextDisc.slice(prevDiscLen).filter((e) => e && e.removedByGm);
+    if (addedGmRems.length) {
+      const names = addedGmRems.map((e) => e.name).slice(0, 3).join(", ");
+      changes.push(`GM removed gear: ${names}${addedGmRems.length > 3 ? ` (+${addedGmRems.length - 3})` : ""}`);
+    }
+  }
+  if (nextDisc.length < prevDiscLen) {
+    const prevGmCount = (prev.discardedLog || []).filter((e) => e && e.removedByGm).length;
+    const nextGmCount = nextDisc.filter((e) => e && e.removedByGm).length;
+    if (nextGmCount < prevGmCount) changes.push("GM restored removed gear");
+  }
+  const newDenied = nextDisc.filter((e, i) => e?.restoreRequest?.status === "denied" && (prev.discardedLog || [])[i]?.restoreRequest?.status !== "denied");
+  if (newDenied.length) changes.push(`GM declined restore for ${newDenied[0].name}`);
+
+  const prevInvCount = (prev.inventory || []).length + (prev.customItems || []).length;
+  const nextInvCount = (next.inventory || []).length + (next.customItems || []).length;
+  if (nextInvCount > prevInvCount) {
+    const addedLoot = (next.inventory || []).slice((prev.inventory || []).length).map((x) => x.name)
+      .concat((next.customItems || []).slice((prev.customItems || []).length).map((x) => x.name));
+    if (addedLoot.length) changes.push(`Gear added: ${addedLoot.slice(0, 3).join(", ")}${addedLoot.length > 3 ? ` (+${addedLoot.length - 3})` : ""}`);
+  }
+  if (typeof purseTotal === "function" && typeof fmtMoney === "function") {
+    const pDiff = purseTotal(next) - purseTotal(prev);
+    if (pDiff !== 0) changes.push(`Purse ${pDiff > 0 ? `+${fmtMoney(pDiff)}` : `−${fmtMoney(Math.abs(pDiff))}`}`);
+  }
+
+  if (!changes.length) return [];
+  const charName = next.name || prev.name || fallbackName;
+  return [{ charName, summary: changes.join(" · ") }];
 }
 
 function toCampaignDoc(cmp) {
@@ -1415,6 +1720,7 @@ async function pushSingleUserChar(charId) {
           reason: "deleted",
         }).catch(() => {});
         await removeCharFromMemberDoc(entry.campaignId, user.uid, charId).catch(() => {});
+        await deletePartyCard(entry.campaignId, charId).catch(() => {});
       }
       const res = await authFetch(url, { method: "DELETE" });
       if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
@@ -1432,9 +1738,25 @@ async function pushSingleUserChar(charId) {
       const latest = loadRoster();
       if (latest.chars[charId] && latest.chars[charId].updatedAt === entry.updatedAt) {
         latest.chars[charId].dirty = false;
+        latest.chars[charId].syncedUpdatedAt = entry.updatedAt;
         saveRoster(latest);
       }
       syncLiveShareIfOwned(charId, entry.data).catch(() => {});
+      if (entry.campaignId && /^cmp_[a-z0-9]{8,20}$/.test(entry.campaignId)) {
+        const joinedEntry = loadPlayerJoinedCampaigns().find((j) => j.campaignId === entry.campaignId);
+        if (joinedEntry) {
+          try {
+            const parsed = JSON.parse(entry.data || "{}");
+            const card = buildPartyCardFromState({
+              charId,
+              ownerUid: user.uid,
+              playerLabel: joinedEntry.playerLabel || user.displayName || user.email?.split("@")[0] || "Player",
+              stateObj: parsed,
+            });
+            if (card) upsertPartyCard(entry.campaignId, card).catch(() => {});
+          } catch { /* ignore */ }
+        }
+      }
     }
     syncState.status = "synced";
     syncState.lastSync = Date.now();
@@ -1470,6 +1792,8 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
       let activeChanged = false;
       let anyChanged = false;
       const toPush = [];
+      const newNotifs = [];
+      const newConflicts = [];
 
       remoteById.forEach((rem, id) => {
         const loc = roster.chars[id];
@@ -1478,7 +1802,43 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
           anyChanged = true;
         } else if (loc.deleted) {
           toPush.push(id);
+        } else if (loc.dirty && rem.updatedAt > (loc.syncedUpdatedAt || 0) && rem.data !== loc.data) {
+          // True two-sided sync conflict between browsers/devices: stash displaced copy safely!
+          if (rem.updatedAt >= (loc.updatedAt || 0)) {
+            const c = pushSyncConflict({
+              charId: id, name: loc.name, species: loc.species, career: loc.career,
+              data: loc.data, updatedAt: loc.updatedAt,
+              reason: "Local unsynced edits were stashed because a newer cloud save arrived from another device/GM.",
+            });
+            if (c) newConflicts.push(c);
+            const diffs = diffCharacterForNotifications(loc.data, rem.data, rem.name);
+            diffs.forEach((d) => {
+              const n = addPlayerNotif({ charId: id, charName: d.charName, kind: "gm", summary: d.summary });
+              if (n) newNotifs.push(n);
+            });
+            roster.chars[id] = rem;
+            anyChanged = true;
+            if (activeId === id) {
+              activeChanged = true;
+              lastKnownActiveUpdatedAt = rem.updatedAt || lastKnownActiveUpdatedAt;
+            }
+          } else {
+            const c = pushSyncConflict({
+              charId: id, name: rem.name, species: rem.species, career: rem.career,
+              data: rem.data, updatedAt: rem.updatedAt,
+              reason: "Cloud version was backed up here before pushing newer local edits from this browser.",
+            });
+            if (c) newConflicts.push(c);
+            toPush.push(id);
+          }
         } else if (rem.updatedAt > (loc.updatedAt || 0)) {
+          if (rem.data !== loc.data) {
+            const diffs = diffCharacterForNotifications(loc.data, rem.data, rem.name);
+            diffs.forEach((d) => {
+              const n = addPlayerNotif({ charId: id, charName: d.charName, kind: "gm", summary: d.summary });
+              if (n) newNotifs.push(n);
+            });
+          }
           roster.chars[id] = rem;
           anyChanged = true;
           if (activeId === id) {
@@ -1487,13 +1847,49 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
           }
         } else if ((loc.updatedAt || 0) > rem.updatedAt || loc.dirty) {
           toPush.push(id);
+        } else if (!loc.syncedUpdatedAt) {
+          loc.syncedUpdatedAt = rem.updatedAt;
         }
       });
 
+      const remoteNames = new Set(remoteDocs.map((r) => String(r.name || "").trim().toLowerCase()).filter(Boolean));
+      let projectedCount = remoteDocs.length;
       Object.values(roster.chars).forEach((loc) => {
         if (!remoteById.has(loc.id)) {
-          if (loc.deleted) delete roster.chars[loc.id];
-          else toPush.push(loc.id);
+          if (loc.deleted) {
+            delete roster.chars[loc.id];
+            return;
+          }
+          const isBlankBoot = !loc.dirty && !loc.species && !loc.career && !loc.name;
+          if (isBlankBoot && remoteDocs.length) return;
+          // Guard against a fresh/other browser's local-only characters overloading or duplicating cloud sync
+          const isNeverSynced = !loc.syncedUpdatedAt;
+          const locNameKey = String(loc.name || "").trim().toLowerCase();
+          const collidesName = isNeverSynced && remoteDocs.length > 0 && locNameKey && remoteNames.has(locNameKey);
+          const overflowsCap = isNeverSynced && remoteDocs.length > 0 && projectedCount >= MAX_CHARS_PER_ACCOUNT;
+          if (collidesName || overflowsCap) {
+            const c = pushSyncConflict({
+              charId: loc.id, name: loc.name, species: loc.species, career: loc.career,
+              data: loc.data, updatedAt: loc.updatedAt,
+              reason: overflowsCap
+                ? `Local character stashed to avoid exceeding the ${MAX_CHARS_PER_ACCOUNT}-character cloud limit.`
+                : `Local browser character "${loc.name}" stashed to avoid duplicating your cloud character.`,
+            });
+            if (c) newConflicts.push(c);
+            delete roster.chars[loc.id];
+            if (activeId === loc.id && remoteDocs.length) {
+              const newestRemote = remoteDocs.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
+              if (newestRemote) {
+                roster.activeId = newestRemote.id;
+                setTabActiveCharId(newestRemote.id);
+                activeChanged = true;
+              }
+            }
+            anyChanged = true;
+            return;
+          }
+          projectedCount += 1;
+          toPush.push(loc.id);
         }
       });
 
@@ -1524,6 +1920,13 @@ async function syncAccountNow({ onActiveUpdated, onAnyUpdated } = {}) {
       syncState.status = "synced";
       syncState.lastSync = Date.now();
       syncState.message = "";
+
+      if (newConflicts.length && typeof window !== "undefined" && typeof window.__onSyncConflicts === "function") {
+        window.__onSyncConflicts(newConflicts);
+      }
+      if (newNotifs.length && typeof window !== "undefined" && typeof window.__onPlayerNotifications === "function") {
+        window.__onPlayerNotifications(newNotifs);
+      }
 
       if (activeChanged && typeof onActiveUpdated === "function") {
         const updated = rosterLoadStateById(rosterActiveId());
@@ -1707,14 +2110,50 @@ function releaseLocalRosterCharFromCampaign(charId) {
 async function syncPlayerCampaigns() {
   const user = getAuthUser();
   if (!user) return [];
+  const prevJoined = loadPlayerJoinedCampaigns();
+  const prevJoinedMap = new Map(prevJoined.map((j) => [j.campaignId, j]));
   const cmps = await runCampaignsQuery("memberUids", user.uid);
   const out = [];
+  const cmpNotifs = [];
   for (const c of cmps) {
     let mem = null;
     try {
       const mRes = await authFetch(`${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(c.id)}/members/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`);
       if (mRes.ok) mem = fromMemberDoc(await mRes.json());
     } catch { /* ignore */ }
+    const partyCards = await fetchCampaignPartyCards(c.id);
+    const prevJ = prevJoinedMap.get(c.id);
+    const nextLocks = mem?.setupLocks || {};
+    const nextReqs = mem?.unlockRequests || {};
+    if (prevJ) {
+      const prevLocks = prevJ.setupLocks || {};
+      const prevReqs = prevJ.unlockRequests || {};
+      const rosterSnap = loadRoster();
+      Object.keys(nextLocks).forEach((cid) => {
+        if (prevLocks[cid]?.locked !== nextLocks[cid]?.locked) {
+          const chName = rosterSnap.chars[cid]?.name || "Character";
+          const n = addPlayerNotif({
+            charId: cid,
+            charName: chName,
+            kind: "gm",
+            summary: nextLocks[cid]?.locked ? `GM locked Setup for ${chName}` : `GM unlocked Setup for ${chName}`,
+          });
+          if (n) cmpNotifs.push(n);
+        }
+      });
+      Object.keys(nextReqs).forEach((cid) => {
+        if (nextReqs[cid]?.status === "denied" && prevReqs[cid]?.status !== "denied") {
+          const chName = rosterSnap.chars[cid]?.name || "Character";
+          const n = addPlayerNotif({
+            charId: cid,
+            charName: chName,
+            kind: "gm",
+            summary: `GM declined Setup unlock request for ${chName}`,
+          });
+          if (n) cmpNotifs.push(n);
+        }
+      });
+    }
     out.push({
       campaignId: c.id,
       name: c.name,
@@ -1722,8 +2161,9 @@ async function syncPlayerCampaigns() {
       inviteCode: c.inviteCode,
       charIds: mem?.charIds || [],
       playerLabel: mem?.playerLabel || user.displayName || "",
-      setupLocks: mem?.setupLocks || {},
-      unlockRequests: mem?.unlockRequests || {},
+      setupLocks: nextLocks,
+      unlockRequests: nextReqs,
+      partyCards,
     });
   }
   savePlayerJoinedCampaigns(out);
@@ -1740,6 +2180,13 @@ async function syncPlayerCampaigns() {
       if (pj.charId && approvedCmp.charIds.includes(pj.charId)) {
         toLinkAfterApproval.push({ charId: pj.charId, campaignId: pj.campaignId });
       }
+      const n = addPlayerNotif({
+        charId: pj.charId || "",
+        charName: pj.charName || "",
+        kind: "gm",
+        summary: `GM approved your join request for "${approvedCmp.name || pj.campaignName || "Campaign"}"!`,
+      });
+      if (n) cmpNotifs.push(n);
       continue;
     }
     try {
@@ -1748,6 +2195,15 @@ async function syncPlayerCampaigns() {
       if (rRes.ok) {
         const doc = fromJoinRequestDoc(await rRes.json());
         if (doc) {
+          if (doc.status === "denied" && pj.status !== "denied") {
+            const n = addPlayerNotif({
+              charId: pj.charId || "",
+              charName: pj.charName || "",
+              kind: "gm",
+              summary: `GM declined join request for "${pj.campaignName || "Campaign"}"${doc.deniedReason ? `: ${doc.deniedReason}` : ""}`,
+            });
+            if (n) cmpNotifs.push(n);
+          }
           nextPending.push({
             ...pj,
             status: doc.status,
@@ -1765,6 +2221,24 @@ async function syncPlayerCampaigns() {
   savePlayerPendingJoins(nextPending);
   for (const item of toLinkAfterApproval) {
     await setSingleCharacterCampaignId(item.charId, item.campaignId).catch(() => {});
+    // Also ensure partyCard exists right after approval
+    const joinedObj = joinedMap.get(item.campaignId);
+    const r = loadRoster();
+    const ce = r.chars[item.charId];
+    if (joinedObj && ce?.data) {
+      try {
+        const card = buildPartyCardFromState({
+          charId: item.charId,
+          ownerUid: user.uid,
+          playerLabel: joinedObj.playerLabel || user.displayName || user.email?.split("@")[0] || "Player",
+          stateObj: JSON.parse(ce.data),
+        });
+        if (card) upsertPartyCard(item.campaignId, card).catch(() => {});
+      } catch { /* ignore */ }
+    }
+  }
+  if (cmpNotifs.length && typeof window !== "undefined" && typeof window.__onPlayerNotifications === "function") {
+    window.__onPlayerNotifications(cmpNotifs);
   }
 
   // Also ensure any approved member charIds are linked locally, and release any character removed/kicked from a campaign
@@ -1928,6 +2402,14 @@ async function playerJoinCampaign(rawCode, charId, playerLabel = "", note = "") 
   }
   if (!createRes.ok) throw new Error(`Could not submit join request (HTTP ${createRes.status})`);
 
+  // Pre-link campaignId on the chosen character (if not in another campaign) so GM sees the character
+  // IMMEDIATELY upon approving the join request without waiting for the player to refresh!
+  // (Firestore rules still block GM read until the GM approves & adds uid to memberUids.)
+  const prevCmpId = chosenCharId ? (roster.chars[chosenCharId]?.campaignId || "") : "";
+  if (chosenCharId && !prevCmpId) {
+    await setSingleCharacterCampaignId(chosenCharId, cid).catch(() => {});
+  }
+
   // Pre-mark local pending list so player sees waiting status immediately
   const pendingList = loadPlayerPendingJoins().filter((p) => p.campaignId !== cid);
   pendingList.unshift({
@@ -1951,7 +2433,14 @@ async function playerCancelJoinRequest(campaignId) {
   const reqUrl = `${FIRESTORE_ROOT}/campaigns/${encodeURIComponent(campaignId)}/joinRequests/${encodeURIComponent(user.uid)}?key=${FIREBASE_API_KEY}`;
   const res = await authFetch(reqUrl, { method: "DELETE" });
   if (!res.ok && res.status !== 404) throw new Error(`Could not cancel join request (HTTP ${res.status})`);
+  const prev = loadPlayerPendingJoins().find((p) => p.campaignId === campaignId);
   savePlayerPendingJoins(loadPlayerPendingJoins().filter((p) => p.campaignId !== campaignId));
+  if (prev?.charId) {
+    const r = loadRoster();
+    if (r.chars[prev.charId]?.campaignId === campaignId) {
+      await setSingleCharacterCampaignId(prev.charId, "").catch(() => {});
+    }
+  }
 }
 
 function playerDismissPendingJoin(campaignId) {
@@ -1971,6 +2460,7 @@ async function archiveAndUnlinkCharFromPrevCampaign(campaignId, uid, charId, pla
     }).catch(() => {});
   }
   await removeCharFromMemberDoc(campaignId, uid, charId).catch(() => {});
+  await deletePartyCard(campaignId, charId).catch(() => {});
   releaseLocalRosterCharFromCampaign(charId);
 }
 
@@ -2044,6 +2534,7 @@ async function playerToggleCampaignChar(campaignId, charId, shouldLink) {
   if (shouldLink) {
     await setSingleCharacterCampaignId(charId, campaignId);
   } else {
+    await deletePartyCard(campaignId, charId).catch(() => {});
     releaseLocalRosterCharFromCampaign(charId);
     await pushSingleUserChar(charId);
   }
@@ -2154,6 +2645,7 @@ async function playerLeaveCampaign(campaignId) {
 
   // 1. Unlink all local characters attached to this campaign & release GM constraints (GM-removed flags, pending requests, setup lock)
   for (const cid of toUnlink) {
+    await deletePartyCard(campaignId, cid).catch(() => {});
     releaseLocalRosterCharFromCampaign(cid);
   }
   for (const cid of toUnlink) await pushSingleUserChar(cid);
@@ -2403,12 +2895,14 @@ async function fetchCampaignMembersWithChars(cmp, { prevParty = null, existingAr
       const cUrl = `${userCharsBaseUrl(slot.uid)}/${encodeURIComponent(slot.charId)}?key=${FIREBASE_API_KEY}`;
       const cRes = await authFetch(cUrl);
       if (cRes.status === 404 || cRes.status === 403) {
-        slot.chars = [];
-        slot.status = "error";
-        slot.error = cRes.status === 403 ? "Player unlinked this character" : "Character deleted or not found";
-        // Fallback auto-archive from GM's last known snapshot if player deleted/unlinked on an older app
         const prevSlot = prevBySlot.get(slot.slotId);
         const cachedData = prevSlot?.chars?.[0]?.data;
+        slot.chars = [];
+        slot.status = "error";
+        slot.error = cRes.status === 403
+          ? (cachedData ? "Player unlinked this character" : "Waiting for player's app to sync character…")
+          : "Character deleted or not found";
+        // Fallback auto-archive from GM's last known snapshot if player deleted/unlinked on an older app
         if (cachedData && !archivedCharIds.has(slot.charId)) {
           const ok = await writeCampaignArchiveSnapshot(cmp.id, {
             ownerUid: slot.uid,
@@ -2431,6 +2925,17 @@ async function fetchCampaignMembersWithChars(cmp, { prevParty = null, existingAr
       slot.lastSync = Date.now();
       slot.status = "synced";
       slot.error = "";
+      if (ch?.data) {
+        try {
+          const card = buildPartyCardFromState({
+            charId: ch.id,
+            ownerUid: slot.uid,
+            playerLabel: slot.playerLabel || "",
+            stateObj: JSON.parse(ch.data),
+          });
+          if (card) upsertPartyCard(cmp.id, card).catch(() => {});
+        } catch { /* ignore */ }
+      }
     } catch (err) {
       slot.status = "error";
       slot.error = err.message || String(err);
@@ -2904,6 +3409,9 @@ async function gmRemovePlayerVault(slotId) {
       reason: "removed",
     }).catch(() => {});
   }
+  if (slot.charId) {
+    await deletePartyCard(cmp.id, slot.charId).catch(() => {});
+  }
 
   // 1. Update Firestore member slot FIRST (or remove charId) so errors abort before mutating local state
   if (removeEntireMember) {
@@ -3197,6 +3705,13 @@ async function gmSaveSlotCharacter(slotId, charId, stateObj) {
     }
   }
   syncLiveShareIfOwned(charId, updated.data).catch(() => {});
+  const card = buildPartyCardFromState({
+    charId,
+    ownerUid: slot.uid,
+    playerLabel: slot.playerLabel || "",
+    stateObj,
+  });
+  if (card) upsertPartyCard(cmp.id, card).catch(() => {});
   return updated;
 }
 
