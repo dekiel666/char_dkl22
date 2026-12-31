@@ -3533,6 +3533,8 @@ const GEAR_ALIASES = {
   "hooded cloak": "Cloak",
   "warm coat": "Coat",
   "feinkopf lantern": "Feinkopf Lamp",
+  "coach horn": "Instrument",
+  "musical instrument": "Instrument",
 };
 function findGear(name, tableTitle) {
   const raw = String(name || "").trim();
@@ -3540,10 +3542,7 @@ function findGear(name, tableTitle) {
   const n = raw.toLowerCase().replace(/\s*\(.*\)$/, "").trim();
   const idx = tableTitle ? gearIndex().filter((g) => g.table === tableTitle) : gearIndex();
   const alias = GEAR_ALIASES[raw.toLowerCase()] || GEAR_ALIASES[n];
-  if (alias) {
-    const aliasHit = idx.find((g) => g.name.toLowerCase() === alias.toLowerCase());
-    if (aliasHit) return aliasHit;
-  }
+  if (alias) return idx.find((g) => g.name.toLowerCase() === alias.toLowerCase());
   const inner = (raw.match(/\(([^)]+)\)\s*$/) || [])[1];
   const lower = (g) => g.name.toLowerCase();
   const comma = inner ? `${n}, ${inner.toLowerCase()}` : null;
@@ -3847,7 +3846,8 @@ function isMountOrVehicle(name) {
   const raw = String(name || "").trim();
   if (!raw || containerCarryCapacity(raw) == null) return false;
   const g = findGear(raw);
-  if (g?.table === "ANIMALS AND VEHICLES") return true;
+  if (g) return g.table === "ANIMALS AND VEHICLES";
+  if (/\bcoach\s+horn\b/i.test(raw)) return false;
   return /\b(horse|warhorse|destrier|pony|mule|cart|wagon|coach|barge|boat|coracle)\b/i.test(raw);
 }
 

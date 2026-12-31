@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "ut
 const dataJson = html.match(/const DATA = (.*?);<\/script>/s)[1];
 const ctx = { console, Math, JSON };
 vm.createContext(ctx);
-vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, groupTalentsByName, trappingCategory, gearForArmourSheet, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent, isMountOrVehicle, allowedStorageLocationsForItem, computeEncumbrance};`, ctx);
+vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, groupTalentsByName, trappingCategory, gearForArmourSheet, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent, containerCarryCapacity, isMountOrVehicle, allowedStorageLocationsForItem, computeEncumbrance};`, ctx);
 const A = ctx.api;
 let fails = 0;
 const check = (cond, msg) => { if (!cond) { fails++; console.log("FAIL", msg); } };
@@ -174,6 +174,18 @@ check(hrCont && hrCont.used === 5, `Riding Horse should carry Saddlebags(4)+Rope
 const unmountedSt = Object.assign({}, horseSt, { itemLoc: { "buy:1": "Carried", "buy:2": "Saddlebags" } });
 const unmountedEnc = A.computeEncumbrance(unmountedSt);
 check(unmountedEnc.personTotal - horseEnc.personTotal === 4, `Mounting Saddlebags on Riding Horse should reduce person Enc by 4 (unmounted=${unmountedEnc.personTotal}, mounted=${horseEnc.personTotal})`);
+
+// Coach Horn must resolve to Instrument (MISCELLANEOUS TRAPPINGS), NOT Coach (ANIMALS AND VEHICLES)
+const coachHorn = A.findGear("Coach Horn");
+check(coachHorn && coachHorn.name === "Instrument" && coachHorn.table === "MISCELLANEOUS TRAPPINGS", `Coach Horn should match Instrument [MISCELLANEOUS TRAPPINGS], got ${coachHorn ? coachHorn.name + "[" + coachHorn.table + "]" : "null"}`);
+check(A.findGear("Coach Horn", "ANIMALS AND VEHICLES") === undefined, "Coach Horn must not match ANIMALS AND VEHICLES table");
+check(A.containerCarryCapacity("Coach Horn") === null, `Coach Horn should not be a container, got carries=${A.containerCarryCapacity("Coach Horn")}`);
+check(!A.isMountOrVehicle("Coach Horn"), "Coach Horn must not be treated as a mount/vehicle");
+check(A.trappingCategory(horseSt, { name: "Coach Horn", key: "start:0" }) === "Misc", "Coach Horn trappingCategory should be Misc");
+const musInst = A.findGear("Musical Instrument");
+check(musInst && musInst.name === "Instrument" && musInst.table === "MISCELLANEOUS TRAPPINGS", "Musical Instrument should match Instrument");
+check(A.findGear("Coach")?.table === "ANIMALS AND VEHICLES" && A.isMountOrVehicle("Coach"), "Coach should remain a vehicle in ANIMALS AND VEHICLES");
+check(A.findGear("Coach and Footman")?.name === "Coach" && A.isMountOrVehicle("Coach and Footman"), "Coach and Footman should still match Coach");
 
 console.log(fails ? `${fails} FAILURES` : "ALL CHECKS PASSED");
 process.exit(fails ? 1 : 0);
