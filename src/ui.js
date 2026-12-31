@@ -1,4 +1,4 @@
-/* global DATA, CHARS, CHAR_NAMES, SPECIES, SPECIES_ORDER, RANDOM_TALENTS, DOOMINGS, CLASS_TRAPPINGS, CHAR_XP, SKILL_XP, SPELL_XP,
+/* global DATA, CHARS, CHAR_NAMES, SPECIES, SPECIES_ORDER, RANDOM_TALENTS, DOOMINGS, CLASS_TRAPPINGS, CHAR_XP, SKILL_XP, CHAR_XP_1, SKILL_XP_1, SPELL_XP,
    PETTY_XP, TALENT_XP, ADVANCE_CAREER_XP, CHANGE_CAREER_XP, DEITIES, BLESSINGS_BY_CULT, COLOUR_LORES, OTHER_LORES,
    CHAOS_LORES, BACKGROUND_QUESTIONS, CONDITIONS, CRIT_LOCATIONS, newState, rnd, rollDice, d100, bonus, skillBase, skillSpec, findSkill, findTalent,
    findCareer, speciesCareers, parseChoice, isResolved, speciesFromRoll, careerFromRoll, rollUniqueCareer, randomTalentFromRoll, doomingFromRoll, baseChars,
@@ -8,7 +8,8 @@
    purseTotal, extraMoneyPennies, itemEnc, inventoryItems, computeEncumbrance, itemStorageLoc, gearForArmourSheet, isShieldGear, armourVisibleOnSheet, itemIsWeapon,
    ownedStorageLocations, containerStorageLabel, isMountOrVehicle, allowedStorageLocationsForItem, migrateState, isSafePortraitDataUrl, discardGearByKey, returnBuyItem, restoreDiscardedGear, itemNoteOf,
    TRAPPING_CAT_ORDER, trappingCategory, trappingEffectiveEnc, stackTrappingItems, STATUS_LADDER,
-   startingTrappings, advCost, spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
+   startingTrappings, advCost, charAdvPoints, skillAdvPoints, nextCharAdvCost, nextSkillAdvCost, partialAdvances, canReturnToFiveMode, applyCharAdvance, applySkillAdvance,
+   spellCost, charAvailable, careerTalentEntries, ticksNeeded, xpSpent, magicProfile,
    spellsOfLore, findSpell, findMiracle, invalidMagicItems, pruneInvalidMagic, skillMatchesEntry,
    syncState, ensureRosterInitialized, rosterEntries, rosterActiveId,
    rosterSaveActiveState, rosterLoadStateById, rosterReadStateById, rosterSaveEntryById,
@@ -21,7 +22,7 @@
    loadPlayerNotifs, markAllNotifsRead, clearPlayerNotifs, unreadNotifCount,
    reportAppError, listErrorLogs, updateErrorLog, deleteErrorLog,
    loadAppRole, saveAppRole, loadGmCampaigns, getActiveGmCampaign, getActiveGmCampaignId, setActiveGmCampaignId, isGmUnlocked,
-   createGmCampaign, regenerateGmInviteCode, deleteGmCampaign,
+   createGmCampaign, regenerateGmInviteCode, setGmCampaignIndividualAdv, deleteGmCampaign,
    gmHubState, syncGmCampaignsFromCloud,
    isDevUnlocked, lockDevView, unlockDevView,
    listAppStorageEntries, devDeleteStorageKey, devCheckLocalStorageWritable,
@@ -785,6 +786,24 @@ function activeSetupLockState() {
   const charId = typeof rosterActiveId === "function" ? rosterActiveId() : "";
   const cmpInfo = typeof getPlayerCharCampaignLockInfo === "function" ? getPlayerCharCampaignLockInfo(charId) : null;
   return effectiveSetupLock(S, cmpInfo);
+}
+function activeIndividualAdvPolicy() {
+  const charId = typeof rosterActiveId === "function" ? rosterActiveId() : "";
+  const cmpInfo = typeof getPlayerCharCampaignLockInfo === "function" ? getPlayerCharCampaignLockInfo(charId) : null;
+  if (cmpInfo && cmpInfo.campaignId) {
+    return {
+      inCampaign: true,
+      campaignName: cmpInfo.campaignName || "Campaign",
+      gmName: cmpInfo.gmName || "GM",
+      allowed: !!cmpInfo.allowIndividualAdv,
+    };
+  }
+  return {
+    inCampaign: false,
+    campaignName: "",
+    gmName: "",
+    allowed: !!S.allowIndividualAdv,
+  };
 }
 function renderSetupLockBanner(lock) {
   if (!lock || lock.mode === "none" || lock.mode === "draft") return "";
@@ -2378,7 +2397,7 @@ function armourSilhouette(locs, shieldAp) {
 function skillTableCompact(list) {
   if (!list.length) return "";
   return `<table class="grid sk sk-compact"><thead><tr><th>Skill</th><th>C</th><th>A</th><th class="sk-roll">#</th></tr></thead><tbody>${list.map((s) =>
-    `<tr class="${s.career ? "career-sk" : ""}"><td>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}${s.career ? ` <span class="sk-star" title="Career skill">★</span>` : ""}</td><td>${s.char}</td><td>${s.adv || ""}</td><td class="sk-roll"><b>${s.value ?? ""}</b></td></tr>`).join("")}</tbody></table>`;
+    `<tr class="${s.career ? "career-sk" : ""}"><td>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}${s.career ? ` <span class="sk-star" title="Career skill">★</span>` : ""}</td><td>${s.char}</td><td>${s.advPoints ? `+${s.advPoints}` : ""}</td><td class="sk-roll"><b>${s.value ?? ""}</b></td></tr>`).join("")}</tbody></table>`;
 }
 function skillColumns(list, ncol) {
   if (!list.length) return [];
@@ -2453,7 +2472,7 @@ function sheetMobile(D, { readonly = false } = {}) {
   const chars = `<div class="m-chars">${CHARS.map((ch) => {
     const x = D.chars[ch];
     const sch = c.advance_scheme[ch];
-    const parts = [x.initial ?? "", x.adv ? `+${x.adv * 5}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
+    const parts = [x.initial ?? "", x.advPoints ? `+${x.advPoints}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
     return `<div class="m-ch${sch && sch <= S.careerLevel ? " car" : ""}" title="${esc(CHAR_NAMES[ch])}"><span>${ch}</span><b>${x.current ?? "–"}</b><small>${parts}</small></div>`;
   }).join("")}</div>
   <p class="m-legend small muted">Big number is current; small is initial + advances (+ other). Gold border = career characteristic at this level.</p>`;
@@ -2469,14 +2488,14 @@ function sheetMobile(D, { readonly = false } = {}) {
   const filterSkillsList = (arr) => {
     const q = (sheetUi.skillQ || "").trim().toLowerCase();
     return arr.filter((s) => {
-      if (sheetUi.trainedOnly && !s.career && !(s.adv > 0)) return false;
+      if (sheetUi.trainedOnly && !s.career && !(s.advPoints > 0)) return false;
       if (q && !s.name.toLowerCase().includes(q) && !String(s.char || "").toLowerCase().includes(q)) return false;
       return true;
     });
   };
-  const skRow = (s) => `<div class="m-sk${s.career ? " car" : ""}"><span>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</span><span class="n">${s.char}</span><span class="n">${s.adv || ""}</span><span class="t">${s.value ?? ""}</span></div>`;
+  const skRow = (s) => `<div class="m-sk${s.career ? " car" : ""}"><span>${esc(s.name)}${s.grouped && !skillSpec(s.name) ? " <span class='muted small'>(any)</span>" : ""}</span><span class="n">${s.char}</span><span class="n">${s.advPoints ? `+${s.advPoints}` : ""}</span><span class="t">${s.value ?? ""}</span></div>`;
   const basic = filterSkillsList(D.skills.filter((s) => !s.advanced));
-  const advanced = filterSkillsList(D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career)));
+  const advanced = filterSkillsList(D.skills.filter((s) => s.advanced && (s.advPoints > 0 || s.career)));
   const skillFilterBar = `<div class="sheet-sk-filter">
     <input type="search" class="sheet-sk-in" data-sheet-sk="q" value="${esc(sheetUi.skillQ)}" placeholder="Filter skills…" aria-label="Filter skills">
     <button type="button" class="chip-btn${sheetUi.trainedOnly ? " active" : ""}" data-act="sheetSkillTrained">${sheetUi.trainedOnly ? "★ Trained / Career" : "All Skills"}</button>
@@ -2601,13 +2620,13 @@ function viewSheet({ readonly = false } = {}) {
   const skFilterFn = (arr) => {
     const q = (sheetUi.skillQ || "").trim().toLowerCase();
     return arr.filter((s) => {
-      if (sheetUi.trainedOnly && !s.career && !(s.adv > 0)) return false;
+      if (sheetUi.trainedOnly && !s.career && !(s.advPoints > 0)) return false;
       if (q && !s.name.toLowerCase().includes(q) && !String(s.char || "").toLowerCase().includes(q)) return false;
       return true;
     });
   };
   const basicSkills = skFilterFn(D.skills.filter((s) => !s.advanced));
-  const advancedSkills = skFilterFn(D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career)));
+  const advancedSkills = skFilterFn(D.skills.filter((s) => s.advanced && (s.advPoints > 0 || s.career)));
   const basicColCount = (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 1100px)").matches) ? 1 : 3;
   const basicCols = skillColumns(basicSkills, basicColCount);
   const advancedCols = skillColumns(advancedSkills, basicColCount);
@@ -2622,7 +2641,7 @@ function viewSheet({ readonly = false } = {}) {
     const x = D.chars[ch];
     const sch = c.advance_scheme[ch];
     const inScheme = sch && sch <= S.careerLevel;
-    const parts = [x.initial ?? "", x.adv ? `+${x.adv * 5}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
+    const parts = [x.initial ?? "", x.advPoints ? `+${x.advPoints}` : "", x.other ? (x.other > 0 ? `+${x.other}` : x.other) : ""].filter((v) => v !== "").join(" ");
     const schLbl = sch ? (sch === 1 ? "★" : `L${sch}`) : "";
     return `<div class="sheet-ch${inScheme ? " car" : ""}" title="${esc(CHAR_NAMES[ch])}">
       <div class="sheet-ch-top"><span>${ch}</span>${schLbl ? `<em class="lv${sch}">${schLbl}</em>` : ""}</div>
@@ -2733,14 +2752,14 @@ function renderPrintBookSheet(D, { locs, armour, shieldAp, items, total, contain
   const half = Math.ceil(basicAll.length / 2);
   const basicLeft = basicAll.slice(0, half);
   const basicRight = basicAll.slice(half);
-  const advTrained = D.skills.filter((s) => s.advanced && (s.adv > 0 || s.career));
+  const advTrained = D.skills.filter((s) => s.advanced && (s.advPoints > 0 || s.career));
   const pbSkillRows = (list) => list.map((s) => {
     const chVal = D.chars[s.char]?.current ?? "";
     return `<tr class="${s.career ? "pb-car" : ""}">
       <td>${esc(s.name)}${s.career ? " ★" : ""}</td>
       <td class="c">${s.char}</td>
       <td class="c">${chVal}</td>
-      <td class="c">${s.adv || ""}</td>
+      <td class="c">${s.advPoints ? `+${s.advPoints}` : ""}</td>
       <td class="c pb-tot">${s.value ?? ""}</td>
     </tr>`;
   }).join("");
@@ -2795,7 +2814,7 @@ function renderPrintBookSheet(D, { locs, armour, shieldAp, items, total, contain
         </thead>
         <tbody>
           <tr><th>Initial</th>${CHARS.map((ch) => `<td>${D.chars[ch].initial ?? ""}</td>`).join("")}</tr>
-          <tr><th>Advances</th>${CHARS.map((ch) => `<td>${D.chars[ch].adv ? `+${D.chars[ch].adv * 5}` : ""}</td>`).join("")}</tr>
+          <tr><th>Advances</th>${CHARS.map((ch) => `<td>${D.chars[ch].advPoints ? `+${D.chars[ch].advPoints}` : ""}</td>`).join("")}</tr>
           <tr><th>Other</th>${CHARS.map((ch) => `<td>${D.chars[ch].other || ""}</td>`).join("")}</tr>
           <tr class="pb-char-cur"><th>Current</th>${CHARS.map((ch) => `<td>${D.chars[ch].current ?? ""}</td>`).join("")}</tr>
         </tbody>
@@ -2959,14 +2978,26 @@ function viewAdvance() {
   if (!c || !baseChars(S)) return `<h1>Advancement</h1><p class="warn">Finish character creation first.</p>`;
   const spent = xpSpent(S);
   const avail = S.xp.total - spent;
-  const mult = (career) => (career ? 1 : 2);
+  const policy = activeIndividualAdvPolicy();
+  const partials = partialAdvances(S);
+  const canReturn5 = partials.length === 0;
+  const mode = policy.allowed ? (S.advMode === "1" ? "1" : "5") : "5";
+  const stepFor = (pts) => (mode === "1" || pts > 0 ? 1 : 5);
+  const fmtAdvPtsCell = (totalPts, pts) => {
+    if (!totalPts) return "";
+    const rem = 5 - pts;
+    return `+${totalPts}${pts ? `<span class="adv-part-dot" title="${rem} more +1 to reach +${totalPts + rem} (next multiple of 5)">•</span>` : ""}`;
+  };
   const charRows = CHARS.map((ch) => {
     const career = charAvailable(S, ch);
-    const n = S.adv.chars[ch] || 0;
-    const cost = advCost(CHAR_XP, n) * mult(career);
+    const pts = S.advPts?.chars?.[ch] || 0;
+    const totalPts = charAdvPoints(S, ch);
+    const step = stepFor(pts);
+    const cost = nextCharAdvCost(S, ch, step, career);
     const can = (career || S.allowNonCareer) && cost <= avail;
-    return `<tr class="${career ? "hl" : ""}"><th>${ch}</th><td>${D.chars[ch].current}</td><td>${n ? "+" + n * 5 : ""}</td><td>${cost}${career ? "" : " (×2)"}</td>
-      <td>${btn("buyChar", "+5", ch, "sm", !can)}</td></tr>`;
+    const finHint = !policy.allowed && pts > 0 ? ` title="Finish to next multiple of 5 (+${totalPts + (5 - pts)})"` : "";
+    return `<tr class="${career ? "hl" : ""}"><th>${ch}</th><td>${D.chars[ch].current}</td><td${finHint}>${fmtAdvPtsCell(totalPts, pts)}</td><td>${cost}${career ? "" : " (×2)"}</td>
+      <td>${btn("buyChar", `+${step}`, ch, "sm", !can)}</td></tr>`;
   }).join("");
   const careerEntries = careerLevelSkills(c, S.careerLevel);
   const seen = new Set();
@@ -2977,23 +3008,31 @@ function viewAdvance() {
     let name = ch.fixed || (e.level === 1 ? resolvedCareerSkills(S)[e.index]?.name : null) || chosen;
     if (seen.has(e.entry + e.level)) return "";
     seen.add(e.entry + e.level);
-    const adv = name && isResolved(name) ? D.skills.find((s) => s.name === name)?.adv || 0 : 0;
-    const cost = advCost(SKILL_XP, adv);
+    const resolved = !!(name && isResolved(name));
+    const totalPts = resolved ? skillAdvPoints(S, name) : 0;
+    const pts = resolved ? (S.advPts?.skills?.[name] || 0) : 0;
+    const step = stepFor(pts);
+    const cost = nextSkillAdvCost(S, resolved ? name : "", step, true);
     const ctrl = ch.fixed || (e.level === 1 && name) ? esc(name) : choiceWidget(e.entry, `_advChoice.${key}`);
-    const val = name && isResolved(name) ? (D.skills.find((s) => s.name === name)?.value ?? (D.chars[(findSkill(name) || {}).char || "Int"].current)) : "";
-    return `<tr><td>${e.level}</td><td>${ctrl}</td><td>${adv || ""}</td><td>${val}</td><td>${cost}</td>
-      <td>${btn("buySkill", "+5", name || "", "sm", !name || !isResolved(name) || cost > avail)}</td></tr>`;
+    const val = resolved ? (D.skills.find((s) => s.name === name)?.value ?? (D.chars[(findSkill(name) || {}).char || "Int"].current)) : "";
+    return `<tr><td>${e.level}</td><td>${ctrl}</td><td>${fmtAdvPtsCell(totalPts, pts)}</td><td>${val}</td><td>${cost}</td>
+      <td>${btn("buySkill", `+${step}`, name || "", "sm", !resolved || cost > avail)}</td></tr>`;
   }).join("");
   const talentSkillRows = talentAdvanceCareerSkills(S).filter((n) => !careerListsSkill(S, n)).map((name) => {
-    const adv = D.skills.find((s) => s.name === name)?.adv || 0;
-    const cost = advCost(SKILL_XP, adv);
+    const totalPts = skillAdvPoints(S, name);
+    const pts = S.advPts?.skills?.[name] || 0;
+    const step = stepFor(pts);
+    const cost = nextSkillAdvCost(S, name, step, true);
     const val = D.skills.find((s) => s.name === name)?.value ?? "";
-    return `<tr class="hl"><td>★</td><td>${esc(name)} <span class="muted small">(Artistic)</span></td><td>${adv || ""}</td><td>${val}</td><td>${cost}</td>
-      <td>${btn("buySkill", "+5", name, "sm", cost > avail)}</td></tr>`;
+    return `<tr class="hl"><td>★</td><td>${esc(name)} <span class="muted small">(Artistic)</span></td><td>${fmtAdvPtsCell(totalPts, pts)}</td><td>${val}</td><td>${cost}</td>
+      <td>${btn("buySkill", `+${step}`, name, "sm", cost > avail)}</td></tr>`;
   }).join("");
+  const ncTyped = (S._ncSkill || "").replace(/\s*\(\)\s*$/, "").trim();
+  const ncPts = ncTyped ? (S.advPts?.skills?.[ncTyped] || 0) : 0;
+  const ncStep = stepFor(ncPts);
   const nonCareer = S.allowNonCareer ? `<p>Non-career Skill: <input list="dl-allskills" data-bind="_ncSkill" value="${esc(S._ncSkill || "")}" placeholder="e.g. Swim, Lore (Law)">
     <datalist id="dl-allskills">${DATA.skills.map((s) => opt(s.grouped ? `${s.name} ()` : s.name)).join("")}</datalist>
-    ${btn("buyNonCareerSkill", "Buy (×2 cost)", "", "sm")}</p>
+    ${btn("buyNonCareerSkill", `Buy +${ncStep} (×2 cost)`, "", "sm")}</p>
     <p>Non-career Talent: <input list="dl-alltalents" data-bind="_ncTalent" value="${esc(S._ncTalent || "")}">
     <datalist id="dl-alltalents">${DATA.talents.map((t) => opt(t.name)).join("")}</datalist> ${btn("buyNonCareerTalent", `Buy (${TALENT_XP})`, "", "sm")}</p>` : "";
   const talentCards = careerTalentEntries(S).map((e, i) => {
@@ -3037,6 +3076,22 @@ function viewAdvance() {
   const sameClass = DATA.careers.filter((x) => x.species.includes(D.sp.short) && x.name !== c.name);
   const xpPct = S.xp.total > 0 ? Math.min(100, Math.round((spent / S.xp.total) * 100)) : 0;
   const advTickPct = need ? Math.min(100, Math.round((S.ticks / need) * 100)) : 100;
+  const partialSummary = partials.map((p) => `${esc(p.name)} (+${p.totalPts}, needs +${p.remaining})`).join(", ");
+  const soloIndChk = !policy.inCampaign ? `<label class="chk small"><input type="checkbox" data-bind="allowIndividualAdv" data-bool data-rerender ${S.allowIndividualAdv ? "checked" : ""}>
+      Allow +1 Individual Advances (Appendix II — GM permission optional rule)</label>` : "";
+  const advModeBar = policy.allowed ? `<div class="box adv-mode-bar">
+      <div class="adv-mode-top">
+        <div class="adv-mode-head">
+          <b>Advancement Increment</b>
+          <span class="small muted">${policy.inCampaign ? `GM enabled in ${esc(policy.campaignName)} (Appendix II)` : "Appendix II optional rule"}</span>
+        </div>
+        <div class="adv-mode-seg" role="group" aria-label="Advancement increment">
+          <button type="button" class="chip-btn${mode === "5" ? " active" : ""}" data-act="setAdvMode" data-arg="5"${!canReturn5 && mode === "1" ? " disabled" : ""} title="${!canReturn5 && mode === "1" ? "Reach a multiple of 5 on all stats/skills before returning to +5 mode (Appendix II)" : "Standard +5 advances (p. 191)"}">+5 Standard</button>
+          <button type="button" class="chip-btn${mode === "1" ? " active" : ""}" data-act="setAdvMode" data-arg="1" title="Individual +1 advances (Appendix II, 1/5 XP cost, career tick on each multiple of 5)">+1 Individual</button>
+        </div>
+      </div>
+      ${mode === "1" ? `<p class="small muted adv-mode-note">Buying <b>+1</b> at 1/5 XP cost. A Career Advancement tick is granted when a career Characteristic or Skill reaches each multiple of 5.${!canReturn5 ? ` <span class="warn">Finish to a multiple of 5 before returning to +5: ${partialSummary}.</span>` : ""}</p>` : ""}
+    </div>` : `${policy.inCampaign ? `<p class="small muted adv-policy-note">Advancement increment: <b>+5 Standard</b> (your GM can enable Appendix II +1 Individual Advances in Campaign Settings).</p>` : ""}${!canReturn5 ? `<div class="box adv-mode-bar adv-partial-warn"><p class="small warn" style="margin:0">Individual +1 mode is currently off, but you have partial advances: <b>${partialSummary}</b>. You can still buy +1 on those rows to round them up to the next multiple of 5.</p></div>` : ""}`;
   return `<h1>Advancement (XP) ${pg(191)}</h1>
     <div class="box xpbar">
       <div class="xp-now-wrap">
@@ -3054,8 +3109,10 @@ function viewAdvance() {
       <select data-bind="_newCareer">${opt("", "— choose —")}${sameClass.map((x) => opt(x.name, `${x.name} (${x.class}, ${x.class === c.class ? CHANGE_CAREER_XP.same : CHANGE_CAREER_XP.other} XP)`, S._newCareer === x.name)).join("")}</select>
       ${btn("changeCareer", "Change", "", "sm")}</p>
       <label class="chk small"><input type="checkbox" data-bind="allowNonCareer" data-bool data-rerender ${S.allowNonCareer ? "checked" : ""}>
-      Allow non-career purchases (double cost for Characteristics/Skills; normally via Training / Unusual Learning Endeavours)</label>`,
+      Allow non-career purchases (double cost for Characteristics/Skills; normally via Training / Unusual Learning Endeavours)</label>
+      ${soloIndChk}`,
       { count: need ? `${S.ticks}/${need} ticks` : "top level" })}
+    ${advModeBar}
     <div class="cols">
       ${section("adv.chars", "Characteristics", `<div class="tbl-scroll"><table class="grid adv-table"><tr><th></th><th>Value</th><th>Adv</th><th>Cost</th><th></th></tr>${charRows}</table></div>`, { mobileOpen: false })}
       ${section("adv.skills", `Career Skills (levels 1–${S.careerLevel})`, `<div class="tbl-scroll"><table class="grid adv-table adv-skills"><tr><th>Lvl</th><th>Skill</th><th>Adv</th><th>Value</th><th>Cost</th><th></th></tr>${skillRows}${talentSkillRows}</table></div>${nonCareer}`, { mobileOpen: false })}
@@ -3114,7 +3171,7 @@ function topSkillsForDerived(D, limit = 4) {
 }
 function spokenLanguagesForDerived(D) {
   return (D.skills || [])
-    .filter((s) => skillBase(s.name) === "Language" && s.adv > 0)
+    .filter((s) => skillBase(s.name) === "Language" && s.advPoints > 0)
     .slice()
     .sort((a, b) => ((b.value ?? -1) - (a.value ?? -1)) || a.name.localeCompare(b.name))
     .map((s) => ({ label: skillSpec(s.name) || s.name, value: s.value }));
@@ -3833,13 +3890,13 @@ function gmPartySkillStats(activeParty) {
     const charName = p.st.name || "Unnamed";
     (p.D.skills || []).forEach((s) => {
       if (s.value == null) return;
-      if (s.advanced && s.adv > 0 && (skillBase(s.name) !== "Language" || s.name === "Language (Magick)")) {
+      if (s.advanced && s.advPoints > 0 && (skillBase(s.name) !== "Language" || s.name === "Language (Magick)")) {
         let arec = byAdv.get(s.name);
         if (!arec) {
           arec = { name: s.name, holders: [] };
           byAdv.set(s.name, arec);
         }
-        arec.holders.push({ name: charName, value: s.value, adv: s.adv });
+        arec.holders.push({ name: charName, value: s.value, adv: s.advPoints });
       }
       if (skillBase(s.name) === "Language") return;
       let rec = bySkill.get(s.name);
@@ -3847,7 +3904,7 @@ function gmPartySkillStats(activeParty) {
         rec = { name: s.name, advanced: !!s.advanced, entries: [] };
         bySkill.set(s.name, rec);
       }
-      rec.entries.push({ name: charName, value: s.value, adv: s.adv || 0 });
+      rec.entries.push({ name: charName, value: s.value, adv: s.advPoints || 0 });
     });
   });
   const stats = [...bySkill.values()].map((rec) => {
@@ -4584,6 +4641,33 @@ function renderGmGearCard(p) {
     ${gmRemovedHtml}`
   );
 }
+function renderGmHouseRulesBox(cmp, { compact = false } = {}) {
+  if (!cmp) return "";
+  const on = !!cmp.allowIndividualAdv;
+  if (compact) {
+    return `<div class="box gm-house-rule-strip">
+      <div class="gm-house-rule-info">
+        <b>Appendix II — +1 Individual Advances</b>
+        <span class="tag${on ? " owned" : ""}">${on ? "Enabled" : "Standard +5"}</span>
+        <span class="small muted">Allows players to buy +1 Characteristics &amp; Skills (1/5 XP cost, tick every 5).</span>
+      </div>
+      ${btn("gmToggleIndividualAdv", gmUi.ruleBusy ? "Saving…" : (on ? "Disable (+5 only)" : "Enable +1 Mode"), cmp.id, on ? "sm" : "sm primary", gmUi.ruleBusy)}
+    </div>`;
+  }
+  return `<div class="box">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+      <h3 style="margin:0">Campaign House Rules</h3>
+      <span class="tag${on ? " owned" : ""}">${on ? "+1 Individual Enabled" : "Standard +5 Only"}</span>
+    </div>
+    <div class="gm-house-rule-row">
+      <div class="grow">
+        <b>Allow +1 Individual Advances (Appendix II)</b>
+        <p class="small muted" style="margin:3px 0 0">Lets players buy +1 Characteristic and Skill advances at 1/5 XP cost (Career tick awarded every 5 points). Per Appendix II, players must finish partial advances to a multiple of 5 before switching back to +5 mode.</p>
+      </div>
+      ${btn("gmToggleIndividualAdv", gmUi.ruleBusy ? "Saving…" : (on ? "Disable (+5 only)" : "Enable +1 Mode"), cmp.id, on ? "sm" : "sm primary", gmUi.ruleBusy)}
+    </div>
+  </div>`;
+}
 function renderGmVaultsManager(party) {
   const rows = party.length
     ? party.map((p, idx) => {
@@ -4642,6 +4726,7 @@ function renderGmVaultsManager(party) {
     </div>
     ${renderGmArchivesSection(archives, cmp)}
     ${deniedJoinsBox}
+    ${renderGmHouseRulesBox(cmp)}
     <div class="box">
       <h3>Campaign &amp; Account${cmp ? ` — ${esc(cmp.name)}` : ""}</h3>
       <p class="small muted">Private to <b>${esc(user?.email || user?.displayName || "your account")}</b>. Deleting a campaign never deletes players' own characters.</p>
@@ -4876,7 +4961,7 @@ function viewGmApp() {
         ${btn("gmAwardXp", gmUi.xpBusy ? "Awarding…" : "+ Award XP", "", "primary", gmUi.xpBusy)}
       </div>
     </details>` : "";
-    return `<h1>GM View — XP &amp; Audit</h1>${topBar}${xpAwardBar}
+    return `<h1>GM View — XP &amp; Audit</h1>${topBar}${xpAwardBar}${renderGmHouseRulesBox(cmp, { compact: true })}
       ${activeParty.length ? `<div class="gm-grid">${activeParty.map(renderGmXpCard).join("")}</div>` : `<div class="box"><p class="muted">No characters loaded from joined players yet. Click <b>↻ Sync Party</b>.</p></div>`}`;
   }
   return `<h1>GM View — Characters</h1>${topBar}
@@ -5186,8 +5271,8 @@ function buildLookupEntries(D) {
     if (info) coveredBase.add(info.name);
     entries.push({
       kind: "skill", name: s.name, char: s.char, charName: CHAR_NAMES[s.char] || s.char,
-      charVal: D.chars[s.char]?.current ?? null, adv: s.adv || 0, val: s.value,
-      career: !!s.career, advanced: !!s.advanced, trained: s.adv > 0 || !s.advanced || !!s.career,
+      charVal: D.chars[s.char]?.current ?? null, adv: s.advPoints || 0, val: s.value,
+      career: !!s.career, advanced: !!s.advanced, trained: s.advPoints > 0 || !s.advanced || !!s.career,
       desc: info?.desc || "", page: info?.page || null,
     });
   });
@@ -5250,7 +5335,7 @@ function matchLookupEntry(item, terms) {
 function renderLookupSkillCard(sk, terms, where) {
   const valTxt = sk.val != null ? `${sk.val}%` : (sk.advanced ? "Untrained" : "–");
   const charValTxt = sk.charVal != null ? sk.charVal : "–";
-  const advTxt = sk.adv ? `+${sk.adv * 5} (${sk.adv})` : "0";
+  const advTxt = sk.adv ? `+${sk.adv}` : "0";
   return `<div class="lookup-card">
     <div class="lookup-card-top">
       <div class="lookup-title">
@@ -7292,26 +7377,62 @@ const ACTIONS = {
     if (advEditXp && advEditXp.idx === idx) advEditXp = null;
     showToast(`Removed +${e.award} XP entry.`, "info");
   },
+  setAdvMode: (m) => {
+    const mode = m === "1" ? "1" : "5";
+    if (mode === "1") {
+      if (!activeIndividualAdvPolicy().allowed) {
+        showToast("Individual +1 advances require GM permission (Appendix II).", "error");
+        return;
+      }
+      S.advMode = "1";
+      return;
+    }
+    const partials = partialAdvances(S);
+    if (partials.length) {
+      showToast(`Reach a multiple of 5 before returning to +5: ${partials.map((p) => `${p.name} (+${p.totalPts})`).join(", ")}.`, "error");
+      return;
+    }
+    S.advMode = "5";
+  },
   buyChar: (ch) => {
     const career = charAvailable(S, ch);
-    const n = S.adv.chars[ch] || 0;
-    const cost = advCost(CHAR_XP, n) * (career ? 1 : 2);
-    if (spend(cost, `${ch} +5 (${cost} XP)`, career)) S.adv.chars[ch] = n + 1;
+    const policy = activeIndividualAdvPolicy();
+    const pts = S.advPts?.chars?.[ch] || 0;
+    const step = (policy.allowed && S.advMode === "1") || pts > 0 ? 1 : 5;
+    const cost = nextCharAdvCost(S, ch, step, career);
+    const completes5 = step === 5 || pts + 1 >= 5;
+    const afterPts = charAdvPoints(S, ch) + step;
+    const label = step === 1
+      ? `${ch} +1 → +${afterPts} (${cost} XP${career ? "" : ", non-career"})`
+      : `${ch} +5 (${cost} XP${career ? "" : ", non-career"})`;
+    if (spend(cost, label, career && completes5)) applyCharAdvance(S, ch, step);
   },
   buySkill: (name) => {
-    const D = derive(S);
-    const adv = D.skills.find((s) => s.name === name)?.adv || 0;
-    const cost = advCost(SKILL_XP, adv);
-    if (spend(cost, `${name} +5 (${cost} XP)`, true)) S.adv.skills[name] = (S.adv.skills[name] || 0) + 1;
+    const policy = activeIndividualAdvPolicy();
+    const pts = S.advPts?.skills?.[name] || 0;
+    const step = (policy.allowed && S.advMode === "1") || pts > 0 ? 1 : 5;
+    const cost = nextSkillAdvCost(S, name, step, true);
+    const completes5 = step === 5 || pts + 1 >= 5;
+    const afterPts = skillAdvPoints(S, name) + step;
+    const label = step === 1
+      ? `${name} +1 → +${afterPts} (${cost} XP)`
+      : `${name} +5 (${cost} XP)`;
+    if (spend(cost, label, completes5)) applySkillAdvance(S, name, step);
   },
   buyNonCareerSkill: () => {
     const name = (S._ncSkill || "").replace(/\s*\(\)\s*$/, "").trim();
     if (!name || !findSkill(name)) { alert("Unknown skill."); return; }
-    const D = derive(S);
     const career = isCareerSkill(S, name);
-    const adv = D.skills.find((s) => s.name === name)?.adv || 0;
-    const cost = advCost(SKILL_XP, adv) * (career ? 1 : 2);
-    if (spend(cost, `${name} +5 (${cost} XP${career ? "" : ", non-career"})`, career)) S.adv.skills[name] = (S.adv.skills[name] || 0) + 1;
+    const policy = activeIndividualAdvPolicy();
+    const pts = S.advPts?.skills?.[name] || 0;
+    const step = (policy.allowed && S.advMode === "1") || pts > 0 ? 1 : 5;
+    const cost = nextSkillAdvCost(S, name, step, career);
+    const completes5 = step === 5 || pts + 1 >= 5;
+    const afterPts = skillAdvPoints(S, name) + step;
+    const label = step === 1
+      ? `${name} +1 → +${afterPts} (${cost} XP${career ? "" : ", non-career"})`
+      : `${name} +5 (${cost} XP${career ? "" : ", non-career"})`;
+    if (spend(cost, label, career && completes5)) applySkillAdvance(S, name, step);
   },
   buyTalent: (name) => { if (spend(TALENT_XP, `Talent: ${name} (${TALENT_XP} XP)`, true)) S.boughtTalents.push(name); },
   buyNonCareerTalent: () => {
@@ -7645,6 +7766,24 @@ const ACTIONS = {
       showToast(`New Invite Code: ${code}`, "ok");
       render();
     }).catch((err) => showToast(err.message || String(err), "error"));
+  },
+  gmToggleIndividualAdv: (id) => {
+    const cmp = loadGmCampaigns().find((c) => c.id === id);
+    if (!cmp || gmUi.ruleBusy) return;
+    const nextVal = !cmp.allowIndividualAdv;
+    gmUi.ruleBusy = true;
+    render();
+    setGmCampaignIndividualAdv(id, nextVal).then((saved) => {
+      gmUi.ruleBusy = false;
+      showToast(saved
+        ? `Enabled +1 Individual Advances (Appendix II) for "${cmp.name}".`
+        : `Switched "${cmp.name}" back to standard +5 advances.`, "ok");
+      render();
+    }).catch((err) => {
+      gmUi.ruleBusy = false;
+      showToast(err.message || String(err), "error");
+      render();
+    });
   },
   gmDeleteCampaign: (id) => {
     const cmp = loadGmCampaigns().find((c) => c.id === id);

@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, "Character_Creator.html"), "ut
 const dataJson = html.match(/const DATA = (.*?);<\/script>/s)[1];
 const ctx = { console, Math, JSON };
 vm.createContext(ctx);
-vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, groupTalentsByName, trappingCategory, gearForArmourSheet, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent, containerCarryCapacity, isMountOrVehicle, allowedStorageLocationsForItem, computeEncumbrance};`, ctx);
+vm.runInContext(`const DATA = ${dataJson};\n${src("rules.js")}\n${src("engine.js")}\nthis.api = {DATA, SPECIES, SPECIES_ORDER, CHARS, CHAR_XP, SKILL_XP, CHAR_XP_1, SKILL_XP_1, careerFromRoll, parseChoice, newState, migrateState, isSafePortraitDataUrl, parseAmount, parseCoinsInput, invalidMagicItems, pruneInvalidMagic, groupTalentsByName, trappingCategory, gearForArmourSheet, derive, findCareer, findTalent, findSkill, parsePrice, fmtMoney, gearIndex, findGear, startingTrappings, speciesFromRoll, randomTalentFromRoll, doomingFromRoll, canAddCreationTalent, creationTalentDuplicateIssues, isCareerSkill, allTalents, hasTalent, xpSpent, containerCarryCapacity, isMountOrVehicle, allowedStorageLocationsForItem, computeEncumbrance, charAdvPoints, skillAdvPoints, nextCharAdvCost, nextSkillAdvCost, partialAdvances, canReturnToFiveMode, applyCharAdvance, applySkillAdvance, magicProfile};`, ctx);
 const A = ctx.api;
 let fails = 0;
 const check = (cond, msg) => { if (!cond) { fails++; console.log("FAIL", msg); } };
@@ -186,6 +186,43 @@ const musInst = A.findGear("Musical Instrument");
 check(musInst && musInst.name === "Instrument" && musInst.table === "MISCELLANEOUS TRAPPINGS", "Musical Instrument should match Instrument");
 check(A.findGear("Coach")?.table === "ANIMALS AND VEHICLES" && A.isMountOrVehicle("Coach"), "Coach should remain a vehicle in ANIMALS AND VEHICLES");
 check(A.findGear("Coach and Footman")?.name === "Coach" && A.isMountOrVehicle("Coach and Footman"), "Coach and Footman should still match Coach");
+
+// Appendix II — Individual Characteristic & Skill Advances (+1)
+check(A.CHAR_XP_1.length === 15 && A.SKILL_XP_1.length === 15, "Appendix II tables have 15 brackets");
+for (let i = 0; i < 15; i++) {
+  check(A.CHAR_XP_1[i] * 5 === A.CHAR_XP[i], `CHAR_XP_1[${i}] (${A.CHAR_XP_1[i]}) * 5 === CHAR_XP[${i}] (${A.CHAR_XP[i]})`);
+  check(A.SKILL_XP_1[i] * 5 === A.SKILL_XP[i], `SKILL_XP_1[${i}] (${A.SKILL_XP_1[i]}) * 5 === SKILL_XP[${i}] (${A.SKILL_XP[i]})`);
+}
+const indSt = A.migrateState(Object.assign(A.newState(), {
+  species: "human", career: "Soldier", charMethod: "A",
+  rollsA: [10, 10, 10, 10, 10, 10, 10, 10, 10, 10],
+  speciesSkills: [{ opt: "Melee (Basic)", name: "Melee (Basic)" }],
+}));
+check(A.canReturnToFiveMode(indSt), "fresh character can use +5 mode");
+check(A.nextCharAdvCost(indSt, "WS", 1, true) === 25, "WS +1 (1..5) costs 25 XP");
+check(A.nextCharAdvCost(indSt, "Int", 1, false) === 50, "non-career +1 (1..5) costs 50 XP (x2)");
+check(A.nextSkillAdvCost(indSt, "Melee (Basic)", 1, true) === 15, "Melee (Basic) at +5 creation adv -> +1 (6..10) costs 15 XP");
+for (let step = 1; step <= 4; step++) {
+  const r = A.applyCharAdvance(indSt, "WS", 1);
+  check(!r.grantedTick && r.newTotalPts === step, `WS +1 #${step} should not grant tick, totalPts=${r.newTotalPts}`);
+}
+check(!A.canReturnToFiveMode(indSt) && A.partialAdvances(indSt).length === 1, "partial WS blocks returning to +5 mode");
+check(A.applyCharAdvance(indSt, "WS", 5).blocked === true, "cannot apply +5 on partial WS");
+const dPart = A.derive(indSt);
+check(dPart.chars.WS.advPoints === 4 && dPart.chars.WS.current === 34, `derived WS should be 34 (+4), got ${dPart.chars.WS.current}`);
+const r5 = A.applyCharAdvance(indSt, "WS", 1);
+check(r5.grantedTick && r5.newTotalPts === 5 && indSt.adv.chars.WS === 1 && !indSt.advPts.chars.WS, "5th WS +1 rolls over into adv=1 and grants tick");
+check(A.canReturnToFiveMode(indSt), "after reaching +5, can return to +5 mode");
+check(A.nextCharAdvCost(indSt, "WS", 1, true) === 35, "WS +1 (6..10) now costs 35 XP");
+// Skill +1 on Advanced skill with 0 prior advances makes it appear as trained in derive()
+const sk1 = A.applySkillAdvance(indSt, "Heal", 1);
+check(!sk1.grantedTick && sk1.newTotalPts === 1, "Heal +1 -> 1 pt, no tick");
+const healRow = A.derive(indSt).skills.find((s) => s.name === "Heal");
+check(healRow && healRow.advPoints === 1 && healRow.value === 31, `Heal +1 should appear with value 31, got ${JSON.stringify(healRow)}`);
+// migrateState normalizes advPts >= 5 into adv
+const overPts = A.migrateState(Object.assign(A.newState(), { adv: { chars: { WS: 1 }, skills: {} }, advPts: { chars: { WS: 7 }, skills: { Swim: 10 } } }));
+check(overPts.adv.chars.WS === 2 && overPts.advPts.chars.WS === 2, "migrateState rolls over advPts.chars >= 5");
+check(overPts.adv.skills.Swim === 2 && !overPts.advPts.skills.Swim, "migrateState rolls over exact multiple of 5 in advPts.skills");
 
 console.log(fails ? `${fails} FAILURES` : "ALL CHECKS PASSED");
 process.exit(fails ? 1 : 0);

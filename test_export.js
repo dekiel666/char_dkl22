@@ -84,5 +84,24 @@ if (!careerTal) {
   console.error("FAIL: career talent Nose for Trouble not exported");
   fails++;
 }
+// Appendix II (+1 partial advances) Excel export check
+const stInd = Object.assign(JSON.parse(JSON.stringify(st)), {
+  adv: { chars: { WS: 1 }, skills: {} },
+  advPts: { chars: { WS: 2 }, skills: { Art: 2, Heal: 3 } },
+});
+const indCells = toExcelPayload(stInd);
+if (indCells["Character!B12"] !== 7) { console.error(`FAIL B12 expected 7, got ${indCells["Character!B12"]}`); fails++; }
+if (indCells["Character!E27"] !== 22) { console.error(`FAIL E27 expected 22, got ${indCells["Character!E27"]}`); fails++; }
+const healEntry = Object.entries(indCells).find(([k, v]) => k.startsWith("Character!A") && v === "Heal");
+if (!healEntry) {
+  console.error("FAIL: partial Advanced skill Heal not exported");
+  fails++;
+} else {
+  const healRowNum = healEntry[0].replace("Character!A", "");
+  if (indCells[`Character!E${healRowNum}`] !== 3) {
+    console.error(`FAIL Heal E${healRowNum} expected 3, got ${indCells[`Character!E${healRowNum}`]}`);
+    fails++;
+  }
+}
 console.log(`export payload: ${Object.keys(cells).length} cells, ${fails} failure(s)`);
 process.exit(fails ? 1 : 0);

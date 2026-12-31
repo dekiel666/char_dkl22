@@ -43,7 +43,7 @@ function charCells(st) {
   CHARS.forEach((ch, i) => {
     const col = CHAR_COL(i);
     out[`Character!${col}${XL.R_INIT}`] = base[ch] + (st.charBonus[ch] || 0);
-    out[`Character!${col}${XL.R_ADV}`] = (st.adv.chars[ch] || 0) * 5;
+    out[`Character!${col}${XL.R_ADV}`] = (st.adv.chars[ch] || 0) * 5 + (st.advPts?.chars?.[ch] || 0);
     const o = st.charOther?.[ch];
     if (o != null && o !== "" && +o !== 0) out[`Character!${col}${XL.R_OTHER}`] = +o;
   });
@@ -53,21 +53,24 @@ function charCells(st) {
 function skillCells(st) {
   const create = creationSkillAdv(st);
   const total = totalSkillAdv(st);
+  const ptsMap = st.advPts?.skills || {};
+  const totalPtsOf = (name) => (total[name] || 0) * 5 + (ptsMap[name] || 0);
   const out = {};
   XL.BASIC_SKILLS.forEach((name, i) => {
     const r = XL.SK_BASIC0 + i;
-    const t = total[name] || 0;
-    if (!t) return;
+    const tPts = totalPtsOf(name);
+    if (!tPts) return;
     out[`Character!D${r}`] = (create[name] || 0) * 5;
-    out[`Character!E${r}`] = t * 5;
+    out[`Character!E${r}`] = tPts;
   });
-  const advanced = Object.keys(total).filter((n) => !XL.BASIC_SKILLS.includes(n) && total[n] > 0).sort();
+  const allNames = new Set([...Object.keys(total), ...Object.keys(ptsMap)]);
+  const advanced = [...allNames].filter((n) => !XL.BASIC_SKILLS.includes(n) && totalPtsOf(n) > 0).sort();
   advanced.forEach((name, i) => {
     const r = XL.SK_ADV0 + i;
     if (r > XL.SK_LAST) return;
     out[`Character!A${r}`] = name;
     out[`Character!D${r}`] = (create[name] || 0) * 5;
-    out[`Character!E${r}`] = total[name] * 5;
+    out[`Character!E${r}`] = totalPtsOf(name);
   });
   return out;
 }

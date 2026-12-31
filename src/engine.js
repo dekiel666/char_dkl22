@@ -1,5 +1,5 @@
 /* global DATA, CHARS, SPECIES, SPECIES_TABLE, RANDOM_TALENTS, DOOMINGS, CAREER_TABLE, SPECIES_ORDER, CLASS_TRAPPINGS,
-   BASE_TRAPPINGS, CHAR_XP, SKILL_XP, SPELL_XP, PETTY_XP, LEVEL_TICKS, COLOUR_LORES */
+   BASE_TRAPPINGS, CHAR_XP, SKILL_XP, CHAR_XP_1, SKILL_XP_1, SPELL_XP, PETTY_XP, LEVEL_TICKS, COLOUR_LORES */
 
 const rnd = (sides) => 1 + Math.floor(Math.random() * sides);
 const rollDice = (n, sides) => Array.from({ length: n }, () => rnd(sides)).reduce((a, b) => a + b, 0);
@@ -19,8 +19,8 @@ function newState() {
     itemLoc: {}, itemNotes: {}, removedGear: [], gearDiscardedSpend: 0, discardedLog: [], purse: null,
     lore: null, deity: null, spells: [], miracles: [],
     ambition: "", partyAmbition: "", bg: {}, notes: "", characterNotes: "",
-    xp: { total: 0, log: [] }, adv: { chars: {}, skills: {} }, boughtTalents: [],
-    careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false, statusMod: 0,
+    xp: { total: 0, log: [] }, adv: { chars: {}, skills: {} }, advPts: { chars: {}, skills: {} }, boughtTalents: [],
+    careerLevel: 1, ticks: 0, careerHistory: [], allowNonCareer: false, allowIndividualAdv: false, advMode: "5", statusMod: 0,
     curWounds: null, fortuneSpent: 0, corruption: 0, conditions: {}, critWounds: [],
   };
 }
@@ -288,12 +288,15 @@ function derive(st) {
     const talentBonus = talents.filter((t) => { const i = findTalent(t.name); return i && i.bonus === c; }).length * 5;
     const initial = base ? base[c] + (st.charBonus[c] || 0) + talentBonus : null;
     const adv = st.adv.chars[c] || 0;
+    const pts = st.advPts?.chars?.[c] || 0;
+    const advPoints = adv * 5 + pts;
     const other = st.charOther?.[c] || 0;
-    const current = initial == null ? null : initial + adv * 5 + other;
-    chars[c] = { initial, adv, other, current, bonus: current == null ? null : bonus(current) };
+    const current = initial == null ? null : initial + advPoints + other;
+    chars[c] = { initial, adv, pts, advPoints, other, current, bonus: current == null ? null : bonus(current) };
   }
   const B = (c) => chars[c].bonus || 0;
   const skillAdv = totalSkillAdv(st);
+  const skillPts = st.advPts?.skills || {};
   const skills = {};
   for (const sk of DATA.skills) {
     if (!sk.grouped && !sk.advanced) skills[sk.name] = 0;
@@ -302,13 +305,16 @@ function derive(st) {
   skills["Melee (Basic)"] = 0;
   delete skills.Melee;
   Object.keys(skillAdv).forEach((n) => { skills[n] = skillAdv[n]; });
+  Object.keys(skillPts).forEach((n) => { if (skillPts[n] > 0 && skills[n] == null) skills[n] = 0; });
   const skillRows = Object.keys(skills).map((n) => {
     const info = findSkill(n);
     const ch = info ? info.char : "Int";
     const adv = skills[n];
+    const pts = skillPts[n] || 0;
+    const advPoints = adv * 5 + pts;
     return {
-      name: n, char: ch, adv, advanced: info ? info.advanced : true, grouped: info ? info.grouped : false,
-      value: chars[ch].current == null ? null : chars[ch].current + adv * 5, career: isCareerSkill(st, n),
+      name: n, char: ch, adv, pts, advPoints, advanced: info ? info.advanced : true, grouped: info ? info.grouped : false,
+      value: chars[ch].current == null ? null : chars[ch].current + advPoints, career: isCareerSkill(st, n),
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
 
@@ -973,6 +979,25 @@ function migrateState(st) {
     chars: sanitizeIntMap(rawAdv.chars, { allowedKeys: CHARS, min: 0, max: 50 }),
     skills: sanitizeIntMap(rawAdv.skills, { min: 0, max: 50 }),
   };
+  const rawAdvPts = st.advPts && typeof st.advPts === "object" && !Array.isArray(st.advPts) ? st.advPts : {};
+  const normAdvPts = (rawMap, targetAdv, allowedKeys) => {
+    const out = {};
+    const clean = sanitizeIntMap(rawMap, { allowedKeys, min: 0, max: 250 });
+    Object.entries(clean).forEach(([k, v]) => {
+      if (v <= 0) return;
+      const full = Math.floor(v / 5);
+      const rem = v % 5;
+      if (full > 0) targetAdv[k] = Math.min(50, (targetAdv[k] || 0) + full);
+      if (rem > 0) out[k] = rem;
+    });
+    return out;
+  };
+  st.advPts = {
+    chars: normAdvPts(rawAdvPts.chars, st.adv.chars, CHARS),
+    skills: normAdvPts(rawAdvPts.skills, st.adv.skills, null),
+  };
+  st.allowIndividualAdv = !!st.allowIndividualAdv;
+  st.advMode = st.advMode === "1" ? "1" : "5";
   st.careerAdv = sanitizeIntMap(st.careerAdv, { min: 0, max: 50 });
 
   const rawXp = st.xp && typeof st.xp === "object" && !Array.isArray(st.xp) ? st.xp : {};
@@ -1094,6 +1119,74 @@ function startingTrappings(st) {
 
 /* ---------- XP ---------- */
 const advCost = (table, already) => table[Math.min(already, table.length - 1)];
+function charAdvPoints(st, ch) {
+  return (st.adv?.chars?.[ch] || 0) * 5 + (st.advPts?.chars?.[ch] || 0);
+}
+function skillAdvPoints(st, name) {
+  return (totalSkillAdv(st)[name] || 0) * 5 + (st.advPts?.skills?.[name] || 0);
+}
+function nextCharAdvCost(st, ch, step = 5, career = true) {
+  const bracket = Math.floor(charAdvPoints(st, ch) / 5);
+  const base = step === 1 ? advCost(CHAR_XP_1, bracket) : advCost(CHAR_XP, bracket);
+  return base * (career ? 1 : 2);
+}
+function nextSkillAdvCost(st, name, step = 5, career = true) {
+  const bracket = Math.floor(skillAdvPoints(st, name) / 5);
+  const base = step === 1 ? advCost(SKILL_XP_1, bracket) : advCost(SKILL_XP, bracket);
+  return base * (career ? 1 : 2);
+}
+function partialAdvances(st) {
+  const out = [];
+  CHARS.forEach((ch) => {
+    const pts = st.advPts?.chars?.[ch] || 0;
+    if (pts > 0) out.push({ kind: "char", name: ch, pts, totalPts: charAdvPoints(st, ch), remaining: 5 - pts });
+  });
+  Object.entries(st.advPts?.skills || {}).forEach(([name, pts]) => {
+    if (pts > 0) out.push({ kind: "skill", name, pts, totalPts: skillAdvPoints(st, name), remaining: 5 - pts });
+  });
+  return out;
+}
+function canReturnToFiveMode(st) {
+  return partialAdvances(st).length === 0;
+}
+function applyCharAdvance(st, ch, step = 5) {
+  st.adv = st.adv || { chars: {}, skills: {} };
+  st.adv.chars = st.adv.chars || {};
+  st.advPts = st.advPts || { chars: {}, skills: {} };
+  st.advPts.chars = st.advPts.chars || {};
+  if (step === 1) {
+    const nextPts = (st.advPts.chars[ch] || 0) + 1;
+    if (nextPts >= 5) {
+      delete st.advPts.chars[ch];
+      st.adv.chars[ch] = (st.adv.chars[ch] || 0) + 1;
+      return { grantedTick: true, newTotalPts: charAdvPoints(st, ch) };
+    }
+    st.advPts.chars[ch] = nextPts;
+    return { grantedTick: false, newTotalPts: charAdvPoints(st, ch) };
+  }
+  if ((st.advPts.chars[ch] || 0) > 0) return { blocked: true, grantedTick: false, newTotalPts: charAdvPoints(st, ch) };
+  st.adv.chars[ch] = (st.adv.chars[ch] || 0) + 1;
+  return { grantedTick: true, newTotalPts: charAdvPoints(st, ch) };
+}
+function applySkillAdvance(st, name, step = 5) {
+  st.adv = st.adv || { chars: {}, skills: {} };
+  st.adv.skills = st.adv.skills || {};
+  st.advPts = st.advPts || { chars: {}, skills: {} };
+  st.advPts.skills = st.advPts.skills || {};
+  if (step === 1) {
+    const nextPts = (st.advPts.skills[name] || 0) + 1;
+    if (nextPts >= 5) {
+      delete st.advPts.skills[name];
+      st.adv.skills[name] = (st.adv.skills[name] || 0) + 1;
+      return { grantedTick: true, newTotalPts: skillAdvPoints(st, name) };
+    }
+    st.advPts.skills[name] = nextPts;
+    return { grantedTick: false, newTotalPts: skillAdvPoints(st, name) };
+  }
+  if ((st.advPts.skills[name] || 0) > 0) return { blocked: true, grantedTick: false, newTotalPts: skillAdvPoints(st, name) };
+  st.adv.skills[name] = (st.adv.skills[name] || 0) + 1;
+  return { grantedTick: true, newTotalPts: skillAdvPoints(st, name) };
+}
 const spellCost = (table, known) => table.find(([max]) => known < max + 1)[1];
 function charAvailable(st, c) {
   const car = findCareer(st.career);
@@ -1115,7 +1208,7 @@ function magicProfile(st, D) {
   const casters = ["Petty Magic", "Arcane Magic", "Chaos Magic", "Witch!"];
   const isCaster = casters.some((t) => hasTalent(st, t));
   const isPriest = hasTalent(st, "Bless") || hasTalent(st, "Invoke");
-  const adv = (pred) => D.skills.some((s) => pred(s.name) && s.adv > 0);
+  const adv = (pred) => D.skills.some((s) => pred(s.name) && s.advPoints > 0);
   const casterReq = [
     ["Second Sight talent", hasTalent(st, "Second Sight")],
     ["Language (Magick) advance", adv((n) => n === "Language (Magick)")],

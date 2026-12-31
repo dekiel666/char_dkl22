@@ -852,6 +852,8 @@ function mergeCharacterStates(baseRaw, localRaw, remoteRaw) {
     ["shareId", "Share Link", (v) => String(v || "none")],
     ["shareOwnerUid", "Share Owner", (v) => String(v || "none")],
     ["allowNonCareer", "Allow Non-Career", (v) => String(!!v)],
+    ["allowIndividualAdv", "Allow +1 Advances", (v) => String(!!v)],
+    ["advMode", "Advance Mode", (v) => (v === "1" ? "+1" : "+5")],
   ];
   scalarFields.forEach(([key, label, fmt]) => {
     const bv = base[key];
@@ -885,6 +887,10 @@ function mergeCharacterStates(baseRaw, localRaw, remoteRaw) {
   merged.adv = {
     chars: mergeKeyMap3Way(base.adv?.chars, local.adv?.chars, remote.adv?.chars, "Adv", conflicts),
     skills: mergeKeyMap3Way(base.adv?.skills, local.adv?.skills, remote.adv?.skills, "Adv", conflicts),
+  };
+  merged.advPts = {
+    chars: mergeKeyMap3Way(base.advPts?.chars, local.advPts?.chars, remote.advPts?.chars, "Adv", conflicts),
+    skills: mergeKeyMap3Way(base.advPts?.skills, local.advPts?.skills, remote.advPts?.skills, "Adv", conflicts),
   };
 
   // 5. XP Log & Total (append-only union merge + additive delta on xp.total)
@@ -1123,6 +1129,8 @@ function charContentFingerprint(dataStr) {
       rollsA: st.rollsA || null,
       points: st.points || null,
       adv: st.adv || null,
+      advPts: st.advPts || null,
+      advMode: st.advMode || "5",
       xpTotal: st.xp?.total || 0,
       xpLen: (st.xp?.log || []).length,
       invLen: (st.inventory || []).length,
@@ -1407,7 +1415,9 @@ function findRosterDuplicates() {
     try {
       const st = JSON.parse(e.data || "{}");
       xp = (st.xp?.total || 0) + Object.values(st.adv?.chars || {}).reduce((a, b) => a + (+b || 0), 0) * 10
-        + Object.values(st.adv?.skills || {}).reduce((a, b) => a + (+b || 0), 0) * 10;
+        + Object.values(st.adv?.skills || {}).reduce((a, b) => a + (+b || 0), 0) * 10
+        + Object.values(st.advPts?.chars || {}).reduce((a, b) => a + (+b || 0), 0) * 2
+        + Object.values(st.advPts?.skills || {}).reduce((a, b) => a + (+b || 0), 0) * 2;
       inv = (st.inventory || []).length + (st.customItems || []).length;
     } catch { /* ignore */ }
     return (e.campaignId ? 1000000 : 0) + (xp * 100) + (inv * 10) + ((e.updatedAt || 0) / 1e13);
@@ -1594,12 +1604,14 @@ function devCheckLocalStorageWritable() {
 
 /* ---------- Firestore Document Converters ---------- */
 function fsStr(v) { return { stringValue: String(v ?? "") }; }
+function fsBool(v) { return { booleanValue: !!v }; }
 function fsInt(v) { return { integerValue: String(Math.max(1, Math.trunc(+v || Date.now()))) }; }
 function fsNonNegInt(v) { return { integerValue: String(Math.max(0, Math.trunc(+v || 0))) }; }
 function fsStrArr(arr) {
   return { arrayValue: { values: (Array.isArray(arr) ? arr : []).map((s) => ({ stringValue: String(s) })) } };
 }
 function readFsStr(f, k) { return f?.[k]?.stringValue ?? ""; }
+function readFsBool(f, k) { return f?.[k]?.booleanValue === true; }
 function readFsInt(f, k) { return parseInt(f?.[k]?.integerValue || "0", 10) || 0; }
 function readFsStrArr(f, k) {
   const vals = f?.[k]?.arrayValue?.values;
@@ -1958,6 +1970,7 @@ function toCampaignDoc(cmp) {
       inviteCode: fsStr(String(cmp.inviteCode || "")),
       memberUids: fsStrArr(cmp.memberUids || []),
       order: fsStrArr(cmp.order || []),
+      allowIndividualAdv: fsBool(!!cmp.allowIndividualAdv),
       createdAt: fsInt(cmp.createdAt || Date.now()),
       updatedAt: fsInt(cmp.updatedAt || Date.now()),
     },
@@ -1977,6 +1990,7 @@ function fromCampaignDoc(doc) {
     inviteCode: readFsStr(f, "inviteCode"),
     memberUids: readFsStrArr(f, "memberUids"),
     order: readFsStrArr(f, "order"),
+    allowIndividualAdv: readFsBool(f, "allowIndividualAdv"),
     createdAt: readFsInt(f, "createdAt") || 1,
     updatedAt: readFsInt(f, "updatedAt") || 1,
     _updateTime: String(doc?.updateTime || ""),
@@ -2822,12 +2836,24 @@ async function syncPlayerCampaigns() {
           if (n) cmpNotifs.push(n);
         }
       });
+      if (!!prevJ.allowIndividualAdv !== !!c.allowIndividualAdv) {
+        const n = addPlayerNotif({
+          charId: (mem?.charIds || [])[0] || "",
+          charName: c.name,
+          kind: "gm",
+          summary: c.allowIndividualAdv
+            ? `GM enabled +1 Individual Advances (Appendix II) in ${c.name}`
+            : `GM disabled +1 Individual Advances in ${c.name} (standard +5)`,
+        });
+        if (n) cmpNotifs.push(n);
+      }
     }
     out.push({
       campaignId: c.id,
       name: c.name,
       gmName: c.gmName,
       inviteCode: c.inviteCode,
+      allowIndividualAdv: !!c.allowIndividualAdv,
       charIds: mem?.charIds || [],
       playerLabel: mem?.playerLabel || user.displayName || "",
       setupLocks: nextLocks,
@@ -3223,6 +3249,7 @@ function getPlayerCharCampaignLockInfo(charId) {
     campaignId: cid,
     campaignName: cmp?.name || "Campaign",
     gmName: cmp?.gmName || "GM",
+    allowIndividualAdv: !!cmp?.allowIndividualAdv,
     setupLock: cmp?.setupLocks?.[charId] || null,
     unlockRequest: cmp?.unlockRequests?.[charId] || null,
   };
@@ -3703,6 +3730,7 @@ async function createGmCampaign(name, gmName = "") {
     inviteCode,
     memberUids: [],
     order: [],
+    allowIndividualAdv: false,
     createdAt: now,
     updatedAt: now,
     party: [],
@@ -3815,6 +3843,27 @@ async function regenerateGmInviteCode(campaignId) {
     saveGmCampaigns(latestList);
   }
   return newCode;
+}
+
+async function setGmCampaignIndividualAdv(campaignId, enabled) {
+  const list = loadGmCampaigns();
+  const cmp = list.find((c) => c.id === campaignId);
+  if (!cmp) throw new Error("Campaign not found.");
+  const flag = !!enabled;
+  const { saved } = await patchCampaignWithConcurrency(
+    cmp.id,
+    (fresh) => { fresh.allowIndividualAdv = flag; },
+    { fieldPaths: ["allowIndividualAdv", "updatedAt"] }
+  );
+  const latestList = loadGmCampaigns();
+  const target = latestList.find((c) => c.id === campaignId);
+  if (target) {
+    target.allowIndividualAdv = !!saved.allowIndividualAdv;
+    target.updatedAt = saved.updatedAt;
+    target._updateTime = saved._updateTime;
+    saveGmCampaigns(latestList);
+  }
+  return !!saved.allowIndividualAdv;
 }
 
 async function deleteGmCampaign(campaignId) {
@@ -3994,6 +4043,7 @@ async function gmSyncAllVaults() {
           c.memberUids = fresh.memberUids;
           c.order = fresh.order;
           c.gmUids = fresh.gmUids;
+          c.allowIndividualAdv = !!fresh.allowIndividualAdv;
           c.updatedAt = fresh.updatedAt;
         }, { syncSecrets: false });
       }

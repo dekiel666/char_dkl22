@@ -2694,6 +2694,20 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
   #toastHost { left: 72px; right: 12px; top: calc(var(--header-h, 48px) + 8px); bottom: auto; max-width: none; }
 }
 
+/* ---------- Appendix II (+1 Individual Advances) & GM House Rules ---------- */
+.adv-mode-bar { margin-bottom: 12px; padding: 10px 14px; }
+.adv-mode-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.adv-mode-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.adv-mode-seg { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.adv-mode-seg .chip-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+.adv-mode-note { margin: 8px 0 0; line-height: 1.4; }
+.adv-policy-note { margin: 0 0 10px; }
+.adv-partial-warn { border-color: var(--warn, #b45309); }
+.adv-part-dot { color: var(--accent); font-weight: 800; margin-left: 2px; cursor: help; }
+.gm-house-rule-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
+.gm-house-rule-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; padding: 9px 12px; }
+.gm-house-rule-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; flex: 1 1 260px; }
+
 /* ---------- Print Sheet (Official WFRP 5e Book-Style 2-Page A4 Layout) ---------- */
 @media print {
   @page { size: A4; margin: 7mm 8mm; }

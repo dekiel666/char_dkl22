@@ -180,9 +180,12 @@ const CLASS_TRAPPINGS = {
 };
 const BASE_TRAPPINGS = ["Clothing", "Dagger", "Pouch"];
 
-// XP tables (page 191): cost of the Nth advance (index 0 = first advance).
+// XP tables (page 191): cost of the Nth +5 advance (index 0 = first advance).
 const CHAR_XP = [125, 175, 250, 350, 500, 700, 950, 1300, 1800, 2550, 3600, 5025, 6950, 9000, 11250];
 const SKILL_XP = [50, 75, 100, 150, 250, 400, 600, 850, 850, 1700, 2500, 3500, 4750, 6500, 8500];
+// Appendix II — Individual Characteristic & Skill Advances (+1): cost per single point by 5-point bracket (1–5, 6–10, ..., 71+).
+const CHAR_XP_1 = [25, 35, 50, 70, 100, 140, 190, 260, 360, 510, 720, 1005, 1390, 1800, 2250];
+const SKILL_XP_1 = [10, 15, 20, 30, 50, 80, 120, 170, 170, 340, 500, 700, 950, 1300, 1700];
 const SPELL_XP = [[5, 100], [10, 200], [15, 300], [20, 400], [Infinity, 500]];
 const PETTY_XP = [[5, 50], [10, 100], [15, 150], [20, 200], [Infinity, 250]];
 const LEVEL_TICKS = { 2: 10, 3: 12, 4: 14 };
