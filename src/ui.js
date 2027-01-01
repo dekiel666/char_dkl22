@@ -3077,8 +3077,14 @@ function viewAdvance() {
   const xpPct = S.xp.total > 0 ? Math.min(100, Math.round((spent / S.xp.total) * 100)) : 0;
   const advTickPct = need ? Math.min(100, Math.round((S.ticks / need) * 100)) : 100;
   const partialSummary = partials.map((p) => `${esc(p.name)} (+${p.totalPts}, needs +${p.remaining})`).join(", ");
+  const partialCountLbl = `${partials.length} partial`;
   const soloIndChk = !policy.inCampaign ? `<label class="chk small"><input type="checkbox" data-bind="allowIndividualAdv" data-bool data-rerender ${S.allowIndividualAdv ? "checked" : ""}>
       Allow +1 Individual Advances (Appendix II — GM permission optional rule)</label>` : "";
+  const advModeNoteHtml = mode === "1"
+    ? (canReturn5
+      ? `Buying <b>+1</b> at 1/5 XP cost · Career tick awarded on each multiple of 5.`
+      : `Buying <b>+1</b> at 1/5 XP · Career tick every 5 · <span class="warn" title="${partialSummary}">${partialCountLbl} — finish to a multiple of 5 to return to +5</span>`)
+    : `Standard <b>+5</b> increments (p. 191) · Switch to +1 Individual to buy single points.`;
   const advModeBar = policy.allowed ? `<div class="box adv-mode-bar">
       <div class="adv-mode-top">
         <div class="adv-mode-head">
@@ -3086,12 +3092,16 @@ function viewAdvance() {
           <span class="small muted">${policy.inCampaign ? `GM enabled in ${esc(policy.campaignName)} (Appendix II)` : "Appendix II optional rule"}</span>
         </div>
         <div class="adv-mode-seg" role="group" aria-label="Advancement increment">
-          <button type="button" class="chip-btn${mode === "5" ? " active" : ""}" data-act="setAdvMode" data-arg="5"${!canReturn5 && mode === "1" ? " disabled" : ""} title="${!canReturn5 && mode === "1" ? "Reach a multiple of 5 on all stats/skills before returning to +5 mode (Appendix II)" : "Standard +5 advances (p. 191)"}">+5 Standard</button>
+          <button type="button" class="chip-btn${mode === "5" ? " active" : ""}" data-act="setAdvMode" data-arg="5"${!canReturn5 && mode === "1" ? " disabled" : ""} title="${!canReturn5 && mode === "1" ? `Finish to a multiple of 5 first: ${partialSummary}` : "Standard +5 advances (p. 191)"}">+5 Standard</button>
           <button type="button" class="chip-btn${mode === "1" ? " active" : ""}" data-act="setAdvMode" data-arg="1" title="Individual +1 advances (Appendix II, 1/5 XP cost, career tick on each multiple of 5)">+1 Individual</button>
         </div>
       </div>
-      ${mode === "1" ? `<p class="small muted adv-mode-note">Buying <b>+1</b> at 1/5 XP cost. A Career Advancement tick is granted when a career Characteristic or Skill reaches each multiple of 5.${!canReturn5 ? ` <span class="warn">Finish to a multiple of 5 before returning to +5: ${partialSummary}.</span>` : ""}</p>` : ""}
-    </div>` : `${policy.inCampaign ? `<p class="small muted adv-policy-note">Advancement increment: <b>+5 Standard</b> (your GM can enable Appendix II +1 Individual Advances in Campaign Settings).</p>` : ""}${!canReturn5 ? `<div class="box adv-mode-bar adv-partial-warn"><p class="small warn" style="margin:0">Individual +1 mode is currently off, but you have partial advances: <b>${partialSummary}</b>. You can still buy +1 on those rows to round them up to the next multiple of 5.</p></div>` : ""}`;
+      <p class="small muted adv-mode-note">${advModeNoteHtml}</p>
+    </div>` : `${policy.inCampaign ? `<p class="small muted adv-policy-note">Advancement increment: <b>+5 Standard</b> (your GM can enable Appendix II +1 Individual Advances in Campaign Settings).</p>` : ""}${!canReturn5 ? `<div class="box adv-mode-bar adv-partial-warn"><p class="small warn adv-mode-note" style="margin:0" title="${partialSummary}">Individual +1 mode is off · <b>${partialCountLbl}</b> can still be rounded up to the next multiple of 5 with +1.</p></div>` : ""}`;
+  const partialListBox = !canReturn5 ? `<div class="box adv-partial-list-box">
+      <div class="adv-partial-list-head small"><b class="warn">Unfinished +1 Advances (${partials.length})</b> <span class="muted">Reach a multiple of 5 before returning to +5 mode:</span></div>
+      <div class="adv-partial-chips">${partials.map((p) => `<span class="tag adv-partial-chip"><b>${esc(p.name)}</b> +${p.totalPts} <span class="muted">(+${p.remaining} to +${p.totalPts + p.remaining})</span></span>`).join("")}</div>
+    </div>` : "";
   return `<h1>Advancement (XP) ${pg(191)}</h1>
     <div class="box xpbar">
       <div class="xp-now-wrap">
@@ -3117,6 +3127,7 @@ function viewAdvance() {
       ${section("adv.chars", "Characteristics", `<div class="tbl-scroll"><table class="grid adv-table"><tr><th></th><th>Value</th><th>Adv</th><th>Cost</th><th></th></tr>${charRows}</table></div>`, { mobileOpen: false })}
       ${section("adv.skills", `Career Skills (levels 1–${S.careerLevel})`, `<div class="tbl-scroll"><table class="grid adv-table adv-skills"><tr><th>Lvl</th><th>Skill</th><th>Adv</th><th>Value</th><th>Cost</th><th></th></tr>${skillRows}${talentSkillRows}</table></div>${nonCareer}`, { mobileOpen: false })}
     </div>
+    ${partialListBox}
     <div class="cols">
       ${section("adv.talents", "Career Talents", `<ul class="tal-card-list adv-tal-list">${talentCards}</ul>`, { count: `${careerTalentEntries(S).length} available`, mobileOpen: false })}
       ${magic}

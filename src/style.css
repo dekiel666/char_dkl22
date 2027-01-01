@@ -2700,9 +2700,16 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 .adv-mode-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .adv-mode-seg { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .adv-mode-seg .chip-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
-.adv-mode-note { margin: 8px 0 0; line-height: 1.4; }
+.adv-mode-note { margin: 8px 0 0; line-height: 1.4; min-height: 1.4em; }
+@media screen and (min-width: 601px) {
+  .adv-mode-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
 .adv-policy-note { margin: 0 0 10px; }
 .adv-partial-warn { border-color: var(--warn, #b45309); }
+.adv-partial-list-box { margin-bottom: 12px; padding: 10px 14px; border-color: var(--warn, #b45309); }
+.adv-partial-list-head { margin-bottom: 6px; }
+.adv-partial-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.adv-partial-chip { font-size: 0.8125rem; }
 .adv-part-dot { color: var(--accent); font-weight: 800; margin-left: 2px; cursor: help; }
 .gm-house-rule-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
 .gm-house-rule-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; padding: 9px 12px; }
