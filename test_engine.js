@@ -127,9 +127,17 @@ for (const armName of ["Breastplate", "Leather Breastplate", "Helmet", "Leather 
   check(g && g.table === "ARMOUR" && parseInt(g.ap, 10) > 0, `expected '${armName}' -> ARMOUR with AP, got ${g ? g.name + "[" + g.table + "]" : "null"}`);
 }
 
-// P3-5h: Second Sight spelling fix
+// P3-5h: Talent & skill extraction bleed / typo fixes
 const ssTal = A.findTalent("Second Sight");
 check(ssTal && !/percieve/i.test(ssTal.desc) && /perceive/i.test(ssTal.desc), "Second Sight desc typo fixed");
+const aaTal = A.findTalent("Animal Affinity");
+check(aaTal && !/Specialisations:|clandestine markings/i.test(aaTal.desc) && /wild animals will not ordinarily attack you\./i.test(aaTal.desc), "Animal Affinity desc cleaned of Secret Signs bleed");
+const ssSk = A.findSkill("Secret Signs");
+check(ssSk && /^You have been taught how to use clandestine markings/i.test(ssSk.desc), "Secret Signs desc restored with opening sentence");
+const playSk = A.findSkill("Play");
+check(playSk && !/choose your initial Talents/i.test(playSk.desc), "Play desc cleaned of Talents header bleed");
+const blessTal = A.findTalent("Bless");
+check(blessTal && /Witch! Talents\.$/.test(blessTal.desc), "Bless desc ends with 'Witch! Talents.'");
 
 // Security & state migration checks
 check(!A.isSafePortraitDataUrl('data:image/png;base64," onerror="alert(1)'), "rejects attribute-injection portrait");

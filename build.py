@@ -44,8 +44,23 @@ def fix_known_data_issues(data):
             if not cleaned and r.get("group") == "TWO-HANDED" and r.get("Price") == "4 GC":
                 r[col0] = "(2H)War Hammer"
     for t in data.get("talents", []):
-        if isinstance(t.get("desc"), str) and "percieve" in t["desc"]:
+        if not isinstance(t.get("desc"), str):
+            continue
+        if "percieve" in t["desc"]:
             t["desc"] = t["desc"].replace("percieve", "perceive")
+        if t.get("base") == "Animal Affinity":
+            t["desc"] = re.sub(r"\s*Specialisations:\s*Grey Order\b.*$", "", t["desc"]).strip()
+        elif t.get("base") == "Bless" and t["desc"].rstrip().endswith("Witch!"):
+            t["desc"] = t["desc"].rstrip() + " Talents."
+        elif t.get("base") == "Combat Reflexes" and "prefered" in t["desc"]:
+            t["desc"] = t["desc"].replace("prefered", "preferred")
+    for s in data.get("skills", []):
+        if not isinstance(s.get("desc"), str):
+            continue
+        if s.get("name") == "Secret Signs" and s["desc"].startswith("Vagabonds might indicate"):
+            s["desc"] = "You have been taught how to use clandestine markings only intelligible to members of a select group. " + s["desc"]
+        elif s.get("name") == "Play":
+            s["desc"] = re.sub(r"\s*You choose your initial Talents as part of creating your Character\.\s*$", "", s["desc"]).strip()
     return data
 
 
