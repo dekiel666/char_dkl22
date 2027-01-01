@@ -2720,6 +2720,28 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 .adv-partial-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .adv-partial-chip { font-size: 0.8125rem; }
 .adv-part-dot { color: var(--accent); font-weight: 800; margin-left: 2px; cursor: help; }
+table.adv-table td, table.adv-table th { vertical-align: middle; }
+.adv-val-th, .adv-val-cell { text-align: center; white-space: nowrap; }
+.adv-val-pill {
+  display: inline-block;
+  min-width: 2.35em;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.98rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
+}
+.adv-pts-th, .adv-pts-cell { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; }
+.adv-cost-th, .adv-cost-cell { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; }
+.adv-cost-short { opacity: 0.65; }
+.adv-xp-unit { font-size: 0.72rem; font-weight: 600; opacity: 0.82; letter-spacing: 0.02em; }
+.adv-x2-tag { font-size: 0.7rem; font-weight: 700; color: var(--warn, #b45309); }
+.adv-lvl-cell { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.adv-act-cell { text-align: right; white-space: nowrap; }
 .gm-house-rule-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
 .gm-house-rule-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; padding: 9px 12px; }
 .gm-house-rule-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; flex: 1 1 260px; }
@@ -12319,9 +12341,10 @@ function viewAdvance() {
     const step = stepFor(pts);
     const cost = nextCharAdvCost(S, ch, step, career);
     const can = (career || S.allowNonCareer) && cost <= avail;
+    const shortXp = cost > avail;
     const finHint = !policy.allowed && pts > 0 ? ` title="Finish to next multiple of 5 (+${totalPts + (5 - pts)})"` : "";
-    return `<tr class="${career ? "hl" : ""}"><th>${ch}</th><td>${D.chars[ch].current}</td><td${finHint}>${fmtAdvPtsCell(totalPts, pts)}</td><td>${cost}${career ? "" : " (×2)"}</td>
-      <td>${btn("buyChar", `+${step}`, ch, "sm", !can)}</td></tr>`;
+    return `<tr class="${career ? "hl" : ""}"><th>${ch}</th><td class="adv-val-cell"><span class="adv-val-pill">${D.chars[ch].current}</span></td><td class="adv-pts-cell"${finHint}>${fmtAdvPtsCell(totalPts, pts)}</td><td class="adv-cost-cell${shortXp ? " adv-cost-short" : ""}">${cost}<span class="adv-xp-unit"> XP</span>${career ? "" : ` <span class="adv-x2-tag">×2</span>`}</td>
+      <td class="adv-act-cell">${btn("buyChar", `+${step}`, ch, "sm", !can)}</td></tr>`;
   }).join("");
   const careerEntries = careerLevelSkills(c, S.careerLevel);
   const seen = new Set();
@@ -12337,19 +12360,21 @@ function viewAdvance() {
     const pts = resolved ? (S.advPts?.skills?.[name] || 0) : 0;
     const step = stepFor(pts);
     const cost = nextSkillAdvCost(S, resolved ? name : "", step, true);
+    const shortXp = cost > avail;
     const ctrl = ch.fixed || (e.level === 1 && name) ? esc(name) : choiceWidget(e.entry, `_advChoice.${key}`);
     const val = resolved ? (D.skills.find((s) => s.name === name)?.value ?? (D.chars[(findSkill(name) || {}).char || "Int"].current)) : "";
-    return `<tr><td>${e.level}</td><td>${ctrl}</td><td>${fmtAdvPtsCell(totalPts, pts)}</td><td>${val}</td><td>${cost}</td>
-      <td>${btn("buySkill", `+${step}`, name || "", "sm", !resolved || cost > avail)}</td></tr>`;
+    return `<tr><td class="adv-lvl-cell">${e.level}</td><td>${ctrl}</td><td class="adv-val-cell">${val !== "" ? `<span class="adv-val-pill">${val}</span>` : ""}</td><td class="adv-pts-cell">${fmtAdvPtsCell(totalPts, pts)}</td><td class="adv-cost-cell${shortXp ? " adv-cost-short" : ""}">${cost}<span class="adv-xp-unit"> XP</span></td>
+      <td class="adv-act-cell">${btn("buySkill", `+${step}`, name || "", "sm", !resolved || cost > avail)}</td></tr>`;
   }).join("");
   const talentSkillRows = talentAdvanceCareerSkills(S).filter((n) => !careerListsSkill(S, n)).map((name) => {
     const totalPts = skillAdvPoints(S, name);
     const pts = S.advPts?.skills?.[name] || 0;
     const step = stepFor(pts);
     const cost = nextSkillAdvCost(S, name, step, true);
+    const shortXp = cost > avail;
     const val = D.skills.find((s) => s.name === name)?.value ?? "";
-    return `<tr class="hl"><td>★</td><td>${esc(name)} <span class="muted small">(Artistic)</span></td><td>${fmtAdvPtsCell(totalPts, pts)}</td><td>${val}</td><td>${cost}</td>
-      <td>${btn("buySkill", `+${step}`, name, "sm", cost > avail)}</td></tr>`;
+    return `<tr class="hl"><td class="adv-lvl-cell">★</td><td>${esc(name)} <span class="muted small">(Artistic)</span></td><td class="adv-val-cell">${val !== "" ? `<span class="adv-val-pill">${val}</span>` : ""}</td><td class="adv-pts-cell">${fmtAdvPtsCell(totalPts, pts)}</td><td class="adv-cost-cell${shortXp ? " adv-cost-short" : ""}">${cost}<span class="adv-xp-unit"> XP</span></td>
+      <td class="adv-act-cell">${btn("buySkill", `+${step}`, name, "sm", cost > avail)}</td></tr>`;
   }).join("");
   const ncTyped = (S._ncSkill || "").replace(/\s*\(\)\s*$/, "").trim();
   const ncPts = ncTyped ? (S.advPts?.skills?.[ncTyped] || 0) : 0;
@@ -12448,8 +12473,8 @@ function viewAdvance() {
       { count: need ? `${S.ticks}/${need} ticks` : "top level" })}
     ${advModeBar}
     <div class="cols">
-      ${section("adv.chars", "Characteristics", `<div class="tbl-scroll"><table class="grid adv-table"><tr><th></th><th>Value</th><th>Adv</th><th>Cost</th><th></th></tr>${charRows}</table></div>`, { mobileOpen: false })}
-      ${section("adv.skills", `Career Skills (levels 1–${S.careerLevel})`, `<div class="tbl-scroll"><table class="grid adv-table adv-skills"><tr><th>Lvl</th><th>Skill</th><th>Adv</th><th>Value</th><th>Cost</th><th></th></tr>${skillRows}${talentSkillRows}</table></div>${nonCareer}`, { mobileOpen: false })}
+      ${section("adv.chars", "Characteristics", `<div class="tbl-scroll"><table class="grid adv-table"><tr><th></th><th class="adv-val-th">Value</th><th class="adv-pts-th">Adv</th><th class="adv-cost-th">Cost</th><th></th></tr>${charRows}</table></div>`, { mobileOpen: false })}
+      ${section("adv.skills", `Career Skills (levels 1–${S.careerLevel})`, `<div class="tbl-scroll"><table class="grid adv-table adv-skills"><tr><th>Lvl</th><th>Skill</th><th class="adv-val-th">Value</th><th class="adv-pts-th">Adv</th><th class="adv-cost-th">Cost</th><th></th></tr>${skillRows}${talentSkillRows}</table></div>${nonCareer}`, { mobileOpen: false })}
     </div>
     ${partialListBox}
     <div class="cols">

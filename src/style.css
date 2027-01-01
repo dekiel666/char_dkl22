@@ -2711,6 +2711,28 @@ details.gm-collapse-box > summary.gm-collapse-summary .gm-xp-award-head { margin
 .adv-partial-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .adv-partial-chip { font-size: 0.8125rem; }
 .adv-part-dot { color: var(--accent); font-weight: 800; margin-left: 2px; cursor: help; }
+table.adv-table td, table.adv-table th { vertical-align: middle; }
+.adv-val-th, .adv-val-cell { text-align: center; white-space: nowrap; }
+.adv-val-pill {
+  display: inline-block;
+  min-width: 2.35em;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.98rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
+}
+.adv-pts-th, .adv-pts-cell { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; }
+.adv-cost-th, .adv-cost-cell { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; }
+.adv-cost-short { opacity: 0.65; }
+.adv-xp-unit { font-size: 0.72rem; font-weight: 600; opacity: 0.82; letter-spacing: 0.02em; }
+.adv-x2-tag { font-size: 0.7rem; font-weight: 700; color: var(--warn, #b45309); }
+.adv-lvl-cell { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.adv-act-cell { text-align: right; white-space: nowrap; }
 .gm-house-rule-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
 .gm-house-rule-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; padding: 9px 12px; }
 .gm-house-rule-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; flex: 1 1 260px; }
